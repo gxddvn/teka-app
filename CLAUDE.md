@@ -46,7 +46,16 @@
 
 ## Commands
 
-З'являться в TEKA-001; тоді ж оновити цей розділ.
+| Команда | Що робить |
+|---|---|
+| `pnpm install` | ставить пакети; сам Electron завантажується при першому `pnpm dev` |
+| `pnpm dev` | відкриває вікно Teka, зміни у вікні видно одразу |
+| `pnpm check` | усі перевірки паралельно: формат, ESLint, типи, тести |
+| `pnpm format` | форматує код |
+| `pnpm lint` · `pnpm typecheck` · `pnpm test` | кожна перевірка окремо |
+| `pnpm build` | збирає код у `out/`; `.app` буде в TEKA-037 |
+
+Теки: `src/core` — логіка, `src/shared` — спільне для вікна й системи (канали, тексти), `src/main` — система, `src/preload` — місток, `src/renderer` — вікно. `core` і `shared` не імпортують Electron і мережу, це перевіряє ESLint.
 
 dev-policy.default-mode: standard
 dev-policy.gates: pnpm check
