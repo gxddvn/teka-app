@@ -9,6 +9,7 @@
     "src/preload",
     "src/core",
     "src/shared",
+    "src/testing",
     "electron.vite.config.ts",
     "vitest.config.ts"
   ]

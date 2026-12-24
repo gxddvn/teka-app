@@ -1,8 +1,138 @@
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  --bg: light-dark(#f6f7f8, #1b1d20);
+  --surface: light-dark(#ffffff, #25282c);
+  --text: light-dark(#1c2024, #eceef0);
+  --muted: light-dark(#5c6670, #a0a8b0);
+  --line: light-dark(#dde1e5, #383d43);
+  --accent: light-dark(#0b6e6e, #4fc3bd);
+  --on-accent: light-dark(#ffffff, #0d1f1f);
+  --danger-bg: light-dark(#fdeceb, #43211f);
+  --danger-text: light-dark(#8c1d18, #ffb4ab);
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+button {
+  flex: none;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.path {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.drop-zone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 12px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  font-size: 18px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.empty h1 {
+  font-size: 22px;
+}
+
+.empty p {
+  max-width: 44ch;
+  text-wrap: balance;
+  color: var(--muted);
+}
+
+.empty button {
+  margin-top: 8px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.toolbar-folder {
+  flex: 1;
+  min-width: 0;
+}
+
+.toolbar h1 {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.banner {
+  padding: 10px 24px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.banner .path {
+  color: inherit;
 }

@@ -1,9 +1,11 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
 import { texts } from '../shared/texts'
-import { noArgs, registerIpc } from './ipc'
+import { FolderService } from './folder-service'
+import { noArgs, oneAbsolutePath, registerIpc } from './ipc'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
+import { SettingsStore } from './settings'
 import { createMainWindow } from './window'
 
 app.setName(texts.appName)
@@ -26,10 +28,18 @@ app.on('activate', () => {
   if (app.isReady() && BrowserWindow.getAllWindows().length === 0) void createMainWindow(appUrl)
 })
 
+const folders = new FolderService({
+  settings: new SettingsStore(join(app.getPath('userData'), 'settings.json')),
+  pickFolder,
+})
+
 registerIpc(
   ipcMain,
   {
     'app:info': { parse: noArgs, handle: () => ({ version: app.getVersion() }) },
+    'folder:choose': { parse: noArgs, handle: () => folders.choose() },
+    'folder:open': { parse: oneAbsolutePath, handle: (path) => folders.open(path) },
+    'folder:last': { parse: noArgs, handle: () => folders.last() },
   },
   (event) =>
     event.senderFrame !== null &&
@@ -42,3 +52,17 @@ void app.whenReady().then(() => {
   denyPermissions(session.defaultSession)
   return createMainWindow(appUrl)
 })
+
+async function pickFolder(startIn: string | null): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = {
+    message: texts.folder.dialogMessage,
+    buttonLabel: texts.folder.dialogButton,
+    properties: ['openDirectory'],
+    ...(startIn === null ? {} : { defaultPath: startIn }),
+  }
+  const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  const { canceled, filePaths } = await (window
+    ? dialog.showOpenDialog(window, options)
+    : dialog.showOpenDialog(options))
+  return canceled ? null : (filePaths[0] ?? null)
+}

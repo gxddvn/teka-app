@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { IpcArgs, IpcChannel, IpcResult } from '../shared/ipc'
 
@@ -42,4 +43,12 @@ export function registerIpc(
 export function noArgs(args: unknown[]): [] {
   if (args.length > 0) throw new InvalidIpcArgsError('no arguments')
   return []
+}
+
+export function oneAbsolutePath(args: unknown[]): [path: string] {
+  const [path] = args
+  if (args.length !== 1 || typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) {
+    throw new InvalidIpcArgsError('one absolute path')
+  }
+  return [path]
 }
