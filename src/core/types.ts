@@ -97,4 +97,32 @@ export interface RootArchive {
 
 /** One step of the upload. The order of steps is the order of messages in the topic. */
 export type PlannedMessage =
-  { kind: 'caption'; folder: string[]; text: string } | { kind: 'file'; file: TopicFile }
+  | { kind: 'caption'; folder: string[]; text: string }
+  | { kind: 'file'; file: TopicFile; type: FileType }
+
+/** `other` goes as a plain document. */
+export type FileType = 'photo' | 'video' | 'other'
+
+export type SkipReason = 'empty' | 'too-big'
+
+export interface SkippedFile {
+  topic: string
+  file: TopicFile
+  reason: SkipReason
+}
+
+export interface PlannedTopic {
+  title: string
+  messages: PlannedMessage[]
+  /** What will be sent; skipped files are not counted. */
+  fileCount: number
+  size: number
+  /** How many messages appear in Telegram: a photo makes two, a caption makes one. */
+  messageCount: number
+}
+
+export interface UploadPlan {
+  /** Only topics that get at least one file. */
+  topics: PlannedTopic[]
+  skipped: SkippedFile[]
+}

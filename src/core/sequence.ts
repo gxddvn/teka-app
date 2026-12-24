@@ -1,4 +1,5 @@
 import { compareNames } from './names'
+import { fileType, type UploadRules } from './upload-rules'
 import type { PlannedMessage, TopicFile } from './types'
 
 interface FolderNode {
@@ -10,7 +11,7 @@ interface FolderNode {
  * The exact order of messages in one topic: files of the folder itself, then every subfolder
  * in depth, each under its caption. A folder without files of its own gets no caption.
  */
-export function buildSequence(files: TopicFile[]): PlannedMessage[] {
+export function buildSequence(files: TopicFile[], rules: UploadRules): PlannedMessage[] {
   const root = createNode()
   for (const file of files) findNode(root, file.folder).files.push(file)
 
@@ -21,7 +22,9 @@ export function buildSequence(files: TopicFile[]): PlannedMessage[] {
     }
     // The sort is stable: equal names from a folder and a ZIP keep the order they came in.
     const sorted = node.files.toSorted((a, b) => compareNames(a.name, b.name))
-    for (const file of sorted) messages.push({ kind: 'file', file })
+    for (const file of sorted) {
+      messages.push({ kind: 'file', file, type: fileType(file.name, rules) })
+    }
     const children = [...node.children].sort(([a], [b]) => compareNames(a, b))
     for (const [name, child] of children) visit(child, [...folder, name])
   }

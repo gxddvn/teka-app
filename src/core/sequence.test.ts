@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { buildSequence } from './sequence'
 import type { TopicFile } from './types'
+import { uploadRules } from './upload-rules'
 
 const file = (path: string, diskPath = path): TopicFile => {
   const folder = path.split('/')
@@ -9,7 +10,7 @@ const file = (path: string, diskPath = path): TopicFile => {
 }
 
 const sequence = (files: TopicFile[]) =>
-  buildSequence(files).map((message) =>
+  buildSequence(files, uploadRules()).map((message) =>
     message.kind === 'caption' ? message.text : message.file.name,
   )
 
@@ -62,12 +63,15 @@ test('the order does not depend on the order of the input', () => {
 })
 
 test('files from a folder and a ZIP share one caption', () => {
-  const messages = buildSequence([file('2020/a.jpg', 'disk'), file('2020/a.jpg', 'zip')])
+  const messages = buildSequence(
+    [file('2020/a.jpg', 'disk'), file('2020/a.jpg', 'zip')],
+    uploadRules(),
+  )
   expect(
     messages.map((message) => (message.kind === 'file' ? message.file.source : 'caption')),
   ).toEqual(['caption', { kind: 'disk', diskPath: 'disk' }, { kind: 'disk', diskPath: 'zip' }])
 })
 
 test('no files, no messages', () => {
-  expect(buildSequence([])).toEqual([])
+  expect(buildSequence([], uploadRules())).toEqual([])
 })
