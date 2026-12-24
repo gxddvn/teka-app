@@ -94,3 +94,7 @@ export interface RootArchive {
   diskPath: string
   files: ArchivedFile[]
 }
+
+/** One step of the upload. The order of steps is the order of messages in the topic. */
+export type PlannedMessage =
+  { kind: 'caption'; folder: string[]; text: string } | { kind: 'file'; file: TopicFile }
