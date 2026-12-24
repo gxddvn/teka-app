@@ -13,6 +13,7 @@ function setup(options: { trusted?: boolean } = {}) {
     'folder:choose': { parse: noArgs, handle: () => null },
     'folder:open': { parse: oneAbsolutePath, handle: openFolder },
     'folder:last': { parse: noArgs, handle: () => null },
+    'plan:build': { parse: noArgs, handle: () => null },
   }
   registerIpc(
     { handle: (channel, listener) => void listeners.set(channel, listener) },
@@ -29,7 +30,13 @@ function setup(options: { trusted?: boolean } = {}) {
 
 test('registers exactly the listed channels', async () => {
   const { listeners, invoke } = setup()
-  expect([...listeners.keys()]).toEqual(['app:info', 'folder:choose', 'folder:open', 'folder:last'])
+  expect([...listeners.keys()]).toEqual([
+    'app:info',
+    'folder:choose',
+    'folder:open',
+    'folder:last',
+    'plan:build',
+  ])
   await expect(invoke('fs:delete', '/')).rejects.toThrow('No handler registered')
 })
 

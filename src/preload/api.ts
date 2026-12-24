@@ -21,5 +21,6 @@ export function createApi<TFile>({ invoke, getPathForFile }: ApiDeps<TFile>): Te
         : Promise.resolve({ ok: false, path, problem: 'not-a-folder' })
     },
     lastFolder: () => call('folder:last'),
+    buildPlan: () => call('plan:build'),
   }
 }

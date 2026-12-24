@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { texts } from '../../shared/texts'
 import { DropZone } from './DropZone'
+import { PlanScreen } from './PlanScreen'
 import { useFolder, type FolderError } from './use-folder'
 
 export function App() {
@@ -8,29 +10,17 @@ export function App() {
   return (
     <DropZone onDrop={drop}>
       {error && <ErrorBanner error={error} />}
-      {folder ? (
-        <header className="toolbar">
-          <div className="toolbar-folder">
-            <h1>{folder.name}</h1>
-            <p className="path" title={folder.path}>
-              {folder.path}
-            </p>
-          </div>
-          <button type="button" onClick={choose}>
-            {texts.folder.chooseAnother}
+      {folder && <PlanScreen folder={folder} onChooseAnother={choose} />}
+      {!folder && !loading && (
+        <main className="center">
+          <h1>{texts.folder.emptyTitle}</h1>
+          <p>{texts.folder.emptyHint}</p>
+          <button type="button" className="primary" onClick={choose}>
+            {texts.folder.choose}
           </button>
-        </header>
-      ) : (
-        !loading && (
-          <main className="empty">
-            <h1>{texts.folder.emptyTitle}</h1>
-            <p>{texts.folder.emptyHint}</p>
-            <button type="button" className="primary" onClick={choose}>
-              {texts.folder.choose}
-            </button>
-          </main>
-        )
+        </main>
       )}
+      <Version />
     </DropZone>
   )
 }
@@ -42,4 +32,16 @@ function ErrorBanner({ error }: { error: FolderError }) {
       {error.path && <p className="path">{error.path}</p>}
     </div>
   )
+}
+
+function Version() {
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    // Only a small label: without it the app works the same.
+    window.teka.appInfo().then(
+      (info) => setVersion(info.version),
+      () => undefined,
+    )
+  }, [])
+  return <footer className="version">{version && texts.version(version)}</footer>
 }

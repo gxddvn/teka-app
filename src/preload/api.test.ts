@@ -10,6 +10,7 @@ function setup() {
 test('exposes only the listed actions, never a generic invoke', () => {
   expect(Object.keys(setup().api).sort()).toEqual([
     'appInfo',
+    'buildPlan',
     'chooseFolder',
     'lastFolder',
     'openDroppedFolder',
@@ -22,11 +23,13 @@ test('every action calls its own channel', async () => {
   await api.chooseFolder()
   await api.lastFolder()
   await api.openDroppedFolder({ path: '/Users/me/Фото' })
+  await api.buildPlan()
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
     ['folder:choose'],
     ['folder:last'],
     ['folder:open', '/Users/me/Фото'],
+    ['plan:build'],
   ])
 })
 

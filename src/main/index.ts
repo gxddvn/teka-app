@@ -1,9 +1,11 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import { uploadRules } from '../core/upload-rules'
 import { texts } from '../shared/texts'
 import { FolderService } from './folder-service'
 import { noArgs, oneAbsolutePath, registerIpc } from './ipc'
+import { PlanService } from './plan-service'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
 import { createMainWindow } from './window'
@@ -33,6 +35,8 @@ const folders = new FolderService({
   pickFolder,
 })
 
+const plans = new PlanService({ currentFolder: () => folders.last(), rules: () => uploadRules() })
+
 registerIpc(
   ipcMain,
   {
@@ -40,6 +44,7 @@ registerIpc(
     'folder:choose': { parse: noArgs, handle: () => folders.choose() },
     'folder:open': { parse: oneAbsolutePath, handle: (path) => folders.open(path) },
     'folder:last': { parse: noArgs, handle: () => folders.last() },
+    'plan:build': { parse: noArgs, handle: () => plans.build() },
   },
   (event) =>
     event.senderFrame !== null &&

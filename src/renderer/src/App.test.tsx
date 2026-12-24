@@ -5,18 +5,13 @@ import type { FolderResult } from '../../core/types'
 import type { TekaApi } from '../../shared/ipc'
 import { texts } from '../../shared/texts'
 import { App } from './App'
+import { installFakeApi } from './testing/fake-api'
 
 const PHOTOS: FolderResult = { ok: true, path: '/Users/me/Фото', name: 'Фото' }
 const VIDEOS: FolderResult = { ok: true, path: '/Users/me/Відео', name: 'Відео' }
 
 function setup(api: Partial<TekaApi<File>> = {}) {
-  window.teka = {
-    appInfo: () => Promise.resolve({ version: '1.0.0' }),
-    chooseFolder: () => Promise.resolve(null),
-    openDroppedFolder: () => Promise.resolve(PHOTOS),
-    lastFolder: () => Promise.resolve(null),
-    ...api,
-  }
+  installFakeApi(api)
   render(<App />)
 }
 
@@ -49,7 +44,7 @@ test('a cancelled dialog changes nothing', async () => {
 test('a dropped folder opens', async () => {
   const openDroppedFolder = vi.fn(() => Promise.resolve(VIDEOS))
   setup({ openDroppedFolder })
-  await screen.findByRole('button')
+  await screen.findByRole('button', { name: texts.folder.choose })
   dropItems('Відео')
   expect(await screen.findByRole('heading', { name: 'Відео' })).toBeTruthy()
   expect(openDroppedFolder).toHaveBeenCalledOnce()
@@ -89,7 +84,7 @@ test('a dropped file keeps the open folder, the next good folder clears the erro
 test('several items at once are refused', async () => {
   const openDroppedFolder = vi.fn()
   setup({ openDroppedFolder })
-  await screen.findByRole('button')
+  await screen.findByRole('button', { name: texts.folder.choose })
   dropItems('Фото', 'Відео')
   expect((await screen.findByRole('alert')).textContent).toBe(texts.folder.dropOnlyOne)
   expect(openDroppedFolder).not.toHaveBeenCalled()
@@ -99,4 +94,9 @@ test('an unexpected failure is shown too', async () => {
   setup({ chooseFolder: () => Promise.reject(new Error('boom')) })
   await userEvent.click(await screen.findByRole('button', { name: texts.folder.choose }))
   expect((await screen.findByRole('alert')).textContent).toBe(texts.unexpectedError)
+})
+
+test('the version is shown', async () => {
+  setup()
+  expect(await screen.findByText('Teka 1.0.0')).toBeTruthy()
 })

@@ -126,3 +126,37 @@ export interface UploadPlan {
   topics: PlannedTopic[]
   skipped: SkippedFile[]
 }
+
+export interface FolderSummary {
+  /** Empty for files that lie directly in the topic folder. */
+  path: string[]
+  fileCount: number
+  size: number
+}
+
+export interface TopicSummary {
+  title: string
+  fileCount: number
+  size: number
+  folders: FolderSummary[]
+}
+
+export interface SkippedSummary {
+  path: string[]
+  size: number
+  reason: SkipReason
+}
+
+/** What the window needs to show a plan: totals and folders, not thousands of files. */
+export interface PlanSummary {
+  topics: TopicSummary[]
+  fileCount: number
+  size: number
+  messageCount: number
+  skipped: SkippedSummary[]
+  warnings: ScanWarning[]
+  maxFileSize: number
+}
+
+export type PlanResult =
+  { ok: true; plan: PlanSummary } | { ok: false; path: string; problem: FolderProblem }

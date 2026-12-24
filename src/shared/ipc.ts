@@ -1,4 +1,4 @@
-import type { FolderResult } from '../core/types'
+import type { FolderResult, PlanResult } from '../core/types'
 
 /**
  * The only list of actions the window may ask the system for.
@@ -11,6 +11,8 @@ export interface IpcContract {
   'folder:open': { args: [path: string]; result: FolderResult }
   /** The folder of the previous launch; null when there was none. */
   'folder:last': { args: []; result: FolderResult | null }
+  /** Scans the open folder; null when a newer request took over. */
+  'plan:build': { args: []; result: PlanResult | null }
 }
 
 export type IpcChannel = keyof IpcContract
@@ -27,4 +29,5 @@ export interface TekaApi<TFile = unknown> {
   chooseFolder(): Promise<FolderResult | null>
   openDroppedFolder(file: TFile): Promise<FolderResult>
   lastFolder(): Promise<FolderResult | null>
+  buildPlan(): Promise<PlanResult | null>
 }
