@@ -19,6 +19,16 @@ export type WarningReason =
   | 'link'
   /** A socket, pipe or device. */
   | 'not-a-file'
+  /** Not a ZIP inside, cut off, or its list of files is broken. */
+  | 'zip-damaged'
+  /** Protected with a password. */
+  | 'zip-encrypted'
+  /** Too big for the Mac archiver that made it: the archive does not say what it really holds. */
+  | 'zip-overflow'
+  /** The name points outside the archive. */
+  | 'zip-unsafe-path'
+  /** Packed with a method the app cannot unpack. */
+  | 'zip-unsupported'
 
 export interface ScanWarning {
   /** Names from the root folder down to the item. */
@@ -40,5 +50,20 @@ export interface ScanResult {
   files: ScannedFile[]
   /** ZIP archives that lie directly in the root. Deeper ones are ordinary files. */
   archives: ScannedFile[]
+  warnings: ScanWarning[]
+}
+
+export interface ArchivedFile {
+  /** Names from the top of the archive down to the file, in composed Unicode. */
+  path: string[]
+  /** Size after unpacking. */
+  size: number
+  modifiedAt: number
+}
+
+export interface ArchiveListing {
+  /** Empty when the archive as a whole cannot be used; the reason is in the warnings. */
+  files: ArchivedFile[]
+  /** Paths are relative to the archive; an empty path means the archive itself. */
   warnings: ScanWarning[]
 }
