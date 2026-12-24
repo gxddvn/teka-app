@@ -1,3 +1,7 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
+import { createApi } from './api'
 
-contextBridge.exposeInMainWorld('teka', {})
+contextBridge.exposeInMainWorld(
+  'teka',
+  createApi((channel, ...args) => ipcRenderer.invoke(channel, ...args)),
+)

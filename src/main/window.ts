@@ -1,8 +1,9 @@
 import { join } from 'node:path'
 import { BrowserWindow } from 'electron'
 import { texts } from '../shared/texts'
+import { SECURE_WEB_PREFERENCES } from './security'
 
-export async function createMainWindow(): Promise<BrowserWindow> {
+export async function createMainWindow(appUrl: string): Promise<BrowserWindow> {
   const window = new BrowserWindow({
     title: texts.appName,
     width: 960,
@@ -11,13 +12,11 @@ export async function createMainWindow(): Promise<BrowserWindow> {
     minHeight: 480,
     show: false,
     webPreferences: {
+      ...SECURE_WEB_PREFERENCES,
       preload: join(import.meta.dirname, '../preload/index.cjs'),
     },
   })
   window.once('ready-to-show', () => window.show())
-
-  const devServerUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devServerUrl) await window.loadURL(devServerUrl)
-  else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+  await window.loadURL(appUrl)
   return window
 }

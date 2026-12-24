@@ -1,6 +1,50 @@
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
+import type { Plugin } from 'vite'
+
+const CSP = {
+  'default-src': "'none'",
+  'script-src': "'self'",
+  'style-src': "'self'",
+  'img-src': "'self' data:",
+  'font-src': "'self'",
+  'base-uri': "'none'",
+  'form-action': "'none'",
+}
+
+/** `pnpm dev` only: Vite injects inline code and talks to its own local server. */
+const DEV_CSP = {
+  ...CSP,
+  'script-src': "'self' 'unsafe-inline'",
+  'style-src': "'self' 'unsafe-inline'",
+  'connect-src': "'self' ws://localhost:*",
+}
+
+function contentSecurityPolicy(): Plugin {
+  let isDev = false
+  return {
+    name: 'teka:csp',
+    configResolved(config) {
+      isDev = config.command === 'serve'
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler: () => [
+        {
+          tag: 'meta',
+          attrs: {
+            'http-equiv': 'Content-Security-Policy',
+            content: Object.entries(isDev ? DEV_CSP : CSP)
+              .map(([name, value]) => `${name} ${value}`)
+              .join('; '),
+          },
+          injectTo: 'head-prepend',
+        },
+      ],
+    },
+  }
+}
 
 export default defineConfig({
   main: {
@@ -18,7 +62,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve('src/renderer'),
-    plugins: [react()],
+    plugins: [react(), contentSecurityPolicy()],
     build: { rollupOptions: { input: resolve('src/renderer/index.html') } },
   },
 })
