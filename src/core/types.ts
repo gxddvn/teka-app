@@ -67,3 +67,30 @@ export interface ArchiveListing {
   /** Paths are relative to the archive; an empty path means the archive itself. */
   warnings: ScanWarning[]
 }
+
+/** Where the bytes of a file are. */
+export type FileSource =
+  | { kind: 'disk'; diskPath: string }
+  /** `path` is the file inside the ZIP, as in `ArchivedFile`. */
+  | { kind: 'archive'; archivePath: string; path: string[] }
+
+export interface TopicFile {
+  /** Folders between the topic and the file; empty when the file lies directly in the topic folder. */
+  folder: string[]
+  name: string
+  size: number
+  modifiedAt: number
+  source: FileSource
+}
+
+export interface Topic {
+  title: string
+  files: TopicFile[]
+}
+
+/** A ZIP from the root together with the list of its files. */
+export interface RootArchive {
+  name: string
+  diskPath: string
+  files: ArchivedFile[]
+}
