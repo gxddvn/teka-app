@@ -48,7 +48,16 @@ function contentSecurityPolicy(): Plugin {
 
 export default defineConfig({
   main: {
-    build: { rollupOptions: { input: resolve('src/main/index.ts') } },
+    build: {
+      rollupOptions: {
+        input: resolve('src/main/index.ts'),
+        output: {
+          // Electron patches `fs` so that an .asar file looks like a folder, and the scanner would
+          // miss it. The app reads the owner's files, so the build takes the unpatched `fs`.
+          paths: { 'node:fs': 'original-fs', 'node:fs/promises': 'original-fs/promises' },
+        },
+      },
+    },
   },
   preload: {
     build: {
