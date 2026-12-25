@@ -9,14 +9,28 @@ import { PlanScreen } from './PlanScreen'
 import { AccountBar, ChatBar } from './TelegramBar'
 import { useAccount, type Account } from './use-account'
 import { useChat } from './use-chat'
+import { UploadScreen } from './UploadScreen'
 import { useFolder, type FolderError, type FolderState } from './use-folder'
+import { useUpload, type Upload } from './use-upload'
 
 export function App() {
   const folder = useFolder()
   const account = useAccount()
+  const upload = useUpload()
   // The first launch starts with Telegram, but the plan can be seen without it.
   const [connecting, setConnecting] = useState(true)
   const { state } = account
+
+  // The report stays on the screen even when the account is gone.
+  if (upload.state.step !== 'idle') {
+    return (
+      <div className="page">
+        {upload.error && <ErrorBanner error={{ message: upload.error }} />}
+        <UploadScreen state={upload.state} onClose={upload.closeReport} />
+        <Version />
+      </div>
+    )
+  }
 
   if (connecting && state && state.step !== 'signed-in' && !isResuming(state)) {
     return (
@@ -29,14 +43,14 @@ export function App() {
   }
 
   if (state?.step === 'signed-in') {
-    return <Workspace folder={folder} account={account} accountName={state.name} />
+    return <Workspace folder={folder} account={account} accountName={state.name} upload={upload} />
   }
 
   return (
     <DropZone onDrop={folder.drop}>
       <AccountError account={account} />
       {state && <AccountBar state={state} onConnect={() => setConnecting(true)} />}
-      <FolderView {...folder} chat={null} />
+      <FolderView {...folder} chat={null} onStart={upload.start} />
       <Version />
     </DropZone>
   )
@@ -46,10 +60,11 @@ interface WorkspaceProps {
   folder: FolderState
   account: Account
   accountName: string
+  upload: Upload
 }
 
 /** The main screen with a working account: what is sent and where to. */
-function Workspace({ folder, account, accountName }: WorkspaceProps) {
+function Workspace({ folder, account, accountName, upload }: WorkspaceProps) {
   const chosen = useChat()
   const [picking, setPicking] = useState(false)
 
@@ -76,23 +91,25 @@ function Workspace({ folder, account, accountName }: WorkspaceProps) {
         onPick={() => setPicking(true)}
         onSignOut={account.signOut}
       />
-      <FolderView {...folder} chat={chosen.ready} />
+      {upload.error && <ErrorBanner error={{ message: upload.error }} />}
+      <FolderView {...folder} chat={chosen.ready} onStart={upload.start} />
       <Version />
     </DropZone>
   )
 }
 
-function FolderView({
-  loading,
-  folder,
-  error,
-  choose,
-  chat,
-}: FolderState & { chat: TelegramChat | null }) {
+interface FolderViewProps extends FolderState {
+  chat: TelegramChat | null
+  onStart: (chatId: number) => void
+}
+
+function FolderView({ loading, folder, error, choose, chat, onStart }: FolderViewProps) {
   return (
     <>
       {error && <ErrorBanner error={error} />}
-      {folder && <PlanScreen folder={folder} chat={chat} onChooseAnother={choose} />}
+      {folder && (
+        <PlanScreen folder={folder} chat={chat} onChooseAnother={choose} onStart={onStart} />
+      )}
       {!folder && !loading && (
         <main className="center">
           <h1>{texts.folder.emptyTitle}</h1>

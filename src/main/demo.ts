@@ -1,11 +1,13 @@
 import { join } from 'node:path'
 import { app } from 'electron'
+import { FloodWaitError } from '../core/telegram'
 import { FakeAccount } from '../testing/fake-account'
 import { FakeTelegram } from '../testing/fake-telegram'
 import type { Connect } from './telegram/connection'
 
 /** How long the made-up phone takes to scan the code. */
 const SCAN_DELAY_MS = 4000
+const MESSAGES_BETWEEN_WAITS = 8
 
 export interface Demo {
   connect: Connect
@@ -19,7 +21,7 @@ export function startDemo(): Demo {
   app.setPath('userData', join(app.getPath('temp'), 'teka-demo'))
   app.commandLine.appendSwitch('use-mock-keychain')
 
-  const telegram = new FakeTelegram({ latencyMs: 300 })
+  const telegram = new FakeTelegram({ latencyMs: 300, bytesPerSecond: 3_000_000 })
   telegram.addChat({ id: -1001, title: 'Сімейний архів' })
   telegram.addTopic(-1001, { title: 'Відео' })
   telegram.addTopic(-1001, { title: 'Фото' })
@@ -30,6 +32,15 @@ export function startDemo(): Demo {
   telegram.addChat({ id: -1004, title: 'Дача', kind: 'basic-group', hasTopics: false })
   telegram.addChat({ id: -1005, title: 'Робота', canManageTopics: false })
   telegram.addChat({ id: -1006, title: 'Клуб мандрівників', canSendFiles: false })
+
+  // From time to time the server asks to wait, as the real one does.
+  const send = telegram.send.bind(telegram)
+  let sent = 0
+  telegram.send = (...args) => {
+    sent += 1
+    if (sent % MESSAGES_BETWEEN_WAITS === 0) telegram.failNext('send', new FloodWaitError(6))
+    return send(...args)
+  }
 
   const account = new FakeAccount(telegram)
   account.password = '1234'

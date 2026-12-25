@@ -11,11 +11,13 @@ interface PlanScreenProps {
   /** The chat the files can go to; null when there is none yet. */
   chat: TelegramChat | null
   onChooseAnother: () => void
+  onStart: (chatId: number) => void
 }
 
-export function PlanScreen({ folder, chat, onChooseAnother }: PlanScreenProps) {
+export function PlanScreen({ folder, chat, onChooseAnother, onStart }: PlanScreenProps) {
   const { scanning, plan, error, refresh } = usePlan(folder)
   const targets = useTopics(chat?.id ?? null, plan)
+  const canStart = chat !== null && !scanning && plan !== null && plan.topics.length > 0
 
   return (
     <>
@@ -29,6 +31,14 @@ export function PlanScreen({ folder, chat, onChooseAnother }: PlanScreenProps) {
         </button>
         <button type="button" onClick={onChooseAnother}>
           {texts.folder.chooseAnother}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!canStart}
+          onClick={() => chat && onStart(chat.id)}
+        >
+          {texts.upload.start}
         </button>
       </header>
       {error && !scanning && (

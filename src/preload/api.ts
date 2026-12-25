@@ -42,5 +42,9 @@ export function createApi<TFile>({
     selectChat: (chatId) => call('chat:select', chatId),
     selectedChat: () => call('chat:selected'),
     listTopics: (chatId) => call('chat:topics', chatId),
+    uploadState: () => call('upload:state'),
+    onUploadState: (listener) => listen('upload:changed', listener),
+    startUpload: (chatId) => call('upload:start', chatId),
+    closeReport: () => call('upload:close-report'),
   }
 }

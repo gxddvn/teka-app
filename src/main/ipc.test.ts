@@ -37,6 +37,9 @@ function setup(options: { trusted?: boolean } = {}) {
     'chat:select': { parse: oneInteger, handle: selectChat },
     'chat:selected': { parse: noArgs, handle: () => ({ ok: true, chat: null }) },
     'chat:topics': { parse: oneInteger, handle: () => ({ ok: true, topics: [] }) },
+    'upload:state': { parse: noArgs, handle: () => ({ step: 'idle' }) },
+    'upload:start': { parse: oneInteger, handle: () => undefined },
+    'upload:close-report': { parse: noArgs, handle: () => undefined },
   }
   registerIpc(
     { handle: (channel, listener) => void listeners.set(channel, listener) },

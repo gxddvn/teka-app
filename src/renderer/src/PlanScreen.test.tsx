@@ -43,8 +43,11 @@ function setup(
 ) {
   installFakeApi({ buildPlan, ...(listTopics ? { listTopics } : {}) })
   const onChooseAnother = vi.fn()
-  const view = render(<PlanScreen folder={FOLDER} chat={chat} onChooseAnother={onChooseAnother} />)
-  return { ...view, onChooseAnother }
+  const onStart = vi.fn()
+  const view = render(
+    <PlanScreen folder={FOLDER} chat={chat} onChooseAnother={onChooseAnother} onStart={onStart} />,
+  )
+  return { ...view, onChooseAnother, onStart }
 }
 
 /** A promise the test finishes by hand, to look at the screen in between. */
@@ -181,11 +184,44 @@ test('a late answer for the previous folder is ignored', async () => {
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce(ok(EMPTY_PLAN))
   const { rerender } = setup(buildPlan)
-  rerender(<PlanScreen chat={null} folder={{ path: '/b', name: 'Б' }} onChooseAnother={vi.fn()} />)
+  rerender(
+    <PlanScreen
+      chat={null}
+      folder={{ path: '/b', name: 'Б' }}
+      onChooseAnother={vi.fn()}
+      onStart={vi.fn()}
+    />,
+  )
   await screen.findByRole('heading', { name: texts.plan.emptyTitle })
   first.resolve(ok(PLAN))
   await first.promise
   expect(screen.queryByRole('button', { name: /^Фото/ })).toBeNull()
+})
+
+describe('the start', () => {
+  const start = () => screen.findByRole<HTMLButtonElement>('button', { name: texts.upload.start })
+
+  test('sends the shown plan to the chosen group', async () => {
+    const { onStart } = setup(() => Promise.resolve(ok(PLAN)), FAMILY_CHAT)
+    await screen.findByRole('region', { name: texts.plan.listLabel })
+    await userEvent.click(await start())
+    expect(onStart).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id)
+  })
+
+  test('is impossible without a group that fits', async () => {
+    setup(() => Promise.resolve(ok(PLAN)), null)
+    await screen.findByRole('region', { name: texts.plan.listLabel })
+    expect((await start()).disabled).toBe(true)
+  })
+
+  test('is impossible while the folder is being scanned and when there is nothing to send', async () => {
+    const scan = deferred<PlanResult>()
+    setup(() => scan.promise, FAMILY_CHAT)
+    expect((await start()).disabled).toBe(true)
+    scan.resolve(ok(EMPTY_PLAN))
+    await screen.findByRole('heading', { name: texts.plan.emptyTitle })
+    expect((await start()).disabled).toBe(true)
+  })
 })
 
 describe('topics that are already in the group', () => {

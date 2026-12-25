@@ -5,6 +5,7 @@ import type {
   FolderResult,
   PlanResult,
   TopicListResult,
+  UploadState,
 } from '../core/types'
 
 /**
@@ -39,11 +40,16 @@ export interface IpcContract {
   'chat:selected': { args: []; result: ChatResult }
   /** Topics that are already in the chat, to show what is new in the plan. */
   'chat:topics': { args: [chatId: number]; result: TopicListResult }
+  'upload:state': { args: []; result: UploadState }
+  /** Sends the plan that is on the screen; how it goes comes as `upload:changed`. */
+  'upload:start': { args: [chatId: number]; result: void }
+  'upload:close-report': { args: []; result: void }
 }
 
 /** What main tells the window by itself. */
 export interface IpcEvents {
   'account:changed': AccountState
+  'upload:changed': UploadState
 }
 
 export type IpcChannel = keyof IpcContract
@@ -75,4 +81,9 @@ export interface TekaApi<TFile = unknown> {
   selectChat(chatId: number): Promise<ChatResult>
   selectedChat(): Promise<ChatResult>
   listTopics(chatId: number): Promise<TopicListResult>
+  uploadState(): Promise<UploadState>
+  /** Every change after the subscription. Returns the function that ends it. */
+  onUploadState(listener: (state: UploadState) => void): () => void
+  startUpload(chatId: number): Promise<void>
+  closeReport(): Promise<void>
 }

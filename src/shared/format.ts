@@ -10,6 +10,19 @@ export function formatCount(count: number, [one, few, many]: PluralForms): strin
   return `${integer.format(count)} ${rule === 'one' ? one : rule === 'few' ? few : many}`
 }
 
+export function formatNumber(value: number): string {
+  return integer.format(value)
+}
+
+/** «0:07», «12:30» or «1:05:00». */
+export function formatDuration(seconds: number): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const minutes = Math.floor(seconds / 60)
+  const rest = pad(seconds % 60)
+  if (minutes < 60) return `${String(minutes)}:${rest}`
+  return `${String(Math.floor(minutes / 60))}:${pad(minutes % 60)}:${rest}`
+}
+
 const UNITS = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'] as const
 
 /** Counts by 1000, as Finder does, so the numbers match what the owner sees there. */

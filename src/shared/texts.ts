@@ -5,15 +5,28 @@ import type {
   SignInProblem,
   SkipReason,
   TelegramProblem,
+  UploadIssueReason,
+  UploadStop,
+  UploadWait,
   WarningReason,
 } from '../core/types'
 import type { TopicTarget } from '../core/topic-match'
-import { formatCount, formatSize } from './format'
+import { formatCount, formatDuration, formatNumber, formatSize } from './format'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
 
 const SWITCH_TOPICS_ON =
   'Увімкніть їх у Telegram: відкрийте групу → «Змінити» → «Теми». Потім натисніть «Перевірити ще раз».'
+
+const CHAT_OBSTACLES: Record<ChatObstacle, string> = {
+  channel: 'Це канал, а не група. У каналах не можна створювати гілки. Виберіть групу.',
+  'basic-group': `Це звичайна група, гілок у ній ще немає. ${SWITCH_TOPICS_ON}`,
+  'topics-off': `У цій групі вимкнено теми, тому гілок у ній немає. ${SWITCH_TOPICS_ON}`,
+  'no-topic-rights':
+    'У вас немає права керувати темами в цій групі. Попросіть її власника зробити вас адміністратором із правом «Керування темами».',
+  'no-file-rights':
+    'У цій групі вам не дозволено надсилати файли. Попросіть адміністратора дозволити повідомлення, фото, відео й файли.',
+}
 
 /** Every text the owner sees lives here. */
 export const texts = {
@@ -124,15 +137,7 @@ export const texts = {
       failed: 'Telegram не відповів як слід. Спробуйте ще раз.',
     } satisfies Record<TelegramProblem | 'chat-gone', string>,
     retry: 'Спробувати ще раз',
-    obstacles: {
-      channel: 'Це канал, а не група. У каналах не можна створювати гілки. Виберіть групу.',
-      'basic-group': `Це звичайна група, гілок у ній ще немає. ${SWITCH_TOPICS_ON}`,
-      'topics-off': `У цій групі вимкнено теми, тому гілок у ній немає. ${SWITCH_TOPICS_ON}`,
-      'no-topic-rights':
-        'У вас немає права керувати темами в цій групі. Попросіть її власника зробити вас адміністратором із правом «Керування темами».',
-      'no-file-rights':
-        'У цій групі вам не дозволено надсилати файли. Попросіть адміністратора дозволити повідомлення, фото, відео й файли.',
-    } satisfies Record<ChatObstacle, string>,
+    obstacles: CHAT_OBSTACLES,
     checkAgain: 'Перевірити ще раз',
   },
   plan: {
@@ -181,6 +186,56 @@ export const texts = {
       'zip-unsafe-path': 'Небезпечний шлях в архіві, цей файл не візьмемо.',
       'zip-unsupported': `Невідомий спосіб стиснення, цей файл не візьмемо. Розпакуйте архів у Finder.`,
     } satisfies Record<WarningReason, string>,
+  },
+  upload: {
+    start: 'Почати',
+    running: 'Заливаю в Telegram',
+    keepOpen: 'Не закривайте Teka, поки йде заливка.',
+    progressLabel: 'Скільки вже залито',
+    files: (done: number, total: string) => `${formatNumber(done)} з ${total}`,
+    bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
+    preparing: 'Перевіряю групу…',
+    waits: {
+      flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
+      'no-connection': (time: string) => `Немає звʼязку з Telegram. Спробую ще раз за ${time}.`,
+    } satisfies Record<UploadWait['reason'], (time: string) => string>,
+    time: formatDuration,
+    done: 'Готово',
+    stopped: 'Заливка зупинилася',
+    sent: (sent: number, total: number) =>
+      `Надіслано ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
+    stays: 'Файли на диску лишилися на своїх місцях. Якщо почати ще раз, усе надішлеться вдруге.',
+    toPlan: 'До плану',
+    failedTitle: (count: number) =>
+      `Не надіслано: ${formatCount(count, ['файл', 'файли', 'файлів'])}`,
+    withoutPreviewTitle: (count: number) =>
+      `Без превʼю: ${formatCount(count, ['фото', 'фото', 'фото'])}`,
+    withoutPreview: 'Оригінал надіслано, а зменшену картинку зробити не вдалося.',
+    reasons: {
+      changed: 'Файл змінився після того, як ви побачили план.',
+      missing: 'Файла вже немає на місці.',
+      'no-access': 'Немає доступу до файла.',
+      unreadable: 'Не вдалося прочитати файл.',
+      'zip-damaged': 'Файл в архіві пошкоджений.',
+      'no-space': 'Бракує місця на диску, щоб дістати файл з архіву.',
+      'topic-closed': 'Гілка закрита. Відкрийте її в Telegram.',
+      'topic-gone': 'Гілку видалили під час заливки.',
+      refused: 'Telegram не прийняв цей файл.',
+    } satisfies Record<UploadIssueReason, string>,
+    stops: {
+      ...CHAT_OBSTACLES,
+      'chat-gone': 'Цієї групи вже немає серед ваших чатів.',
+      'signed-out': 'Вхід у Telegram завершено. Увійдіть ще раз.',
+      refused: 'Telegram кілька разів поспіль відмовився приймати файли. Спробуйте пізніше.',
+    } satisfies Record<UploadStop, string>,
+    crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
+    closing: {
+      question: 'Заливка ще триває',
+      detail:
+        'Якщо закрити Teka зараз, решта файлів не піде в Telegram. Файли на диску залишаться на місці.',
+      keep: 'Продовжити заливку',
+      close: 'Закрити і зупинити',
+    },
   },
   size: formatSize,
   unexpectedError: 'Щось пішло не так. Спробуйте ще раз.',

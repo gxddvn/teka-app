@@ -1,6 +1,6 @@
 import { act } from '@testing-library/react'
 import type { TelegramChat } from '../../../core/telegram'
-import type { AccountState, PlanSummary } from '../../../core/types'
+import type { AccountState, PlanSummary, UploadState } from '../../../core/types'
 import type { TekaApi } from '../../../shared/ipc'
 
 export const EMPTY_PLAN: PlanSummary = {
@@ -29,11 +29,13 @@ const unexpected = () => Promise.reject(new Error('Not expected in this test'))
 export interface FakeMain {
   /** Main tells the window about a new account state. */
   changeAccount: (state: AccountState) => void
+  changeUpload: (state: UploadState) => void
 }
 
 /** Puts a fake `window.teka` in place; a test overrides only what it checks. */
 export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
   const accountListeners = new Set<(state: AccountState) => void>()
+  const uploadListeners = new Set<(state: UploadState) => void>()
   window.teka = {
     appInfo: () => Promise.resolve({ version: '1.0.0' }),
     chooseFolder: () => Promise.resolve(null),
@@ -55,9 +57,17 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
     selectChat: unexpected,
     selectedChat: () => Promise.resolve({ ok: true, chat: null }),
     listTopics: () => Promise.resolve({ ok: true, topics: [] }),
+    uploadState: () => Promise.resolve({ step: 'idle' }),
+    onUploadState: (listener) => {
+      uploadListeners.add(listener)
+      return () => void uploadListeners.delete(listener)
+    },
+    startUpload: unexpected,
+    closeReport: unexpected,
     ...api,
   }
   return {
     changeAccount: (state) => act(() => accountListeners.forEach((listen) => listen(state))),
+    changeUpload: (state) => act(() => uploadListeners.forEach((listen) => listen(state))),
   }
 }

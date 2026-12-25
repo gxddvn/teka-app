@@ -20,6 +20,19 @@ test('plans the open folder', async () => {
   })
 })
 
+test('keeps the whole plan for the upload until the next one is started', async () => {
+  const root = await makeTempDir()
+  await writeTree(root, { 'Фото/a.jpg': 'x' })
+  const plans = service(root)
+  expect(plans.shown()).toBeNull()
+  await plans.build()
+  expect(plans.shown()).toMatchObject({ plan: { topics: [{ title: 'Фото' }] } })
+  const next = plans.build()
+  expect(plans.shown()).toBeNull()
+  await next
+  expect(plans.shown()).not.toBeNull()
+})
+
 test('nothing to plan without a folder', async () => {
   await expect(service(null).build()).resolves.toBeNull()
 })

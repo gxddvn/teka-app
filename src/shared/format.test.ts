@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { formatCount, formatSize } from './format'
+import { formatCount, formatDuration, formatSize } from './format'
 
 /** `Intl` separates thousands with a non-breaking space; plain spaces read better in a test. */
 const plain = (text: string) => text.replace(/\s/g, ' ')
@@ -29,4 +29,15 @@ test.each([
   [1_200_000_000_000, '1,2 ТБ'],
 ])('formatSize(%i) → %s', (bytes, expected) => {
   expect(plain(formatSize(bytes))).toBe(expected)
+})
+
+test.each([
+  [0, '0:00'],
+  [7, '0:07'],
+  [75, '1:15'],
+  [3599, '59:59'],
+  [3600, '1:00:00'],
+  [86_399, '23:59:59'],
+])('formatDuration(%i) → %s', (seconds, expected) => {
+  expect(formatDuration(seconds)).toBe(expected)
 })

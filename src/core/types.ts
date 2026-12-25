@@ -125,6 +125,12 @@ export interface UploadReport {
   stoppedBy: UploadStop | null
 }
 
+export type UploadState =
+  | { step: 'idle' }
+  | { step: 'running'; progress: UploadProgress }
+  /** `report` is null when the upload broke down for an unknown reason. */
+  | { step: 'finished'; progress: UploadProgress; report: UploadReport | null }
+
 export type WarningReason =
   /** No permission to read. */
   | 'no-access'

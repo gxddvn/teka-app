@@ -6,6 +6,7 @@ import { texts } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
+import { CloseGuard } from './close-guard'
 import { FolderService } from './folder-service'
 import {
   noArgs,
@@ -16,12 +17,15 @@ import {
   sendToWindows,
   twoTexts,
 } from './ipc'
+import { makePhotoPreview } from './photo-preview'
 import { PlanService } from './plan-service'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
 import type { Connect } from './telegram/connection'
 import { connectToTelegram } from './telegram/mtcute-connection'
+import { UploadService } from './upload-service'
+import { makeVideoThumbnail } from './video-thumbnail'
 import { createMainWindow } from './window'
 
 app.setName(texts.appName)
@@ -41,7 +45,8 @@ app.on('window-all-closed', () => {
 })
 
 app.on('activate', () => {
-  if (app.isReady() && BrowserWindow.getAllWindows().length === 0) void createMainWindow(appUrl)
+  if (app.isReady() && BrowserWindow.getAllWindows().length === 0)
+    void createMainWindow(appUrl, closeGuard)
 })
 
 // `pnpm dev:demo`: the whole app with a made-up Telegram. Not a part of the built app.
@@ -63,7 +68,13 @@ const settings = new SettingsStore(dataFile('settings.json'))
 
 const folders = new FolderService({ settings, pickFolder })
 
-const plans = new PlanService({ currentFolder: () => folders.last(), rules: () => uploadRules() })
+const plans = new PlanService({
+  currentFolder: () => folders.last(),
+  rules: () => {
+    const state = account.state()
+    return uploadRules({ premium: state.step === 'signed-in' && state.isPremium })
+  },
+})
 
 const connect: Connect = (key, savedSession) =>
   connectToTelegram(key, savedSession, {
@@ -79,6 +90,25 @@ const account = new AccountService({
 })
 
 const chats = new ChatService({ account, settings })
+
+const tempRoot = app.getPath('temp')
+
+const uploads = new UploadService({
+  account,
+  shownPlan: () => plans.shown(),
+  tempRoot,
+  makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
+  makeThumbnail: makeVideoThumbnail,
+  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'upload:changed', state),
+})
+
+const closeGuard = new CloseGuard({
+  isBusy: () => uploads.isRunning(),
+  confirm: confirmClose,
+  stop: () => uploads.stop(),
+  quit: () => app.quit(),
+})
+app.on('before-quit', () => closeGuard.beforeQuit())
 
 registerIpc(
   ipcMain,
@@ -100,6 +130,9 @@ registerIpc(
     'chat:select': { parse: oneInteger, handle: (chatId) => chats.select(chatId) },
     'chat:selected': { parse: noArgs, handle: () => chats.selected() },
     'chat:topics': { parse: oneInteger, handle: (chatId) => chats.topics(chatId) },
+    'upload:state': { parse: noArgs, handle: () => uploads.state() },
+    'upload:start': { parse: oneInteger, handle: (chatId) => uploads.start(chatId) },
+    'upload:close-report': { parse: noArgs, handle: () => uploads.closeReport() },
   },
   (event) =>
     event.senderFrame !== null &&
@@ -112,8 +145,25 @@ void app.whenReady().then(() => {
   denyPermissions(session.defaultSession)
   // The Keychain answers only after the app is ready.
   void account.start()
-  return createMainWindow(appUrl)
+  return createMainWindow(appUrl, closeGuard)
 })
+
+async function confirmClose(): Promise<boolean> {
+  const { question, detail, keep, close } = texts.upload.closing
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    message: question,
+    detail,
+    buttons: [keep, close],
+    defaultId: 0,
+    cancelId: 0,
+  }
+  const [window] = BrowserWindow.getAllWindows()
+  const { response } = await (window
+    ? dialog.showMessageBox(window, options)
+    : dialog.showMessageBox(options))
+  return response === 1
+}
 
 async function pickFolder(startIn: string | null): Promise<string | null> {
   const options: Electron.OpenDialogOptions = {
