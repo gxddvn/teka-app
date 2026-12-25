@@ -11,6 +11,8 @@ const MESSAGES_BETWEEN_WAITS = 8
 
 export interface Demo {
   connect: Connect
+  /** With `TEKA_DEMO=no-space` the first look at the disk finds almost nothing free. */
+  freeSpace: (real: number) => number
 }
 
 /**
@@ -46,7 +48,14 @@ export function startDemo(): Demo {
   account.password = '1234'
   account.passwordHint = '1234'
 
+  let isDiskFull = process.env['TEKA_DEMO'] === 'no-space'
+
   return {
+    freeSpace: (real) => {
+      const free = isDiskFull ? 120_000_000 : real
+      isDiskFull = false
+      return free
+    },
     connect: async (key, session) => {
       // The fake server forgets everything between launches, but the saved session must work.
       if (session !== null) account.devices.add(session)

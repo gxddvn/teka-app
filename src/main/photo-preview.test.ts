@@ -4,11 +4,12 @@ import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, test } from 'vitest'
-import { LocalFiles } from '../core/local-files'
-import { planFolder } from '../core/plan-folder'
-import { uploadPlan } from '../core/upload'
+import { prepareFolder } from '../core/prepare'
+import { TempFolder } from '../core/temp-folder'
+import { newJob, uploadPlan } from '../core/upload'
 import { uploadRules } from '../core/upload-rules'
 import { FakeTelegram } from '../testing/fake-telegram'
+import { memoryRecord } from '../testing/memory-record'
 import { describeQuarters, quartersBmp, withOrientation } from '../testing/picture'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { makePhotoPreview } from './photo-preview'
@@ -99,13 +100,21 @@ describe.runIf(process.platform === 'darwin')('a preview made by macOS', () => {
 
     const telegram = new FakeTelegram()
     const chat = telegram.addChat()
-    const { plan } = await planFolder({ path: root, name: 'Архів' }, uploadRules())
+    const prepared = await prepareFolder(
+      { path: root, name: 'Архів' },
+      {
+        rules: uploadRules(),
+        temp: new TempFolder(root, memoryRecord()),
+        freeSpace: () => Promise.resolve(0),
+      },
+    )
+    if (!prepared.ok) throw new Error('No space')
     let randomId = 0n
     const report = await uploadPlan(
-      { chatId: chat.id, plan },
+      newJob(chat.id, prepared.plan),
       {
         telegram,
-        files: new LocalFiles(temp),
+        finishSource: () => Promise.resolve({ moved: true }),
         randomIdFor: () => ++randomId,
         makePreview: (path, signal) => makePhotoPreview(path, temp, signal),
         makeThumbnail: () => Promise.resolve(null),

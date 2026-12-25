@@ -3,9 +3,9 @@ import type {
   ChatListResult,
   ChatResult,
   FolderResult,
-  PlanResult,
+  TopicContents,
   TopicListResult,
-  UploadState,
+  WorkState,
 } from '../core/types'
 
 /**
@@ -19,8 +19,6 @@ export interface IpcContract {
   'folder:open': { args: [path: string]; result: FolderResult }
   /** The folder of the previous launch; null when there was none. */
   'folder:last': { args: []; result: FolderResult | null }
-  /** Scans the open folder; null when a newer request took over. */
-  'plan:build': { args: []; result: PlanResult | null }
   'account:state': { args: []; result: AccountState }
   /** The key goes one way: main encrypts it and never sends it back. */
   'account:save-key': { args: [apiId: string, apiHash: string]; result: void }
@@ -40,16 +38,25 @@ export interface IpcContract {
   'chat:selected': { args: []; result: ChatResult }
   /** Topics that are already in the chat, to show what is new in the plan. */
   'chat:topics': { args: [chatId: number]; result: TopicListResult }
-  'upload:state': { args: []; result: UploadState }
-  /** Sends the plan that is on the screen; how it goes comes as `upload:changed`. */
-  'upload:start': { args: [chatId: number]; result: void }
-  'upload:close-report': { args: []; result: void }
+  'work:state': { args: []; result: WorkState }
+  /** Unpacks the archives of the open folder and makes the plan; steps come as `work:changed`. */
+  'work:prepare': { args: []; result: void }
+  /** Leaves the plan or the report, or stops the preparation. */
+  'work:cancel': { args: []; result: void }
+  /** Sends the plan that is on the screen. */
+  'work:begin': { args: [chatId: number]; result: void }
+  'work:pause': { args: []; result: void }
+  'work:resume': { args: []; result: void }
+  /** Sends once more what has not got through. */
+  'work:retry': { args: []; result: void }
+  /** Files of one topic of the plan; null when there is no such topic. */
+  'work:topic-files': { args: [topicId: number]; result: TopicContents | null }
 }
 
 /** What main tells the window by itself. */
 export interface IpcEvents {
   'account:changed': AccountState
-  'upload:changed': UploadState
+  'work:changed': WorkState
 }
 
 export type IpcChannel = keyof IpcContract
@@ -67,7 +74,6 @@ export interface TekaApi<TFile = unknown> {
   chooseFolder(): Promise<FolderResult | null>
   openDroppedFolder(file: TFile): Promise<FolderResult>
   lastFolder(): Promise<FolderResult | null>
-  buildPlan(): Promise<PlanResult | null>
   accountState(): Promise<AccountState>
   /** Every change after the subscription. Returns the function that ends it. */
   onAccountState(listener: (state: AccountState) => void): () => void
@@ -81,9 +87,14 @@ export interface TekaApi<TFile = unknown> {
   selectChat(chatId: number): Promise<ChatResult>
   selectedChat(): Promise<ChatResult>
   listTopics(chatId: number): Promise<TopicListResult>
-  uploadState(): Promise<UploadState>
+  workState(): Promise<WorkState>
   /** Every change after the subscription. Returns the function that ends it. */
-  onUploadState(listener: (state: UploadState) => void): () => void
-  startUpload(chatId: number): Promise<void>
-  closeReport(): Promise<void>
+  onWorkState(listener: (state: WorkState) => void): () => void
+  prepare(): Promise<void>
+  cancelWork(): Promise<void>
+  beginUpload(chatId: number): Promise<void>
+  pauseUpload(): Promise<void>
+  resumeUpload(): Promise<void>
+  retryUpload(): Promise<void>
+  topicFiles(topicId: number): Promise<TopicContents | null>
 }

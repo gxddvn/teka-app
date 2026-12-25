@@ -16,7 +16,12 @@ type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 function setup(options: { trusted?: boolean } = {}) {
   const listeners = new Map<string, Listener>()
   const handle = vi.fn(() => ({ version: '1.0.0' }))
-  const openFolder = vi.fn((path: string) => ({ ok: true as const, path, name: 'x' }))
+  const openFolder = vi.fn((path: string) => ({
+    ok: true as const,
+    path,
+    name: 'x',
+    contents: { archives: 0, folders: 0, files: 0 },
+  }))
   const saveKey = vi.fn()
   const sendPassword = vi.fn()
   const selectChat = vi.fn(() => ({ ok: true as const, chat: null }))
@@ -25,7 +30,6 @@ function setup(options: { trusted?: boolean } = {}) {
     'folder:choose': { parse: noArgs, handle: () => null },
     'folder:open': { parse: oneAbsolutePath, handle: openFolder },
     'folder:last': { parse: noArgs, handle: () => null },
-    'plan:build': { parse: noArgs, handle: () => null },
     'account:state': { parse: noArgs, handle: () => ({ step: 'signed-out', problem: null }) },
     'account:save-key': { parse: twoTexts, handle: saveKey },
     'account:change-key': { parse: noArgs, handle: () => undefined },
@@ -37,9 +41,14 @@ function setup(options: { trusted?: boolean } = {}) {
     'chat:select': { parse: oneInteger, handle: selectChat },
     'chat:selected': { parse: noArgs, handle: () => ({ ok: true, chat: null }) },
     'chat:topics': { parse: oneInteger, handle: () => ({ ok: true, topics: [] }) },
-    'upload:state': { parse: noArgs, handle: () => ({ step: 'idle' }) },
-    'upload:start': { parse: oneInteger, handle: () => undefined },
-    'upload:close-report': { parse: noArgs, handle: () => undefined },
+    'work:state': { parse: noArgs, handle: () => ({ step: 'idle', problem: null }) },
+    'work:prepare': { parse: noArgs, handle: () => undefined },
+    'work:cancel': { parse: noArgs, handle: () => undefined },
+    'work:begin': { parse: oneInteger, handle: () => undefined },
+    'work:pause': { parse: noArgs, handle: () => undefined },
+    'work:resume': { parse: noArgs, handle: () => undefined },
+    'work:retry': { parse: noArgs, handle: () => undefined },
+    'work:topic-files': { parse: oneInteger, handle: () => null },
   }
   registerIpc(
     { handle: (channel, listener) => void listeners.set(channel, listener) },

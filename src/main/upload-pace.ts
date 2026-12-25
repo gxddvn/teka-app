@@ -31,8 +31,8 @@ export class UploadPace {
     this.log(`Upload: finished, sent ${sent} files, ${this.passed(progress)}`)
   }
 
-  private passed({ filesDone, bytesDone }: UploadProgress): string {
+  private passed({ done: { files, bytes } }: UploadProgress): string {
     const seconds = Math.round((this.now() - this.startedAt) / 1000)
-    return `${String(seconds)} s, ${String(this.messages)} messages, ${String(filesDone)} files, ${String(bytesDone)} bytes`
+    return `${String(seconds)} s, ${String(this.messages)} messages, ${String(files)} files, ${String(bytes)} bytes`
   }
 }

@@ -29,7 +29,6 @@ export function createApi<TFile>({
         : Promise.resolve({ ok: false, path, problem: 'not-a-folder' })
     },
     lastFolder: () => call('folder:last'),
-    buildPlan: () => call('plan:build'),
     accountState: () => call('account:state'),
     onAccountState: (listener) => listen('account:changed', listener),
     saveAppKey: (apiId, apiHash) => call('account:save-key', apiId, apiHash),
@@ -42,9 +41,14 @@ export function createApi<TFile>({
     selectChat: (chatId) => call('chat:select', chatId),
     selectedChat: () => call('chat:selected'),
     listTopics: (chatId) => call('chat:topics', chatId),
-    uploadState: () => call('upload:state'),
-    onUploadState: (listener) => listen('upload:changed', listener),
-    startUpload: (chatId) => call('upload:start', chatId),
-    closeReport: () => call('upload:close-report'),
+    workState: () => call('work:state'),
+    onWorkState: (listener) => listen('work:changed', listener),
+    prepare: () => call('work:prepare'),
+    cancelWork: () => call('work:cancel'),
+    beginUpload: (chatId) => call('work:begin', chatId),
+    pauseUpload: () => call('work:pause'),
+    resumeUpload: () => call('work:resume'),
+    retryUpload: () => call('work:retry'),
+    topicFiles: (topicId) => call('work:topic-files', topicId),
   }
 }

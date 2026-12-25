@@ -5,9 +5,14 @@ const short = new Intl.NumberFormat('uk', { maximumFractionDigits: 1 })
 /** Ukrainian forms for 1, 2–4 and 5+: «1 файл», «2 файли», «5 файлів». */
 export type PluralForms = readonly [one: string, few: string, many: string]
 
-export function formatCount(count: number, [one, few, many]: PluralForms): string {
+export function formatCount(count: number, forms: PluralForms): string {
+  return `${integer.format(count)} ${plural(count, forms)}`
+}
+
+/** Only the word, for a number that stands apart. */
+export function plural(count: number, [one, few, many]: PluralForms): string {
   const rule = plurals.select(count)
-  return `${integer.format(count)} ${rule === 'one' ? one : rule === 'few' ? few : many}`
+  return rule === 'one' ? one : rule === 'few' ? few : many
 }
 
 export function formatNumber(value: number): string {

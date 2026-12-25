@@ -5,9 +5,10 @@ import { UploadPace } from './upload-pace'
 const PROGRESS: UploadProgress = {
   fileCount: 3,
   size: 60,
-  filesDone: 2,
-  bytesDone: 40,
-  current: { topic: 'Фото', folder: ['Море'], name: 'таємниця.jpg' },
+  done: { files: 2, bytes: 40 },
+  topics: [{ files: 2, bytes: 40 }],
+  sources: [null],
+  current: { topicId: 0, folder: ['Море'], name: 'таємниця.jpg' },
   wait: null,
 }
 

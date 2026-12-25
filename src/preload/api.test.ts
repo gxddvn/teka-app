@@ -16,25 +16,29 @@ test('exposes only the listed actions, never a generic invoke', () => {
   expect(Object.keys(setup().api).sort()).toEqual([
     'accountState',
     'appInfo',
-    'buildPlan',
+    'beginUpload',
     'cancelSignIn',
+    'cancelWork',
     'changeAppKey',
     'chooseFolder',
-    'closeReport',
     'lastFolder',
     'listChats',
     'listTopics',
     'onAccountState',
-    'onUploadState',
+    'onWorkState',
     'openDroppedFolder',
+    'pauseUpload',
+    'prepare',
+    'resumeUpload',
+    'retryUpload',
     'saveAppKey',
     'selectChat',
     'selectedChat',
     'sendPassword',
     'signIn',
     'signOut',
-    'startUpload',
-    'uploadState',
+    'topicFiles',
+    'workState',
   ])
 })
 
@@ -44,7 +48,6 @@ test('every action calls its own channel', async () => {
   await api.chooseFolder()
   await api.lastFolder()
   await api.openDroppedFolder({ path: '/Users/me/Фото' })
-  await api.buildPlan()
   await api.accountState()
   await api.saveAppKey('1', 'hash')
   await api.changeAppKey()
@@ -56,15 +59,19 @@ test('every action calls its own channel', async () => {
   await api.selectChat(-100)
   await api.selectedChat()
   await api.listTopics(-100)
-  await api.uploadState()
-  await api.startUpload(-100)
-  await api.closeReport()
+  await api.workState()
+  await api.prepare()
+  await api.cancelWork()
+  await api.beginUpload(-100)
+  await api.pauseUpload()
+  await api.resumeUpload()
+  await api.retryUpload()
+  await api.topicFiles(3)
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
     ['folder:choose'],
     ['folder:last'],
     ['folder:open', '/Users/me/Фото'],
-    ['plan:build'],
     ['account:state'],
     ['account:save-key', '1', 'hash'],
     ['account:change-key'],
@@ -76,9 +83,14 @@ test('every action calls its own channel', async () => {
     ['chat:select', -100],
     ['chat:selected'],
     ['chat:topics', -100],
-    ['upload:state'],
-    ['upload:start', -100],
-    ['upload:close-report'],
+    ['work:state'],
+    ['work:prepare'],
+    ['work:cancel'],
+    ['work:begin', -100],
+    ['work:pause'],
+    ['work:resume'],
+    ['work:retry'],
+    ['work:topic-files', 3],
   ])
 })
 

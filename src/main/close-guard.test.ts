@@ -1,10 +1,11 @@
 import { expect, test, vi } from 'vitest'
 import { CloseGuard } from './close-guard'
 
-function setup({ isBusy = true, answer = true } = {}) {
+function setup({ isIdle = false, isMoving = true, answer = true } = {}) {
   const order: string[] = []
   const deps = {
-    isBusy: () => isBusy,
+    isIdle: () => isIdle,
+    isMoving: () => isMoving,
     confirm: vi.fn(() => Promise.resolve(answer)),
     stop: () => Promise.resolve(void order.push('stop')),
     quit: () => void order.push('quit'),
@@ -15,11 +16,18 @@ function setup({ isBusy = true, answer = true } = {}) {
   return { guard, deps, event, close, order }
 }
 
-test('without an upload the window closes as usual', async () => {
-  const { close, event, deps } = setup({ isBusy: false })
+test('when nothing goes on the window closes as usual', async () => {
+  const { close, event, deps } = setup({ isIdle: true, isMoving: false })
   await close()
   expect(event.preventDefault).not.toHaveBeenCalled()
   expect(deps.confirm).not.toHaveBeenCalled()
+})
+
+test('unpacked files are cleared up without a question', async () => {
+  const { close, deps, order } = setup({ isMoving: false })
+  await close()
+  expect(deps.confirm).not.toHaveBeenCalled()
+  expect(order).toEqual(['stop', 'destroy'])
 })
 
 test('during an upload it stays open when the owner changes their mind', async () => {
