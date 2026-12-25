@@ -1,0 +1,74 @@
+import type { IpcMainInvokeEvent } from 'electron'
+import { expect, test, vi } from 'vitest'
+import { noArgs, oneAbsolutePath, registerIpc, type IpcHandlers } from './ipc'
+
+type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
+
+function setup(options: { trusted?: boolean } = {}) {
+  const listeners = new Map<string, Listener>()
+  const handle = vi.fn(() => ({ version: '1.0.0' }))
+  const openFolder = vi.fn((path: string) => ({ ok: true as const, path, name: 'x' }))
+  const handlers: IpcHandlers = {
+    'app:info': { parse: noArgs, handle },
+    'folder:choose': { parse: noArgs, handle: () => null },
+    'folder:open': { parse: oneAbsolutePath, handle: openFolder },
+    'folder:last': { parse: noArgs, handle: () => null },
+    'plan:build': { parse: noArgs, handle: () => null },
+  }
+  registerIpc(
+    { handle: (channel, listener) => void listeners.set(channel, listener) },
+    handlers,
+    () => options.trusted ?? true,
+  )
+  const invoke = async (channel: string, ...args: unknown[]) => {
+    const listener = listeners.get(channel)
+    if (!listener) throw new Error(`No handler registered for '${channel}'`)
+    return await listener({} as IpcMainInvokeEvent, ...args)
+  }
+  return { listeners, handle, openFolder, invoke }
+}
+
+test('registers exactly the listed channels', async () => {
+  const { listeners, invoke } = setup()
+  expect([...listeners.keys()]).toEqual([
+    'app:info',
+    'folder:choose',
+    'folder:open',
+    'folder:last',
+    'plan:build',
+  ])
+  await expect(invoke('fs:delete', '/')).rejects.toThrow('No handler registered')
+})
+
+test('valid arguments reach the action', async () => {
+  const { invoke, handle } = setup()
+  await expect(invoke('app:info')).resolves.toEqual({ version: '1.0.0' })
+  expect(handle).toHaveBeenCalledOnce()
+})
+
+test('wrong arguments give an error and the action does not run', async () => {
+  const { invoke, handle } = setup()
+  await expect(invoke('app:info', { extra: true })).rejects.toThrow('Invalid arguments')
+  expect(handle).not.toHaveBeenCalled()
+})
+
+test.each([[], [''], ['relative/path'], [42], [null], [['/a']], ['/a\0b'], ['/a', '/b']])(
+  'folder:open refuses wrong arguments %#',
+  async (...args) => {
+    const { invoke, openFolder } = setup()
+    await expect(invoke('folder:open', ...args)).rejects.toThrow('Invalid arguments')
+    expect(openFolder).not.toHaveBeenCalled()
+  },
+)
+
+test('folder:open passes an absolute path on', async () => {
+  const { invoke, openFolder } = setup()
+  await invoke('folder:open', '/Users/me/Фото')
+  expect(openFolder).toHaveBeenCalledExactlyOnceWith('/Users/me/Фото')
+})
+
+test('an unknown sender is refused before the action', async () => {
+  const { invoke, handle } = setup({ trusted: false })
+  await expect(invoke('app:info')).rejects.toThrow('unknown sender')
+  expect(handle).not.toHaveBeenCalled()
+})

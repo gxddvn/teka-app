@@ -1,0 +1,18 @@
+node_modules/
+out/
+dist/
+release/
+coverage/
+
+*.log
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+.eslintcache
+.vite/
+
+# Local app data: never commit a session or a state database
+*.session
+*.sqlite
+*.sqlite-*

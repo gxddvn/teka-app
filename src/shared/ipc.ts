@@ -1,0 +1,33 @@
+import type { FolderResult, PlanResult } from '../core/types'
+
+/**
+ * The only list of actions the window may ask the system for.
+ * Main validates the arguments of every channel, the preload exposes one function per channel.
+ */
+export interface IpcContract {
+  'app:info': { args: []; result: AppInfo }
+  /** Shows the system dialog; null when it was cancelled. */
+  'folder:choose': { args: []; result: FolderResult | null }
+  'folder:open': { args: [path: string]; result: FolderResult }
+  /** The folder of the previous launch; null when there was none. */
+  'folder:last': { args: []; result: FolderResult | null }
+  /** Scans the open folder; null when a newer request took over. */
+  'plan:build': { args: []; result: PlanResult | null }
+}
+
+export type IpcChannel = keyof IpcContract
+export type IpcArgs<C extends IpcChannel> = IpcContract[C]['args']
+export type IpcResult<C extends IpcChannel> = IpcContract[C]['result']
+
+export interface AppInfo {
+  version: string
+}
+
+/** What the window sees as `window.teka`. `TFile` is the DOM `File`, unknown outside the window. */
+export interface TekaApi<TFile = unknown> {
+  appInfo(): Promise<AppInfo>
+  chooseFolder(): Promise<FolderResult | null>
+  openDroppedFolder(file: TFile): Promise<FolderResult>
+  lastFolder(): Promise<FolderResult | null>
+  buildPlan(): Promise<PlanResult | null>
+}

@@ -1,0 +1,162 @@
+/** Domain types shared by the logic, main and the window. No runtime code and no Node imports. */
+
+export type FolderProblem = 'not-a-folder' | 'missing' | 'no-access'
+
+export interface OpenFolder {
+  path: string
+  name: string
+}
+
+export type FolderResult =
+  ({ ok: true } & OpenFolder) | { ok: false; path: string; problem: FolderProblem }
+
+export type WarningReason =
+  /** No permission to read. */
+  | 'no-access'
+  /** Could not be read for another reason, for example it disappeared during the scan. */
+  | 'unreadable'
+  /** Symbolic links are never followed. */
+  | 'link'
+  /** A socket, pipe or device. */
+  | 'not-a-file'
+  /** Not a ZIP inside, cut off, or its list of files is broken. */
+  | 'zip-damaged'
+  /** Protected with a password. */
+  | 'zip-encrypted'
+  /** Too big for the Mac archiver that made it: the archive does not say what it really holds. */
+  | 'zip-overflow'
+  /** The name points outside the archive. */
+  | 'zip-unsafe-path'
+  /** Packed with a method the app cannot unpack. */
+  | 'zip-unsupported'
+
+export interface ScanWarning {
+  /** Names from the root folder down to the item. */
+  path: string[]
+  reason: WarningReason
+}
+
+export interface ScannedFile {
+  /** Names from the root folder down to the file, in composed Unicode. */
+  path: string[]
+  /** Exact path on disk, for reading. */
+  diskPath: string
+  size: number
+  modifiedAt: number
+}
+
+export interface ScanResult {
+  /** All files except the ZIP archives of the root, in natural order. */
+  files: ScannedFile[]
+  /** ZIP archives that lie directly in the root. Deeper ones are ordinary files. */
+  archives: ScannedFile[]
+  warnings: ScanWarning[]
+}
+
+export interface ArchivedFile {
+  /** Names from the top of the archive down to the file, in composed Unicode. */
+  path: string[]
+  /** Size after unpacking. */
+  size: number
+  modifiedAt: number
+}
+
+export interface ArchiveListing {
+  /** Empty when the archive as a whole cannot be used; the reason is in the warnings. */
+  files: ArchivedFile[]
+  /** Paths are relative to the archive; an empty path means the archive itself. */
+  warnings: ScanWarning[]
+}
+
+/** Where the bytes of a file are. */
+export type FileSource =
+  | { kind: 'disk'; diskPath: string }
+  /** `path` is the file inside the ZIP, as in `ArchivedFile`. */
+  | { kind: 'archive'; archivePath: string; path: string[] }
+
+export interface TopicFile {
+  /** Folders between the topic and the file; empty when the file lies directly in the topic folder. */
+  folder: string[]
+  name: string
+  size: number
+  modifiedAt: number
+  source: FileSource
+}
+
+export interface Topic {
+  title: string
+  files: TopicFile[]
+}
+
+/** A ZIP from the root together with the list of its files. */
+export interface RootArchive {
+  name: string
+  diskPath: string
+  files: ArchivedFile[]
+}
+
+/** One step of the upload. The order of steps is the order of messages in the topic. */
+export type PlannedMessage =
+  | { kind: 'caption'; folder: string[]; text: string }
+  | { kind: 'file'; file: TopicFile; type: FileType }
+
+/** `other` goes as a plain document. */
+export type FileType = 'photo' | 'video' | 'other'
+
+export type SkipReason = 'empty' | 'too-big'
+
+export interface SkippedFile {
+  topic: string
+  file: TopicFile
+  reason: SkipReason
+}
+
+export interface PlannedTopic {
+  title: string
+  messages: PlannedMessage[]
+  /** What will be sent; skipped files are not counted. */
+  fileCount: number
+  size: number
+  /** How many messages appear in Telegram: a photo makes two, a caption makes one. */
+  messageCount: number
+}
+
+export interface UploadPlan {
+  /** Only topics that get at least one file. */
+  topics: PlannedTopic[]
+  skipped: SkippedFile[]
+}
+
+export interface FolderSummary {
+  /** Empty for files that lie directly in the topic folder. */
+  path: string[]
+  fileCount: number
+  size: number
+}
+
+export interface TopicSummary {
+  title: string
+  fileCount: number
+  size: number
+  folders: FolderSummary[]
+}
+
+export interface SkippedSummary {
+  path: string[]
+  size: number
+  reason: SkipReason
+}
+
+/** What the window needs to show a plan: totals and folders, not thousands of files. */
+export interface PlanSummary {
+  topics: TopicSummary[]
+  fileCount: number
+  size: number
+  messageCount: number
+  skipped: SkippedSummary[]
+  warnings: ScanWarning[]
+  maxFileSize: number
+}
+
+export type PlanResult =
+  { ok: true; plan: PlanSummary } | { ok: false; path: string; problem: FolderProblem }
