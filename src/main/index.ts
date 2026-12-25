@@ -1,11 +1,14 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron'
 import { uploadRules } from '../core/upload-rules'
 import { texts } from '../shared/texts'
+import { AccountService } from './account-service'
+import { AppKeyStore } from './app-key'
 import { FolderService } from './folder-service'
-import { noArgs, oneAbsolutePath, registerIpc } from './ipc'
+import { noArgs, oneAbsolutePath, registerIpc, twoTexts } from './ipc'
 import { PlanService } from './plan-service'
+import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
 import { createMainWindow } from './window'
@@ -30,12 +33,27 @@ app.on('activate', () => {
   if (app.isReady() && BrowserWindow.getAllWindows().length === 0) void createMainWindow(appUrl)
 })
 
+const dataFile = (name: string) => join(app.getPath('userData'), name)
+
+const cipher: Cipher = {
+  isAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
+  encrypt: (text) => safeStorage.encryptStringAsync(text),
+  decrypt: async (data) => {
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(data)
+    return { text: result, isOutdated: shouldReEncrypt }
+  },
+}
+
 const folders = new FolderService({
-  settings: new SettingsStore(join(app.getPath('userData'), 'settings.json')),
+  settings: new SettingsStore(dataFile('settings.json')),
   pickFolder,
 })
 
 const plans = new PlanService({ currentFolder: () => folders.last(), rules: () => uploadRules() })
+
+const account = new AccountService({
+  keys: new AppKeyStore(new SecretFile(dataFile('telegram-key.bin'), cipher)),
+})
 
 registerIpc(
   ipcMain,
@@ -45,6 +63,8 @@ registerIpc(
     'folder:open': { parse: oneAbsolutePath, handle: (path) => folders.open(path) },
     'folder:last': { parse: noArgs, handle: () => folders.last() },
     'plan:build': { parse: noArgs, handle: () => plans.build() },
+    'account:state': { parse: noArgs, handle: () => account.state() },
+    'account:save-key': { parse: twoTexts, handle: (id, hash) => account.saveKey(id, hash) },
   },
   (event) =>
     event.senderFrame !== null &&

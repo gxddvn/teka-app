@@ -1,5 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { writePrivateFile } from './write-file'
 
 export interface Settings {
   lastFolder: string | null
@@ -22,10 +22,6 @@ export class SettingsStore {
   }
 
   async write(settings: Settings): Promise<void> {
-    await mkdir(dirname(this.file), { recursive: true })
-    // Write aside and rename, so a crash never leaves half a file.
-    const draft = `${this.file}.tmp`
-    await writeFile(draft, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 })
-    await rename(draft, this.file)
+    await writePrivateFile(this.file, `${JSON.stringify(settings, null, 2)}\n`)
   }
 }

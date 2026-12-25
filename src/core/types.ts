@@ -10,6 +10,19 @@ export interface OpenFolder {
 export type FolderResult =
   ({ ok: true } & OpenFolder) | { ok: false; path: string; problem: FolderProblem }
 
+export type AppKeyProblem =
+  | 'bad-id'
+  | 'bad-hash'
+  /** The Mac cannot encrypt now, so the key was not saved. */
+  | 'no-encryption'
+  /** There is a saved key, but it cannot be decrypted. */
+  | 'unreadable'
+
+/** What the owner has to do to reach Telegram. Never carries the key itself. */
+export type AccountState =
+  /** The app key is needed; `problem` tells what is wrong with the last one. */
+  { step: 'key'; problem: AppKeyProblem | null } | { step: 'signed-out' }
+
 export type WarningReason =
   /** No permission to read. */
   | 'no-access'

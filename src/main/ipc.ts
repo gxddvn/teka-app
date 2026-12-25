@@ -45,6 +45,22 @@ export function noArgs(args: unknown[]): [] {
   return []
 }
 
+/** Long enough for anything the owner may type or paste into a field. */
+const MAX_TEXT_LENGTH = 1024
+
+/** Two short strings typed by the owner. The error never repeats them. */
+export function twoTexts(args: unknown[]): [string, string] {
+  const [first, second] = args
+  if (args.length !== 2 || !isShortText(first) || !isShortText(second)) {
+    throw new InvalidIpcArgsError('two short texts')
+  }
+  return [first, second]
+}
+
+function isShortText(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_TEXT_LENGTH
+}
+
 export function oneAbsolutePath(args: unknown[]): [path: string] {
   const [path] = args
   if (args.length !== 1 || typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) {

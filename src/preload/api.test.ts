@@ -9,11 +9,13 @@ function setup() {
 
 test('exposes only the listed actions, never a generic invoke', () => {
   expect(Object.keys(setup().api).sort()).toEqual([
+    'accountState',
     'appInfo',
     'buildPlan',
     'chooseFolder',
     'lastFolder',
     'openDroppedFolder',
+    'saveAppKey',
   ])
 })
 
@@ -24,12 +26,16 @@ test('every action calls its own channel', async () => {
   await api.lastFolder()
   await api.openDroppedFolder({ path: '/Users/me/Фото' })
   await api.buildPlan()
+  await api.accountState()
+  await api.saveAppKey('1', 'hash')
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
     ['folder:choose'],
     ['folder:last'],
     ['folder:open', '/Users/me/Фото'],
     ['plan:build'],
+    ['account:state'],
+    ['account:save-key', '1', 'hash'],
   ])
 })
 

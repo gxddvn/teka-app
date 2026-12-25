@@ -1,6 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron'
 import { expect, test, vi } from 'vitest'
-import { noArgs, oneAbsolutePath, registerIpc, type IpcHandlers } from './ipc'
+import { noArgs, oneAbsolutePath, registerIpc, twoTexts, type IpcHandlers } from './ipc'
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
@@ -8,12 +8,15 @@ function setup(options: { trusted?: boolean } = {}) {
   const listeners = new Map<string, Listener>()
   const handle = vi.fn(() => ({ version: '1.0.0' }))
   const openFolder = vi.fn((path: string) => ({ ok: true as const, path, name: 'x' }))
+  const saveKey = vi.fn(() => ({ step: 'signed-out' as const }))
   const handlers: IpcHandlers = {
     'app:info': { parse: noArgs, handle },
     'folder:choose': { parse: noArgs, handle: () => null },
     'folder:open': { parse: oneAbsolutePath, handle: openFolder },
     'folder:last': { parse: noArgs, handle: () => null },
     'plan:build': { parse: noArgs, handle: () => null },
+    'account:state': { parse: noArgs, handle: () => ({ step: 'signed-out' }) },
+    'account:save-key': { parse: twoTexts, handle: saveKey },
   }
   registerIpc(
     { handle: (channel, listener) => void listeners.set(channel, listener) },
@@ -25,7 +28,7 @@ function setup(options: { trusted?: boolean } = {}) {
     if (!listener) throw new Error(`No handler registered for '${channel}'`)
     return await listener({} as IpcMainInvokeEvent, ...args)
   }
-  return { listeners, handle, openFolder, invoke }
+  return { listeners, handle, openFolder, saveKey, invoke }
 }
 
 test('registers exactly the listed channels', async () => {
@@ -36,6 +39,8 @@ test('registers exactly the listed channels', async () => {
     'folder:open',
     'folder:last',
     'plan:build',
+    'account:state',
+    'account:save-key',
   ])
   await expect(invoke('fs:delete', '/')).rejects.toThrow('No handler registered')
 })
@@ -66,6 +71,17 @@ test('folder:open passes an absolute path on', async () => {
   await invoke('folder:open', '/Users/me/Фото')
   expect(openFolder).toHaveBeenCalledExactlyOnceWith('/Users/me/Фото')
 })
+
+test.each([[], ['1'], ['1', 2], ['1', 'secret', '3'], ['1', 'x'.repeat(2000)]])(
+  'account:save-key refuses wrong arguments and does not repeat them %#',
+  async (...args) => {
+    const { invoke, saveKey } = setup()
+    await expect(invoke('account:save-key', ...args)).rejects.toThrow(
+      /^Invalid arguments: expected two short texts$/,
+    )
+    expect(saveKey).not.toHaveBeenCalled()
+  },
+)
 
 test('an unknown sender is refused before the action', async () => {
   const { invoke, handle } = setup({ trusted: false })

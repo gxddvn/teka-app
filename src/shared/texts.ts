@@ -1,4 +1,4 @@
-import type { FolderProblem, SkipReason, WarningReason } from '../core/types'
+import type { AppKeyProblem, FolderProblem, SkipReason, WarningReason } from '../core/types'
 import { formatCount, formatSize } from './format'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
@@ -22,6 +22,34 @@ export const texts = {
       'no-access':
         'Немає доступу до папки. Дозвольте його в «Системні параметри → Приватність і безпека → Файли та папки».',
     } satisfies Record<FolderProblem, string>,
+  },
+  account: {
+    connect: 'Підключити Telegram',
+    notConnected: 'Telegram ще не підключено.',
+    later: 'Пізніше',
+    key: {
+      title: 'Підключіть Telegram',
+      why: 'Щоб заливати файли від вашого імені, апці потрібен власний ключ. Його беруть один раз, це безкоштовно.',
+      open: 'Відкрити my.telegram.org',
+      steps: [
+        'Відкрийте сайт Telegram і увійдіть за номером телефону. Код прийде в Telegram.',
+        'Створіть застосунок: App title — Teka, Short name — tekaapp, Platform — Desktop. Решту можна не заповнювати.',
+        'Скопіюйте сюди App api_id та App api_hash.',
+      ],
+      id: 'api_id',
+      hash: 'api_hash',
+      save: 'Зберегти ключ',
+      saving: 'Зберігаю…',
+      safety:
+        'Ключ зберігається лише на цьому Mac і в зашифрованому вигляді. Нікому його не надсилайте.',
+      problems: {
+        'bad-id': 'api_id — це число, наприклад 1234567. Перевірте, чи скопіювали саме його.',
+        'bad-hash': 'api_hash — це 32 символи: цифри й літери від a до f. Скопіюйте його повністю.',
+        'no-encryption':
+          'Mac не дав зашифрувати ключ, тому його не збережено. Якщо зʼявився запит про Keychain, дозвольте його і спробуйте ще раз.',
+        unreadable: 'Збережений ключ не вдалося розшифрувати. Введіть його ще раз.',
+      } satisfies Record<AppKeyProblem, string>,
+    },
   },
   plan: {
     scanning: 'Сканую папку…',

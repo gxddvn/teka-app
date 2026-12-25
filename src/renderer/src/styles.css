@@ -32,6 +32,29 @@ p {
   margin: 0;
 }
 
+a {
+  color: var(--accent);
+}
+
+input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--danger-text);
+}
+
 button {
   flex: none;
   padding: 6px 14px;
@@ -61,6 +84,10 @@ button.primary {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
+}
+
+button.primary:disabled {
+  opacity: 0.55;
 }
 
 .path {
@@ -113,6 +140,61 @@ button.primary {
 
 .center button {
   margin-top: 8px;
+}
+
+.setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 560px;
+  min-height: calc(100vh - 29px);
+  margin: 0 auto;
+  padding: 24px;
+  justify-content: center;
+}
+
+.setup h1 {
+  font-size: 22px;
+}
+
+.setup ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+.setup form {
+  display: grid;
+  gap: 12px;
+}
+
+.setup label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.problem {
+  color: var(--danger-text);
+}
+
+.small {
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+}
+
+.telegram-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
 }
 
 .toolbar {

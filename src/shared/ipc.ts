@@ -1,4 +1,4 @@
-import type { FolderResult, PlanResult } from '../core/types'
+import type { AccountState, FolderResult, PlanResult } from '../core/types'
 
 /**
  * The only list of actions the window may ask the system for.
@@ -13,6 +13,9 @@ export interface IpcContract {
   'folder:last': { args: []; result: FolderResult | null }
   /** Scans the open folder; null when a newer request took over. */
   'plan:build': { args: []; result: PlanResult | null }
+  'account:state': { args: []; result: AccountState }
+  /** The key goes one way: main encrypts it and never sends it back. */
+  'account:save-key': { args: [apiId: string, apiHash: string]; result: AccountState }
 }
 
 export type IpcChannel = keyof IpcContract
@@ -30,4 +33,6 @@ export interface TekaApi<TFile = unknown> {
   openDroppedFolder(file: TFile): Promise<FolderResult>
   lastFolder(): Promise<FolderResult | null>
   buildPlan(): Promise<PlanResult | null>
+  accountState(): Promise<AccountState>
+  saveAppKey(apiId: string, apiHash: string): Promise<AccountState>
 }

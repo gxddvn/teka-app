@@ -19,6 +19,8 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): void {
     openDroppedFolder: () => Promise.reject(new Error('Not expected in this test')),
     lastFolder: () => Promise.resolve(null),
     buildPlan: () => Promise.resolve({ ok: true, plan: EMPTY_PLAN }),
+    accountState: () => Promise.resolve({ step: 'signed-out' }),
+    saveAppKey: () => Promise.reject(new Error('Not expected in this test')),
     ...api,
   }
 }

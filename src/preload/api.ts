@@ -22,5 +22,7 @@ export function createApi<TFile>({ invoke, getPathForFile }: ApiDeps<TFile>): Te
     },
     lastFolder: () => call('folder:last'),
     buildPlan: () => call('plan:build'),
+    accountState: () => call('account:state'),
+    saveAppKey: (apiId, apiHash) => call('account:save-key', apiId, apiHash),
   }
 }

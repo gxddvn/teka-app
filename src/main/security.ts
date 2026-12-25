@@ -1,4 +1,5 @@
 import type { Session, WebContents, WebPreferences } from 'electron'
+import { links } from '../shared/links'
 
 export const SECURE_WEB_PREFERENCES = {
   contextIsolation: true,
@@ -11,7 +12,7 @@ export const SECURE_WEB_PREFERENCES = {
 } as const satisfies WebPreferences
 
 /** Pages the app may open in the browser: https only, this host and path or deeper. */
-const ALLOWED_LINKS = ['https://github.com/gxddvn/teka-app']
+const ALLOWED_LINKS = ['https://github.com/gxddvn/teka-app', links.telegramApps]
 
 export function isAllowedLink(url: string): boolean {
   const target = parseUrl(url)

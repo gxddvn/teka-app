@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
+import { links } from '../shared/links'
 import { isAllowedLink, isAppPage, lockNavigation, SECURE_WEB_PREFERENCES } from './security'
 
 const APP_URL = 'file:///Applications/Teka.app/Contents/out/renderer/index.html'
@@ -13,7 +14,7 @@ test('the window is isolated from Node', () => {
 })
 
 describe('isAllowedLink', () => {
-  test.each([REPO, `${REPO}/issues?q=1`])('allows %s', (url) => {
+  test.each([REPO, `${REPO}/issues?q=1`, links.telegramApps])('allows %s', (url) => {
     expect(isAllowedLink(url)).toBe(true)
   })
 
@@ -24,6 +25,7 @@ describe('isAllowedLink', () => {
     'https://github.com.evil.com/gxddvn/teka-app',
     'https://user:pass@github.com/gxddvn/teka-app',
     'https://github.com/gxddvn/teka-app/../../someone',
+    'https://my.telegram.org/delete',
     'file:///etc/passwd',
     'javascript:alert(1)',
     'not a url',
