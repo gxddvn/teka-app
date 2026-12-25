@@ -12,6 +12,15 @@ const PARALLEL_READS = 32
  * An unreadable item becomes a warning and the walk goes on; an unreadable root throws.
  */
 export async function scanFolder(root: string, signal?: AbortSignal): Promise<ScanResult> {
+  return scan(root, [], signal)
+}
+
+/** Lists one folder of the root by the same rules as the whole root. */
+export async function scanSubfolder(diskPath: string, name: string): Promise<ScanResult> {
+  return scan(diskPath, [name])
+}
+
+async function scan(start: string, startPath: string[], signal?: AbortSignal): Promise<ScanResult> {
   const result: ScanResult = { files: [], archives: [], warnings: [] }
 
   const warn = (path: string[], reason: WarningReason) => result.warnings.push({ path, reason })
@@ -25,9 +34,9 @@ export async function scanFolder(root: string, signal?: AbortSignal): Promise<Sc
       .sort((a, b) => compareNames(a.name, b.name) || compareNames(a.entry.name, b.entry.name))
 
     const files = items.filter(({ entry }) => !entry.isDirectory())
-    for (let start = 0; start < files.length; start += PARALLEL_READS) {
+    for (let from = 0; from < files.length; from += PARALLEL_READS) {
       signal?.throwIfAborted()
-      const batch = files.slice(start, start + PARALLEL_READS).map(({ entry, name }) => ({
+      const batch = files.slice(from, from + PARALLEL_READS).map(({ entry, name }) => ({
         path: [...path, name],
         diskPath: join(diskPath, entry.name),
       }))
@@ -54,7 +63,7 @@ export async function scanFolder(root: string, signal?: AbortSignal): Promise<Sc
     }
   }
 
-  await walk(root, [], await readdir(root, { withFileTypes: true }))
+  await walk(start, startPath, await readdir(start, { withFileTypes: true }))
   return result
 }
 

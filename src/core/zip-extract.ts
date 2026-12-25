@@ -3,6 +3,7 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { crc32 } from 'node:zlib'
 import { openPromise, type Entry, type ZipFile } from 'yauzl'
+import type { ArchivedFile } from './types'
 import { entryPath } from './zip'
 
 /** The bytes in the archive are not the ones that were packed. */
@@ -39,22 +40,23 @@ export class ArchiveReader {
     }
   }
 
-  /** Writes the file to `target`. False when the archive has no such file any more. */
+  /** Writes the file to `target`. Damage throws, and `target` is left unfinished. */
   async extract(
-    { path, crc32: planned }: { path: string[]; crc32: number },
-    size: number,
+    { path, size, crc32: planned }: ArchivedFile,
     target: string,
-    signal?: AbortSignal,
-  ): Promise<boolean> {
+    { signal, onBytes }: { signal?: AbortSignal; onBytes?: (count: number) => void } = {},
+  ): Promise<void> {
     const entry = this.entries
       .get(path.join('/'))
       ?.find((same) => same.uncompressedSize === size && same.crc32 === planned)
-    if (!entry) return false
+    // The archive is not the one that was listed.
+    if (!entry) throw new DamagedEntryError()
 
     let checksum = 0
     const check = new Transform({
       transform(chunk: Buffer, _encoding, done) {
         checksum = crc32(chunk, checksum)
+        onBytes?.(chunk.length)
         done(null, chunk)
       },
     })
@@ -62,7 +64,6 @@ export class ArchiveReader {
     await pipeline(source, check, createWriteStream(target), signal ? { signal } : {})
     // The library checks the size but not the content.
     if (checksum !== entry.crc32) throw new DamagedEntryError()
-    return true
   }
 
   close(): void {
