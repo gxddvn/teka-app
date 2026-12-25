@@ -197,8 +197,9 @@ export const texts = {
     preparing: 'Перевіряю групу…',
     waits: {
       flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
-      'no-connection': (time: string) => `Немає звʼязку з Telegram. Спробую ще раз за ${time}.`,
+      'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
     } satisfies Record<UploadWait['reason'], (time: string) => string>,
+    offline: 'Немає звʼязку з Telegram. Продовжу, щойно він зʼявиться.',
     time: formatDuration,
     done: 'Готово',
     stopped: 'Заливка зупинилася',
@@ -211,6 +212,9 @@ export const texts = {
     withoutPreviewTitle: (count: number) =>
       `Без превʼю: ${formatCount(count, ['фото', 'фото', 'фото'])}`,
     withoutPreview: 'Оригінал надіслано, а зменшену картинку зробити не вдалося.',
+    withoutCaptionTitle: (count: number) =>
+      `Без підпису: ${formatCount(count, ['папка', 'папки', 'папок'])}`,
+    withoutCaption: 'Telegram не прийняв підпис, тому файли папки йдуть одразу за попередніми.',
     reasons: {
       changed: 'Файл змінився після того, як ви побачили план.',
       missing: 'Файла вже немає на місці.',

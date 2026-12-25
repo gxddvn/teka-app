@@ -61,6 +61,7 @@ async function readEntries(diskPath: string, signal?: AbortSignal): Promise<Arch
         path,
         size: entry.uncompressedSize,
         modifiedAt: entry.getLastModDate().getTime(),
+        crc32: entry.crc32,
       })
     }
   }

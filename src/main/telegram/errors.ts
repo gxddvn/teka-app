@@ -10,23 +10,31 @@ import {
 
 const { RpcError } = tl
 
-const WAIT = /^(?:FLOOD|SLOWMODE|FLOOD_PREMIUM|FLOOD_TEST_PHONE)_WAIT_/
+const WAIT = /_WAIT_/
+const OURS = [
+  TypeError,
+  MtArgumentError,
+  MtPeerNotFoundError,
+  FileProblemError,
+  ConnectionLostError,
+]
 
 /** Turns an error of the library into one the logic understands. */
 export function toTelegramError(error: unknown): unknown {
   if (!RpcError.is(error)) {
-    // Our own cancellation, mistake or unreadable file, not a problem of the connection.
-    const isOurs = [TypeError, MtArgumentError, MtPeerNotFoundError, FileProblemError].some(
-      (type) => error instanceof type,
-    )
+    // Already clear, or our own cancellation: not a problem of the connection.
+    const isOurs = OURS.some((type) => error instanceof type)
     if (isOurs || (error as Error | null)?.name === 'AbortError') return error
     return new ConnectionLostError({ cause: error })
   }
   const { code, text } = error
-  if (code === RpcError.FLOOD || WAIT.test(text)) return new FloodWaitError(secondsOf(error))
+  // A frozen account has the same code, but no wait helps it.
+  if (code === RpcError.FLOOD && WAIT.test(text)) return new FloodWaitError(secondsOf(error))
   if (text === 'RANDOM_ID_DUPLICATE') return new DuplicateMessageError()
   // The key works for one connection at a time; after this error it never works again.
   if (code === RpcError.UNAUTHORIZED || text === 'AUTH_KEY_DUPLICATED') return new SignedOutError()
+  // The server is in trouble: the request itself may be fine, and may even have been done.
+  if (code >= 500 || code < 0) return new ConnectionLostError({ cause: error })
   return new TelegramRefusal(text)
 }
 

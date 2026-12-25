@@ -40,6 +40,22 @@ test('a repeated message is told apart from other refusals', () => {
   expect(refusal).toMatchObject({ code: 'TOPIC_CLOSED' })
 })
 
+test.each([
+  [500, 'INTERNAL'],
+  [500, 'WORKER_BUSY_TOO_LONG_RETRY'],
+  [-503, 'Timeout'],
+])('trouble on the server %i %s is worth another try', (code, message) => {
+  expect(toTelegramError(rpc(code, message))).toBeInstanceOf(ConnectionLostError)
+})
+
+test('a repeated message is known even when the server calls it its own mistake', () => {
+  expect(toTelegramError(rpc(500, 'RANDOM_ID_DUPLICATE'))).toBeInstanceOf(DuplicateMessageError)
+})
+
+test('a frozen account is a refusal, not a pause without an end', () => {
+  expect(toTelegramError(rpc(420, 'FROZEN_METHOD_INVALID'))).toBeInstanceOf(TelegramRefusal)
+})
+
 test('anything unknown means that the answer was lost', () => {
   expect(toTelegramError(new Error('socket hang up'))).toBeInstanceOf(ConnectionLostError)
 })

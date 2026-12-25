@@ -39,16 +39,16 @@ export class ArchiveReader {
     }
   }
 
-  /** Writes the file to `target`. False when the archive has no such file of this size. */
+  /** Writes the file to `target`. False when the archive has no such file any more. */
   async extract(
-    path: string[],
+    { path, crc32: planned }: { path: string[]; crc32: number },
     size: number,
     target: string,
     signal?: AbortSignal,
   ): Promise<boolean> {
     const entry = this.entries
       .get(path.join('/'))
-      ?.find(({ uncompressedSize }) => uncompressedSize === size)
+      ?.find((same) => same.uncompressedSize === size && same.crc32 === planned)
     if (!entry) return false
 
     let checksum = 0

@@ -3,7 +3,7 @@ import { onTestFinished } from 'vitest'
 
 type Method = tl.RpcMethod['_']
 type Request<M extends Method> = tl.FindByName<tl.RpcMethod, M>
-type Result = tl.TlObject | tl.TlObject[]
+type Result = tl.TlObject | tl.TlObject[] | Promise<never>
 type Answer = (request: tl.RpcMethod) => Result
 
 /** The real library without the network: a test answers every request by itself. */
@@ -17,11 +17,11 @@ export function stubClient() {
     logLevel: 0,
     updates: false,
   })
-  const answer = async (request: tl.RpcMethod): Promise<unknown> => {
+  const answer: typeof server.call = async (request, params) => {
     requests.push(request)
     const respond = answers.get(request._)
     if (!respond) throw new Error(`Unexpected request ${request._}`)
-    const result = respond(request)
+    const result = await untilAborted(respond(request), params?.abortSignal)
     await server.storage.peers.updatePeersFrom(result)
     return result
   }
@@ -36,6 +36,19 @@ export function stubClient() {
     requests,
     respondWith: <M extends Method>(method: M, respond: (request: Request<M>) => Result) =>
       void answers.set(method, respond as Answer),
+  }
+}
+
+/** As the real library, which gives up a request without an answer only when it is told to. */
+async function untilAborted<T>(result: T, signal?: AbortSignal): Promise<Awaited<T>> {
+  signal?.throwIfAborted()
+  const aborted = Promise.withResolvers<never>()
+  const abort = () => aborted.reject(signal?.reason as Error)
+  signal?.addEventListener('abort', abort)
+  try {
+    return await Promise.race([result, aborted.promise])
+  } finally {
+    signal?.removeEventListener('abort', abort)
   }
 }
 

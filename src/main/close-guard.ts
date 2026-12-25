@@ -1,9 +1,14 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const STOP_TIMEOUT_MS = 5000
+
 export interface CloseGuardDeps {
   isBusy: () => boolean
   /** Asks the owner; true when the window may be closed. */
   confirm: () => Promise<boolean>
   stop: () => Promise<void>
   quit: () => void
+  stopTimeoutMs?: number
 }
 
 /** Does not let the window close silently while files are being sent. */
@@ -27,7 +32,8 @@ export class CloseGuard {
     this.isAsking = true
     try {
       if (!(await this.deps.confirm())) return
-      await this.deps.stop()
+      // Whatever the upload is busy with, the owner has said to close.
+      await Promise.race([this.deps.stop(), sleep(this.deps.stopTimeoutMs ?? STOP_TIMEOUT_MS)])
     } finally {
       this.isAsking = false
     }

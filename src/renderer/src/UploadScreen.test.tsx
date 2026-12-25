@@ -15,7 +15,13 @@ const PROGRESS: UploadProgress = {
   wait: null,
 }
 
-const REPORT: UploadReport = { sentFiles: 340, failed: [], withoutPreview: [], stoppedBy: null }
+const REPORT: UploadReport = {
+  sentFiles: 340,
+  failed: [],
+  withoutPreview: [],
+  withoutCaption: [],
+  stoppedBy: null,
+}
 
 const page = () => document.body.textContent.replace(/\s/g, ' ')
 
@@ -46,8 +52,14 @@ test('counts down while Telegram asks to wait', async () => {
   expect(screen.getByRole('timer').textContent).toBe(texts.upload.waits.flood('1:15'))
   act(() => void vi.advanceTimersByTime(10_000))
   expect(screen.getByRole('timer').textContent).toBe(texts.upload.waits.flood('1:05'))
-  changeUpload({ step: 'running', progress: PROGRESS })
+  changeUpload({
+    step: 'running',
+    progress: { ...PROGRESS, wait: { reason: 'no-connection', until: null } },
+  })
   expect(screen.queryByRole('timer')).toBeNull()
+  expect(screen.getByText(texts.upload.offline)).toBeTruthy()
+  changeUpload({ step: 'running', progress: PROGRESS })
+  expect(screen.queryByText(texts.upload.offline)).toBeNull()
 })
 
 test('the report names what did not get to Telegram, and goes away on request', async () => {
@@ -65,6 +77,7 @@ test('the report names what did not get to Telegram, and goes away on request', 
         { path: ['Документи', 'б.pdf'], reason: 'topic-closed' },
       ],
       withoutPreview: [['Фото', 'в.heic']],
+      withoutCaption: [['Фото', 'Море']],
     },
   })
   expect(screen.getByRole('heading', { name: texts.upload.done })).toBeTruthy()
@@ -73,6 +86,7 @@ test('the report names what did not get to Telegram, and goes away on request', 
   expect(screen.getByText(texts.upload.reasons.changed)).toBeTruthy()
   expect(screen.getByText(texts.upload.reasons['topic-closed'])).toBeTruthy()
   expect(screen.getByText(texts.upload.withoutPreviewTitle(1))).toBeTruthy()
+  expect(screen.getByText(texts.upload.withoutCaptionTitle(1))).toBeTruthy()
 
   vi.useRealTimers()
   await userEvent.click(screen.getByRole('button', { name: texts.upload.toPlan }))

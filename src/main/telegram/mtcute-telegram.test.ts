@@ -1,7 +1,7 @@
-import { Long, type tl } from '@mtcute/node'
-import { describe, expect, test } from 'vitest'
+import { Long, type ConnectionState, type tl } from '@mtcute/node'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { FileProblemError } from '../../core/local-files'
-import { DuplicateMessageError } from '../../core/telegram'
+import { ConnectionLostError, DuplicateMessageError } from '../../core/telegram'
 import { bytesContent } from '../../core/bytes-content'
 import { rpcError, stubClient } from '../../testing/stub-client'
 import { MtcuteTelegram } from './mtcute-telegram'
@@ -480,5 +480,91 @@ describe('sending', () => {
     })
     telegram.reportUploadWait(2)
     expect(new Set(waits)).toEqual(new Set([9]))
+  })
+})
+
+describe('without a connection', () => {
+  const never = () => new Promise<never>(() => undefined)
+  const chatId = markedId(5)
+
+  /** A group that is known, and a server that has stopped answering. */
+  async function setupSilence() {
+    const stub = setup()
+    const { telegram, server, respondWith } = stub
+    respondWith('messages.getDialogs', dialogs([channel()]))
+    await telegram.listChats()
+    respondWith('messages.getDialogs', never)
+    respondWith('channels.getChannels', never)
+    respondWith('messages.getForumTopics', never)
+    respondWith('messages.createForumTopic', never)
+    respondWith('messages.sendMessage', never)
+    respondWith('upload.saveFilePart', never)
+    await server.storage.self.store({ userId: 1, isBot: false, isPremium: false, usernames: [] })
+    server.getPoolSize = () => Promise.resolve(1)
+    const content = { kind: 'text' as const, text: 'а' }
+    const requests: ((signal?: AbortSignal) => Promise<unknown>)[] = [
+      (signal) => telegram.listChats({ signal }),
+      (signal) => telegram.getChat(chatId, { signal }),
+      (signal) => telegram.listTopics(chatId, { signal }),
+      (signal) => telegram.createTopic(chatId, 'Фото', { signal }),
+      (signal) => telegram.send({ chatId, topicId: 7, randomId: 1n, content }, { signal }),
+    ]
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    return {
+      telegram,
+      requests,
+      setState: (state: ConnectionState) => server.onConnectionState.emit(state),
+    }
+  }
+
+  test('every request can be cancelled', async () => {
+    const { requests } = await setupSilence()
+    for (const request of requests) {
+      const controller = new AbortController()
+      const answer = expect(request(controller.signal)).rejects.toThrow('stop')
+      await vi.advanceTimersByTimeAsync(1)
+      controller.abort(new Error('stop'))
+      await answer
+    }
+  })
+
+  test('requests give up after a while, and at once when it is known to be lost', async () => {
+    const { requests, setState } = await setupSilence()
+    const answers = Promise.all(
+      requests.map((request) => expect(request()).rejects.toThrow(ConnectionLostError)),
+    )
+    await vi.advanceTimersByTimeAsync(1)
+    setState('connecting')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await answers
+    await expect(requests[0]?.()).rejects.toThrow(ConnectionLostError)
+  })
+
+  test('a slow answer is not a lost connection', async () => {
+    const { requests, setState } = await setupSilence()
+    setState('connected')
+    const onEnd = vi.fn()
+    void requests[0]?.().finally(onEnd)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(onEnd).not.toHaveBeenCalled()
+  })
+
+  test('an upload is not given up, only told about it', async () => {
+    const { telegram, setState } = await setupSilence()
+    setState('offline')
+    await vi.advanceTimersByTimeAsync(10_000)
+    const seen: boolean[] = []
+    const controller = new AbortController()
+    const upload = telegram.upload(bytesContent('а.txt', new Uint8Array([1])), {
+      signal: controller.signal,
+      onConnection: (isLost) => seen.push(isLost),
+    })
+    const result = expect(upload).rejects.toThrow('stop')
+    await vi.advanceTimersByTimeAsync(60_000)
+    setState('connected')
+    expect(seen).toEqual([true, false])
+    controller.abort(new Error('stop'))
+    await result
   })
 })

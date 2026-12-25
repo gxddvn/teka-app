@@ -97,10 +97,10 @@ export interface UploadIssue {
   reason: UploadIssueReason
 }
 
-/** What the app waits for. `until` is a time as in `Date.now()`. */
+/** What the app waits for. `until` is a time as in `Date.now()`; null when nobody knows it. */
 export interface UploadWait {
   reason: 'flood' | 'no-connection'
-  until: number
+  until: number | null
 }
 
 export interface UploadProgress {
@@ -121,6 +121,8 @@ export interface UploadReport {
   failed: UploadIssue[]
   /** Photos that went only as a file, because no small picture could be made. */
   withoutPreview: string[][]
+  /** Folders whose caption was refused: their files stand under the caption before. */
+  withoutCaption: string[][]
   /** Null when every file of the plan had its turn. */
   stoppedBy: UploadStop | null
 }
@@ -180,6 +182,8 @@ export interface ArchivedFile {
   /** Size after unpacking. */
   size: number
   modifiedAt: number
+  /** Tells apart two files with the same path, which a ZIP may have. */
+  crc32: number
 }
 
 export interface ArchiveListing {
@@ -193,7 +197,7 @@ export interface ArchiveListing {
 export type FileSource =
   | { kind: 'disk'; diskPath: string }
   /** `path` is the file inside the ZIP, as in `ArchivedFile`. */
-  | { kind: 'archive'; archivePath: string; path: string[] }
+  | { kind: 'archive'; archivePath: string; path: string[]; crc32: number }
 
 export interface TopicFile {
   /** Folders between the topic and the file; empty when the file lies directly in the topic folder. */

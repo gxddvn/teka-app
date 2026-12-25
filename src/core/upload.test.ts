@@ -84,6 +84,7 @@ describe('the order', () => {
       sentFiles: 6,
       failed: [],
       withoutPreview: [],
+      withoutCaption: [],
       stoppedBy: null,
     })
     expect(topic('Подорожі')).toEqual([
@@ -155,6 +156,7 @@ describe('a group that does not fit', () => {
       sentFiles: 0,
       failed: [],
       withoutPreview: [],
+      withoutCaption: [],
       stoppedBy,
     })
     expect(telegram.calls).toEqual(['getChat'])
@@ -180,6 +182,7 @@ describe('a group that does not fit', () => {
       sentFiles: 1,
       failed: [],
       withoutPreview: [],
+      withoutCaption: [],
       stoppedBy: 'no-file-rights',
     })
   })
@@ -193,6 +196,7 @@ describe('problems with topics', () => {
       sentFiles: 5,
       failed: [{ path: ['Документи', 'паспорт.pdf'], reason: 'topic-closed' }],
       withoutPreview: [],
+      withoutCaption: [],
       stoppedBy: null,
     })
     expect(topic('Документи')).toEqual([])
@@ -216,6 +220,7 @@ describe('problems with topics', () => {
       sentFiles: 2,
       failed: ['2.txt', '3.txt'].map((name) => ({ path: ['А', name], reason: 'topic-closed' })),
       withoutPreview: [],
+      withoutCaption: [],
       stoppedBy: null,
     })
   })
@@ -247,6 +252,7 @@ describe('problems with files', () => {
         { path: ['А', 'Б', '3.txt'], reason: 'missing' },
       ],
       withoutPreview: [],
+      withoutCaption: [],
       stoppedBy: null,
     })
     expect(topic('А')).toEqual(['2.txt', '4.txt', '📁 Б'])
@@ -259,6 +265,7 @@ describe('problems with files', () => {
       sentFiles: 1,
       failed: [{ path: ['А', '1.txt'], reason: 'refused' }],
       withoutPreview: [],
+      withoutCaption: [],
       stoppedBy: null,
     })
     expect(topic('А')).toEqual(['2.txt'])
@@ -389,6 +396,18 @@ describe('videos', () => {
     expect(telegram.messagesIn(chat.id, 'А').map(({ kind }) => kind)).toEqual(['document'])
     expect(telegram.calls.filter((method) => method === 'upload')).toHaveLength(1)
   })
+
+  test('one that did arrive, though Telegram never confirmed it, is not sent again as a file', async () => {
+    const { upload, telegram, chat } = await setup({ 'А/1.mp4': movie })
+    const send = telegram.send.bind(telegram)
+    telegram.send = async (message, options) => {
+      const answer = await send(message, options)
+      if (message.content.kind === 'video') throw new TelegramRefusal('NO_ANSWER')
+      return answer
+    }
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(telegram.messagesIn(chat.id, 'А').map(({ kind }) => kind)).toEqual(['video'])
+  })
 })
 
 describe('limits and the connection', () => {
@@ -400,9 +419,23 @@ describe('limits and the connection', () => {
     expect(pauses).toEqual([37_000])
     expect(topic('А')).toEqual(['1.txt'])
     expect(telegram.calls.filter((method) => method === 'upload')).toHaveLength(1)
-    const { until = 0 } = progress.find(({ wait }) => wait?.reason === 'flood')?.wait ?? {}
+    const until = progress.find(({ wait }) => wait?.reason === 'flood')?.wait?.until ?? 0
     expect(Math.round((until - before) / 1000)).toBe(37)
     expect(progress.at(-1)?.wait).toBeNull()
+  })
+
+  test('a break of the connection during an upload is shown until it is over', async () => {
+    const { upload, telegram, progress } = await setup({ 'А/1.txt': '1' })
+    const original = telegram.upload.bind(telegram)
+    telegram.upload = (file, options) => {
+      options?.onConnection?.(true)
+      options?.onConnection?.(false)
+      return original(file, options)
+    }
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1 })
+    const at = progress.findIndex(({ wait }) => wait?.reason === 'no-connection')
+    expect(progress[at]?.wait).toEqual({ reason: 'no-connection', until: null })
+    expect(progress[at + 1]?.wait).toBeNull()
   })
 
   test('a pause during an upload is shown too', async () => {
@@ -505,4 +538,19 @@ test('a caption that is too long is cut, not refused', async () => {
   const [caption = ''] = topic('А')
   expect(caption.length).toBeLessThanOrEqual(4096)
   expect(caption.endsWith('…')).toBe(true)
+})
+
+test('a refused caption is named in the report, and its files still go', async () => {
+  const { upload, telegram, topic } = await setup({ 'А/1.txt': '1', 'А/Б/2.txt': '2' })
+  const send = telegram.send.bind(telegram)
+  telegram.send = (message, options) =>
+    message.content.kind === 'text'
+      ? Promise.reject(new TelegramRefusal('MESSAGE_EMPTY'))
+      : send(message, options)
+  await expect(upload()).resolves.toMatchObject({
+    sentFiles: 2,
+    failed: [],
+    withoutCaption: [['А', 'Б']],
+  })
+  expect(topic('А')).toEqual(['1.txt', '2.txt'])
 })

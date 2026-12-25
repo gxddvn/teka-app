@@ -38,7 +38,7 @@ function Running({ progress }: { progress: UploadProgress }) {
           <p className="muted">{texts.upload.preparing}</p>
         )}
       </div>
-      {wait && <Countdown key={wait.until} wait={wait} />}
+      {wait && <Wait wait={wait} />}
       <p className="muted small">{texts.upload.keepOpen}</p>
     </>
   )
@@ -60,8 +60,17 @@ function Amounts({
   )
 }
 
+function Wait({ wait: { reason, until } }: { wait: UploadWait }) {
+  if (until !== null) return <Countdown key={until} reason={reason} until={until} />
+  return (
+    <p className="wait" role="status">
+      {texts.upload.offline}
+    </p>
+  )
+}
+
 /** Counts down to the moment when the upload goes on. */
-function Countdown({ wait: { reason, until } }: { wait: UploadWait }) {
+function Countdown({ reason, until }: { reason: UploadWait['reason']; until: number }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 250)
@@ -111,6 +120,12 @@ function Finished({ progress, report, onClose }: FinishedProps) {
         <IssueList
           title={texts.upload.withoutPreviewTitle(report.withoutPreview.length)}
           items={report.withoutPreview.map((path) => ({ path, note: texts.upload.withoutPreview }))}
+        />
+      )}
+      {report && report.withoutCaption.length > 0 && (
+        <IssueList
+          title={texts.upload.withoutCaptionTitle(report.withoutCaption.length)}
+          items={report.withoutCaption.map((path) => ({ path, note: texts.upload.withoutCaption }))}
         />
       )}
       <p className="muted">{texts.upload.stays}</p>

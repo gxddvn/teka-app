@@ -35,11 +35,11 @@ export function buildTopics({ rootName, files, archives }: TopicsInput): Topic[]
 
   for (const archive of archives) {
     const wrapper = hasSingleTopFolder(archive.files) ? 1 : 0
-    for (const { path, size, modifiedAt } of archive.files) {
+    for (const { path, size, modifiedAt, crc32 } of archive.files) {
       add(archiveTitle(archive.name), path.slice(wrapper), {
         size,
         modifiedAt,
-        source: { kind: 'archive', archivePath: archive.diskPath, path },
+        source: { kind: 'archive', archivePath: archive.diskPath, path, crc32 },
       })
     }
   }

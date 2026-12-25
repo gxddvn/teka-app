@@ -5,6 +5,7 @@ import { SignedOutError } from '../core/telegram'
 import type { UploadReport, UploadState } from '../core/types'
 import { uploadPlan, type UploadDeps } from '../core/upload'
 import type { AccountService } from './account-service'
+import { UploadPace } from './upload-pace'
 
 export interface UploadServiceDeps extends Pick<
   UploadDeps,
@@ -16,6 +17,7 @@ export interface UploadServiceDeps extends Pick<
   /** Where files from ZIP archives are unpacked for a moment. */
   tempRoot: string
   onChange: (state: UploadState) => void
+  log: (line: string) => void
 }
 
 /** The progress changes with every part of a file; the window does not need it that often. */
@@ -63,6 +65,7 @@ export class UploadService {
   private async run(job: Parameters<typeof uploadPlan>[0], signal: AbortSignal): Promise<void> {
     const { account, tempRoot, makePreview, makeThumbnail, pause } = this.deps
     const files = new LocalFiles(tempRoot)
+    const pace = new UploadPace(this.deps.log)
     let report: UploadReport | null = null
     try {
       await account.use(async (telegram) => {
@@ -71,10 +74,16 @@ export class UploadService {
           {
             telegram,
             files,
-            randomIdFor: () => randomBytes(8).readBigInt64LE(),
+            randomIdFor: () => {
+              pace.countMessage()
+              return randomBytes(8).readBigInt64LE()
+            },
             makePreview,
             makeThumbnail,
-            onProgress: (progress) => this.set({ step: 'running', progress }),
+            onProgress: (progress) => {
+              pace.note(progress)
+              this.set({ step: 'running', progress })
+            },
             ...(pause ? { pause } : {}),
           },
           signal,
@@ -90,6 +99,7 @@ export class UploadService {
     await files.close().catch(() => undefined)
 
     const progress = this.current.step === 'running' ? this.current.progress : null
+    if (progress) pace.finish(progress, report)
     this.set(
       signal.aborted || progress === null
         ? { step: 'idle' }

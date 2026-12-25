@@ -9,7 +9,7 @@ function setup({ isBusy = true, answer = true } = {}) {
     stop: () => Promise.resolve(void order.push('stop')),
     quit: () => void order.push('quit'),
   }
-  const guard = new CloseGuard(deps)
+  const guard = new CloseGuard({ ...deps, stop: () => deps.stop(), stopTimeoutMs: 20 })
   const event = { preventDefault: vi.fn() }
   const close = () => guard.onClose(event, { destroy: () => void order.push('destroy') })
   return { guard, deps, event, close, order }
@@ -47,6 +47,13 @@ test('quitting goes on after a yes and is forgotten after a no', async () => {
   no.deps.confirm.mockResolvedValue(true)
   await no.close()
   expect(no.order).toEqual(['stop', 'destroy'])
+})
+
+test('an upload that does not stop cannot keep the window open', async () => {
+  const { close, deps, order } = setup()
+  deps.stop = () => new Promise(() => undefined)
+  await close()
+  expect(order).toEqual(['destroy'])
 })
 
 test('the question is asked once, however many times the button is pressed', async () => {

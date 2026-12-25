@@ -100,6 +100,7 @@ const uploads = new UploadService({
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
   onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'upload:changed', state),
+  log: (line) => console.info(line),
 })
 
 const closeGuard = new CloseGuard({

@@ -12,7 +12,7 @@ const file = (path: string): ScannedFile => ({
 const zip = (name: string, ...paths: string[]): RootArchive => ({
   name,
   diskPath: `/root/${name}`,
-  files: paths.map((path) => ({ path: path.split('/'), size: 1, modifiedAt: 0 })),
+  files: paths.map((path) => ({ path: path.split('/'), size: 1, modifiedAt: 0, crc32: 7 })),
 })
 
 /** Topics as `title: folder/name, …`, so a rule fits on one line. */
@@ -114,6 +114,11 @@ test('every file remembers where its bytes are', () => {
   })
   expect(topic?.files.map(({ source }) => source)).toEqual([
     { kind: 'disk', diskPath: '/root/Фото/a.jpg' },
-    { kind: 'archive', archivePath: '/root/x.zip', path: ['Сімʼя', 'Фото', '2020', 'b.jpg'] },
+    {
+      kind: 'archive',
+      archivePath: '/root/x.zip',
+      path: ['Сімʼя', 'Фото', '2020', 'b.jpg'],
+      crc32: 7,
+    },
   ])
 })

@@ -36,6 +36,8 @@ export class PlanService {
     const rules = this.deps.rules()
     try {
       const plan = await planFolder(folder, rules, signal)
+      // The scan may have ended just before the newer request.
+      if (signal.aborted) return null
       this.latest = plan
       return { ok: true, plan: summarizePlan(plan, rules) }
     } catch (error) {

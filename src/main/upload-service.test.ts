@@ -39,6 +39,7 @@ async function setup(deps: Partial<UploadServiceDeps> = {}) {
     makeThumbnail: () => Promise.resolve(null),
     pause: () => Promise.resolve(),
     onChange: (state) => states.push(state),
+    log: () => undefined,
     ...deps,
   })
   const finished = () => vi.waitFor(() => expect(uploads.state().step).toBe('finished'))
@@ -60,7 +61,13 @@ test('sends the whole plan and keeps the report until it is read', async () => {
       current: null,
       wait: null,
     },
-    report: { sentFiles: 3, failed: [], withoutPreview: [], stoppedBy: null },
+    report: {
+      sentFiles: 3,
+      failed: [],
+      withoutPreview: [],
+      withoutCaption: [],
+      stoppedBy: null,
+    },
   })
   expect(telegram.messagesIn(chat.id, 'Фото')).toHaveLength(4)
   expect(states[0]).toMatchObject({ step: 'running' })

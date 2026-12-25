@@ -92,6 +92,8 @@ export interface UploadOptions extends CallOptions {
   onProgress?: ((sent: number) => void) | undefined
   /** The server asked to slow down; the upload goes on by itself after so many seconds. */
   onWait?: ((seconds: number) => void) | undefined
+  /** The connection was lost or is back; the upload goes on by itself. */
+  onConnection?: ((isLost: boolean) => void) | undefined
 }
 
 /** Every method may throw the errors listed below. */
@@ -129,7 +131,7 @@ export class DuplicateMessageError extends Error {
   }
 }
 
-/** The connection broke before the answer: the request may or may not have been done. */
+/** There was no proper answer: the request may or may not have been done. */
 export class ConnectionLostError extends Error {
   constructor(options?: ErrorOptions) {
     super('Lost the connection to Telegram', options)

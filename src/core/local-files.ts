@@ -1,7 +1,7 @@
 import { mkdtemp, open, rm, stat, type FileHandle } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { FileContent } from './telegram'
-import type { FileProblem, TopicFile } from './types'
+import type { FileProblem, FileSource, TopicFile } from './types'
 import { ArchiveReader } from './zip-extract'
 
 /** The file cannot be sent, but the rest of the plan can go on. */
@@ -56,7 +56,7 @@ export class LocalFiles {
     const extension = /^\.\w{1,10}$/.exec(extname(name))?.[0] ?? ''
     const diskPath = join(this.unpackDir, `file${extension}`)
     try {
-      await this.unpack(source.archivePath, source.path, size, diskPath, signal)
+      await this.unpack(source, size, diskPath, signal)
       return await work({ name, diskPath, ...(await readStamp(diskPath)) })
     } finally {
       await rm(diskPath, { force: true })
@@ -70,15 +70,15 @@ export class LocalFiles {
   }
 
   private async unpack(
-    archivePath: string,
-    path: string[],
+    source: Extract<FileSource, { kind: 'archive' }>,
     size: number,
     target: string,
     signal?: AbortSignal,
   ): Promise<void> {
     try {
-      const reader = await this.openArchive(archivePath, signal)
-      if (!(await reader.extract(path, size, target, signal))) throw new FileProblemError('changed')
+      const reader = await this.openArchive(source.archivePath, signal)
+      if (!(await reader.extract(source, size, target, signal)))
+        throw new FileProblemError('changed')
     } catch (error) {
       signal?.throwIfAborted()
       if (error instanceof FileProblemError) throw error

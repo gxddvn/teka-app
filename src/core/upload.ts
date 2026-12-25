@@ -11,6 +11,7 @@ import {
   type OutgoingContent,
   type Telegram,
   type UploadedFile,
+  type UploadOptions,
 } from './telegram'
 import { ChatTopics } from './topic-match'
 import { shortenText } from './topic-title'
@@ -39,8 +40,8 @@ export interface UploadDeps {
   telegram: Pick<Telegram, 'getChat' | 'listTopics' | 'createTopic' | 'upload' | 'send'>
   files: LocalFiles
   /**
-   * The number that protects a message from being sent twice. It comes from outside, so later it
-   * can be kept on the disk and survive a restart.
+   * The number that protects a message from being sent twice; asked once for every message. It
+   * comes from outside, so later it can be kept on the disk and survive a restart.
    */
   randomIdFor: (message: PlannedMessage, part: MessagePart) => bigint
   /** Makes a small JPEG of a photo; null when that is not possible. */
@@ -91,6 +92,7 @@ class Uploader {
     sentFiles: 0,
     failed: [],
     withoutPreview: [],
+    withoutCaption: [],
     stoppedBy: null,
   }
   private readonly topics: ChatTopics
@@ -176,7 +178,7 @@ class Uploader {
     try {
       if (message.kind === 'caption') {
         const text = shortenText(message.text, MAX_TEXT_LENGTH)
-        await this.send(topicId, message, 'main', { kind: 'text', text })
+        await this.send(topicId, this.deps.randomIdFor(message, 'main'), { kind: 'text', text })
         return
       }
       const { file } = message
@@ -191,7 +193,8 @@ class Uploader {
             await this.uploadVideo(topicId, message, local)
           } else {
             const original = await this.uploadOriginal(local)
-            await this.send(topicId, message, 'main', { kind: 'document', file: original })
+            const randomId = this.deps.randomIdFor(message, 'main')
+            await this.send(topicId, randomId, { kind: 'document', file: original })
           }
         },
         this.signal,
@@ -208,6 +211,8 @@ class Uploader {
           message.file,
           error instanceof FileProblemError ? error.problem : 'refused',
         )
+      } else {
+        this.report.withoutCaption.push([title, ...message.folder])
       }
     }
   }
@@ -223,8 +228,12 @@ class Uploader {
     const original = await this.uploadOriginal(local)
     const hasPreview =
       preview !== null &&
-      (await this.trySend(topicId, message, 'preview', { kind: 'photo', file: preview }))
-    await this.send(topicId, message, 'main', { kind: 'document', file: original })
+      (await this.trySend(topicId, this.deps.randomIdFor(message, 'preview'), {
+        kind: 'photo',
+        file: preview,
+      }))
+    const randomId = this.deps.randomIdFor(message, 'main')
+    await this.send(topicId, randomId, { kind: 'document', file: original })
     return hasPreview
   }
 
@@ -238,10 +247,12 @@ class Uploader {
     const info = await readVideoInfo(local.diskPath).catch(() => null)
     const thumbnail = info && (await this.deps.makeThumbnail(local.diskPath))
     const file = await this.uploadOriginal(local)
+    // One number for both forms: if the video did arrive after all, the file will not be a second one.
+    const randomId = this.deps.randomIdFor(message, 'main')
     const plays =
       info !== null &&
-      (await this.trySend(topicId, message, 'main', { kind: 'video', file, info, thumbnail }))
-    if (!plays) await this.send(topicId, message, 'main', { kind: 'document', file })
+      (await this.trySend(topicId, randomId, { kind: 'video', file, info, thumbnail }))
+    if (!plays) await this.send(topicId, randomId, { kind: 'document', file })
   }
 
   private async uploadPreview({ diskPath }: LocalFile): Promise<UploadedFile | null> {
@@ -251,20 +262,28 @@ class Uploader {
     return this.persist(() =>
       this.deps.telegram.upload(bytesContent('preview.jpg', picture), {
         signal,
-        onWait: (seconds) => this.update({ wait: waitFor('flood', seconds) }),
+        ...this.showWaits(),
       }),
     ).finally(() => this.update({ wait: null }))
+  }
+
+  /** During an upload the library waits by itself, and the owner has to see it. */
+  private showWaits(): Pick<UploadOptions, 'onWait' | 'onConnection'> {
+    return {
+      onWait: (seconds) => this.update({ wait: waitFor('flood', seconds) }),
+      onConnection: (isLost) =>
+        this.update({ wait: isLost ? { reason: 'no-connection', until: null } : null }),
+    }
   }
 
   /** False when Telegram does not accept the file in this form. */
   private async trySend(
     topicId: number,
-    message: PlannedMessage,
-    part: MessagePart,
+    randomId: bigint,
     content: OutgoingContent,
   ): Promise<boolean> {
     try {
-      await this.send(topicId, message, part, content)
+      await this.send(topicId, randomId, content)
       return true
     } catch (error) {
       if (error instanceof TelegramRefusal) return false
@@ -282,7 +301,7 @@ class Uploader {
         return await this.deps.telegram.upload(content, {
           signal: this.signal,
           onProgress: (sent) => this.update({ bytesDone: bytesBefore + sent, wait: null }),
-          onWait: (seconds) => this.update({ wait: waitFor('flood', seconds) }),
+          ...this.showWaits(),
         })
       } finally {
         await content.close()
@@ -290,14 +309,8 @@ class Uploader {
     }).finally(() => this.update({ bytesDone: bytesBefore, wait: null }))
   }
 
-  private async send(
-    topicId: number,
-    message: PlannedMessage,
-    part: MessagePart,
-    content: OutgoingContent,
-  ): Promise<void> {
+  private async send(topicId: number, randomId: bigint, content: OutgoingContent): Promise<void> {
     const { chatId } = this.job
-    const randomId = this.deps.randomIdFor(message, part)
     try {
       await this.persist(() =>
         this.deps.telegram.send({ chatId, topicId, randomId, content }, { signal: this.signal }),

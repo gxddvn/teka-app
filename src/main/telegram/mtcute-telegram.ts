@@ -10,6 +10,7 @@ import {
   type UploadedFile as LibraryFile,
 } from '@mtcute/node'
 import {
+  ConnectionLostError,
   TelegramRefusal,
   type CallOptions,
   type ChatKind,
@@ -22,6 +23,7 @@ import {
   type UploadOptions,
 } from '../../core/telegram'
 import type { AccountTelegram } from './connection'
+import { ConnectionWatch } from './connection-watch'
 import { translated } from './errors'
 
 const TOPICS_PER_PAGE = 100
@@ -54,13 +56,16 @@ export class MtcuteTelegram implements AccountTelegram {
   /** The upload that is running now, to tell it about a pause the server asks for. */
   private onUploadWait: ((seconds: number) => void) | undefined
 
-  constructor(private readonly client: TelegramClient) {}
+  private readonly connection: ConnectionWatch
+
+  constructor(private readonly client: TelegramClient) {
+    this.connection = new ConnectionWatch(client)
+  }
 
   async listChats({ signal }: CallOptions = {}): Promise<TelegramChat[]> {
-    return translated(async () => {
+    return this.ask(async (client) => {
       const chats = new Map<number, TelegramChat>()
-      for await (const { peer } of this.client.iterDialogs({ archived: 'keep' })) {
-        signal?.throwIfAborted()
+      for await (const { peer } of client.iterDialogs({ archived: 'keep' })) {
         const chat = peer.type === 'chat' ? toChat(peer) : null
         if (chat) chats.set(chat.id, chat)
       }
@@ -81,13 +86,12 @@ export class MtcuteTelegram implements AccountTelegram {
    * message of a topic has been deleted.
    */
   async listTopics(chatId: number, { signal }: CallOptions = {}): Promise<TelegramTopic[]> {
-    return translated(async () => {
-      const peer = await this.client.resolvePeer(chatId)
+    return this.ask(async (client) => {
+      const peer = await client.resolvePeer(chatId)
       const topics = new Map<number, TelegramTopic>()
       let offset = { offsetDate: 0, offsetId: 0, offsetTopic: 0 }
       for (;;) {
-        signal?.throwIfAborted()
-        const page = await this.client.call({
+        const page = await client.call({
           _: 'messages.getForumTopics',
           peer,
           ...offset,
@@ -111,8 +115,8 @@ export class MtcuteTelegram implements AccountTelegram {
     { signal }: CallOptions = {},
   ): Promise<TelegramTopic> {
     // A topic is known by the number of the message that opens it.
-    const { id, date } = await translated(
-      () => this.client.createForumTopic({ chatId, title }),
+    const { id, date } = await this.ask(
+      (client) => client.createForumTopic({ chatId, title }),
       signal,
     )
     return { id, title, isClosed: false, createdAt: date.getTime() }
@@ -121,11 +125,14 @@ export class MtcuteTelegram implements AccountTelegram {
   /** One upload at a time. */
   async upload(
     file: FileContent,
-    { signal, onProgress, onWait }: UploadOptions = {},
+    { signal, onProgress, onWait, onConnection }: UploadOptions = {},
   ): Promise<UploadedFile> {
     // The library sends several parts at once; when one fails, the others must stop too.
     const stop = new AbortController()
     this.onUploadWait = onWait
+    // Parts that are already there stay there, so the file goes on when the network is back.
+    const unsubscribe = this.connection.subscribe((isLost) => onConnection?.(isLost))
+    if (this.connection.isLost) onConnection?.(true)
     const mime = VIDEO_TYPES[extname(file.name).toLowerCase()]
     try {
       const handle = await translated(
@@ -143,6 +150,7 @@ export class MtcuteTelegram implements AccountTelegram {
       return { name: file.name, size: file.size, handle }
     } finally {
       stop.abort()
+      unsubscribe()
       this.onUploadWait = undefined
     }
   }
@@ -160,20 +168,46 @@ export class MtcuteTelegram implements AccountTelegram {
       randomId: Long.fromBigInt(randomId),
       // Messages of the «General» topic must not name it.
       ...(topicId === GENERAL_TOPIC_ID ? {} : { threadId: topicId }),
-      ...(signal ? { abortSignal: signal } : {}),
     }
-    const { id } = await translated(
-      () =>
+    const { id } = await this.ask(
+      (client, abortSignal) =>
         content.kind === 'text'
-          ? this.client.sendText(chatId, content.text, { ...params, disableWebPreview: true })
-          : this.client.sendMedia(chatId, toInputMedia(content), params),
+          ? client.sendText(chatId, content.text, {
+              ...params,
+              abortSignal,
+              disableWebPreview: true,
+            })
+          : client.sendMedia(chatId, toInputMedia(content), { ...params, abortSignal }),
       signal,
     )
     return { messageId: id }
   }
 
+  /**
+   * Runs a request that ends at once when it is cancelled or the connection is lost. Methods with
+   * a signal of their own need it once more: without it they erase the shared one.
+   */
+  private async ask<T>(
+    request: (client: TelegramClient, abortSignal: AbortSignal) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    signal?.throwIfAborted()
+    if (this.connection.isLost) throw new ConnectionLostError()
+    const lost = new AbortController()
+    const unsubscribe = this.connection.subscribe(() => lost.abort(new ConnectionLostError()))
+    const abortSignal = signal ? AbortSignal.any([signal, lost.signal]) : lost.signal
+    try {
+      return await translated(
+        () => request(this.client.withParams({ abortSignal }), abortSignal),
+        signal,
+      )
+    } finally {
+      unsubscribe()
+    }
+  }
+
   private async findChat(chatId: number, options: CallOptions): Promise<Chat | null> {
-    const ask = () => translated(() => this.client.getChat(chatId), options.signal)
+    const ask = () => this.ask((client) => client.getChat(chatId), options.signal)
     try {
       return await ask().catch(async (error: unknown) => {
         if (!isUnknownPeer(error)) throw error
