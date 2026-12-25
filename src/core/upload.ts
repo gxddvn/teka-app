@@ -14,6 +14,7 @@ import {
 } from './telegram'
 import { ChatTopics } from './topic-match'
 import { shortenText } from './topic-title'
+import { readVideoInfo } from './video-info'
 import type {
   PlannedMessage,
   PlannedTopic,
@@ -44,6 +45,8 @@ export interface UploadDeps {
   randomIdFor: (message: PlannedMessage, part: MessagePart) => bigint
   /** Makes a small JPEG of a photo; null when that is not possible. */
   makePreview: (photoPath: string, signal: AbortSignal) => Promise<Uint8Array | null>
+  /** Makes a tiny JPEG of a video; null when that is not possible. */
+  makeThumbnail: (videoPath: string) => Promise<Uint8Array | null>
   /** Called on every change; a copy that the receiver may keep. */
   onProgress?: (progress: UploadProgress) => void
   /** Waits for so many milliseconds; replaced in tests. */
@@ -181,13 +184,14 @@ class Uploader {
       await this.deps.files.use(
         file,
         async (local) => {
-          const preview = message.type === 'photo' ? await this.uploadPreview(local) : null
-          // Both are on the server before the first message, so the pair stays together.
-          const original = await this.uploadOriginal(local)
-          const hasPreview = preview !== null && (await this.sendPreview(topicId, message, preview))
-          await this.send(topicId, message, 'main', { kind: 'document', file: original })
-          if (message.type === 'photo' && !hasPreview) {
-            this.report.withoutPreview.push([title, ...file.folder, file.name])
+          if (message.type === 'photo') {
+            const hasPreview = await this.uploadPhoto(topicId, message, local)
+            if (!hasPreview) this.report.withoutPreview.push([title, ...file.folder, file.name])
+          } else if (message.type === 'video') {
+            await this.uploadVideo(topicId, message, local)
+          } else {
+            const original = await this.uploadOriginal(local)
+            await this.send(topicId, message, 'main', { kind: 'document', file: original })
           }
         },
         this.signal,
@@ -208,6 +212,38 @@ class Uploader {
     }
   }
 
+  /** False when only the original was sent. */
+  private async uploadPhoto(
+    topicId: number,
+    message: PlannedMessage,
+    local: LocalFile,
+  ): Promise<boolean> {
+    const preview = await this.uploadPreview(local)
+    // Both are on the server before the first message, so the pair stays together.
+    const original = await this.uploadOriginal(local)
+    const hasPreview =
+      preview !== null &&
+      (await this.trySend(topicId, message, 'preview', { kind: 'photo', file: preview }))
+    await this.send(topicId, message, 'main', { kind: 'document', file: original })
+    return hasPreview
+  }
+
+  /** A video that cannot be played in the chat still arrives as a file. */
+  private async uploadVideo(
+    topicId: number,
+    message: PlannedMessage,
+    local: LocalFile,
+  ): Promise<void> {
+    // A problem with the file itself will come up when its bytes are read.
+    const info = await readVideoInfo(local.diskPath).catch(() => null)
+    const thumbnail = info && (await this.deps.makeThumbnail(local.diskPath))
+    const file = await this.uploadOriginal(local)
+    const plays =
+      info !== null &&
+      (await this.trySend(topicId, message, 'main', { kind: 'video', file, info, thumbnail }))
+    if (!plays) await this.send(topicId, message, 'main', { kind: 'document', file })
+  }
+
   private async uploadPreview({ diskPath }: LocalFile): Promise<UploadedFile | null> {
     const { signal } = this
     const picture = await this.deps.makePreview(diskPath, signal)
@@ -220,14 +256,15 @@ class Uploader {
     ).finally(() => this.update({ wait: null }))
   }
 
-  /** False when Telegram does not like the picture: the original goes alone then. */
-  private async sendPreview(
+  /** False when Telegram does not accept the file in this form. */
+  private async trySend(
     topicId: number,
     message: PlannedMessage,
-    file: UploadedFile,
+    part: MessagePart,
+    content: OutgoingContent,
   ): Promise<boolean> {
     try {
-      await this.send(topicId, message, 'preview', { kind: 'photo', file })
+      await this.send(topicId, message, part, content)
       return true
     } catch (error) {
       if (error instanceof TelegramRefusal) return false

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { appendFile, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { FakeTelegram } from '../testing/fake-telegram'
+import { buildMovie } from '../testing/movie'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { LocalFiles } from './local-files'
@@ -47,6 +48,7 @@ async function setup(tree: Tree, chatChanges: Partial<TelegramChat> = {}) {
           files,
           randomIdFor: () => nextRandomId++,
           makePreview: () => Promise.resolve(new Uint8Array(PREVIEW)),
+          makeThumbnail: () => Promise.resolve(null),
           onProgress: (state) => progress.push(state),
           pause: (ms) => {
             pauses.push(ms)
@@ -334,6 +336,58 @@ describe('photos', () => {
       failed: [{ path: ['А', '1.jpg'], reason: 'changed' }],
     })
     expect(kinds(telegram, chat)).toEqual([])
+  })
+})
+
+describe('videos', () => {
+  const movie = buildMovie({ width: 1280, height: 720, duration: 3 })
+
+  test('MP4 and MOV play in the chat, other formats go as files', async () => {
+    const { upload, telegram, chat } = await setup({
+      'А/1.mp4': movie,
+      'А/2.MOV': movie,
+      'А/3.avi': movie,
+      'А/4.mkv': 'x',
+    })
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 4, failed: [] })
+    const messages = telegram.messagesIn(chat.id, 'А')
+    expect(messages.map(({ kind, name }) => [kind, name])).toEqual([
+      ['video', '1.mp4'],
+      ['video', '2.MOV'],
+      ['document', '3.avi'],
+      ['document', '4.mkv'],
+    ])
+    const sha256 = createHash('sha256').update(movie).digest('hex')
+    expect(messages[0]).toMatchObject({ size: movie.length, sha256 })
+  })
+
+  test('the player gets the size, the length and a thumbnail', async () => {
+    const { upload, telegram } = await setup({ 'А/1.mp4': movie })
+    const send = vi.spyOn(telegram, 'send')
+    const thumbnail = new Uint8Array([5])
+    await upload({ makeThumbnail: () => Promise.resolve(thumbnail) })
+    expect(send.mock.calls[0]?.[0].content).toMatchObject({
+      kind: 'video',
+      info: { width: 1280, height: 720, duration: 3, canStream: true },
+      thumbnail,
+    })
+  })
+
+  test('one that cannot be played goes as a file', async () => {
+    const { upload, telegram, chat } = await setup({ 'А/1.mp4': 'пошкоджене', 'А/2.mp4': movie })
+    telegram.failNext('send', new ConnectionLostError())
+    const send = vi.spyOn(telegram, 'send')
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+    expect(telegram.messagesIn(chat.id, 'А').map(({ kind }) => kind)).toEqual(['document', 'video'])
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
+  test('the same when Telegram does not take it as a video', async () => {
+    const { upload, telegram, chat } = await setup({ 'А/1.mp4': movie })
+    telegram.failNext('send', new TelegramRefusal('VIDEO_CONTENT_TYPE_INVALID'))
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(telegram.messagesIn(chat.id, 'А').map(({ kind }) => kind)).toEqual(['document'])
+    expect(telegram.calls.filter((method) => method === 'upload')).toHaveLength(1)
   })
 })
 

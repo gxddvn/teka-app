@@ -1,3 +1,4 @@
+import { extname } from 'node:path'
 import {
   InputMedia,
   Long,
@@ -25,6 +26,12 @@ import { translated } from './errors'
 
 const TOPICS_PER_PAGE = 100
 const GENERAL_TOPIC_ID = 1
+
+/** The library guesses the type by the first bytes, and old MOV files have no sign there. */
+const VIDEO_TYPES: Partial<Record<string, string>> = {
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+}
 
 /** Refusals that mean: this account cannot see the chat. */
 const NO_CHAT = new Set([
@@ -119,6 +126,7 @@ export class MtcuteTelegram implements AccountTelegram {
     // The library sends several parts at once; when one fails, the others must stop too.
     const stop = new AbortController()
     this.onUploadWait = onWait
+    const mime = VIDEO_TYPES[extname(file.name).toLowerCase()]
     try {
       const handle = await translated(
         () =>
@@ -126,6 +134,7 @@ export class MtcuteTelegram implements AccountTelegram {
             file,
             fileName: file.name,
             fileSize: file.size,
+            ...(mime ? { fileMime: mime } : {}),
             abortSignal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
             ...(onProgress ? { progressCallback: onProgress } : {}),
           }),
@@ -185,17 +194,14 @@ function toInputMedia(content: Exclude<OutgoingContent, { kind: 'text' }>): Inpu
   const file = handle as LibraryFile
   if (content.kind === 'photo') return InputMedia.photo(file)
   if (content.kind === 'document') return InputMedia.document(file, { fileName: name })
-  const { info } = content
+  const { info, thumbnail } = content
   return InputMedia.video(file, {
     fileName: name,
-    ...(info
-      ? {
-          width: info.width,
-          height: info.height,
-          duration: info.duration,
-          supportsStreaming: info.canStream,
-        }
-      : {}),
+    width: info.width,
+    height: info.height,
+    duration: info.duration,
+    supportsStreaming: info.canStream,
+    ...(thumbnail ? { thumb: thumbnail } : {}),
   })
 }
 

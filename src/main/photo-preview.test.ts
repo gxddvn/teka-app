@@ -108,6 +108,7 @@ describe.runIf(process.platform === 'darwin')('a preview made by macOS', () => {
         files: new LocalFiles(temp),
         randomIdFor: () => ++randomId,
         makePreview: (path, signal) => makePhotoPreview(path, temp, signal),
+        makeThumbnail: () => Promise.resolve(null),
       },
       new AbortController().signal,
     )

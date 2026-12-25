@@ -392,10 +392,13 @@ describe('sending', () => {
     await telegram.send({ ...message, content: { kind: 'photo', file } })
     expect(requests.at(-1)).toMatchObject({ media: { _: 'inputMediaUploadedPhoto' } })
     const info = { width: 1920, height: 1080, duration: 12.5, canStream: true }
-    await telegram.send({ ...message, content: { kind: 'video', file, info } })
+    const thumbnail = new Uint8Array([1, 2, 3])
+    await telegram.send({ ...message, content: { kind: 'video', file, info, thumbnail } })
     expect(requests.at(-1)).toMatchObject({
       media: {
         _: 'inputMediaUploadedDocument',
+        mimeType: 'video/mp4',
+        thumb: { _: 'inputFile' },
         nosoundVideo: true,
         attributes: expect.arrayContaining([
           { _: 'documentAttributeFilename', fileName: 'море.mp4' },

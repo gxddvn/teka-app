@@ -24,7 +24,15 @@ test('a topic keeps captions, previews and originals in the order they were sent
   const original = Buffer.from('original bytes')
   const upload = (name: string, bytes: Uint8Array) => telegram.upload(bytesContent(name, bytes))
 
-  await send({ kind: 'video', file: await upload('a.mp4', Buffer.from('v')), info: null }, 1n)
+  await send(
+    {
+      kind: 'video',
+      file: await upload('a.mp4', Buffer.from('v')),
+      info: { width: 1, height: 1, duration: 1, canStream: true },
+      thumbnail: null,
+    },
+    1n,
+  )
   await sendText('📁 2020 / День народження', 2n)
   await send({ kind: 'photo', file: await upload('торт.jpg', Buffer.from('small')) }, 3n)
   await send({ kind: 'document', file: await upload('торт.jpg', original) }, 4n)

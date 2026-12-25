@@ -57,7 +57,8 @@ export type OutgoingContent =
   | { kind: 'text'; text: string }
   /** A compressed picture that opens right in the chat. */
   | { kind: 'photo'; file: UploadedFile }
-  | { kind: 'video'; file: UploadedFile; info: VideoInfo | null }
+  /** Plays in the chat. `thumbnail` is a small JPEG that is seen before the video is loaded. */
+  | { kind: 'video'; file: UploadedFile; info: VideoInfo; thumbnail: Uint8Array | null }
   /** Always stays a file, even when Telegram could show it as a picture or a video. */
   | { kind: 'document'; file: UploadedFile }
 
