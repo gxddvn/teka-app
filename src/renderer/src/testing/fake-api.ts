@@ -54,6 +54,7 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
     listChats: () => Promise.resolve({ ok: true, chats: [] }),
     selectChat: unexpected,
     selectedChat: () => Promise.resolve({ ok: true, chat: null }),
+    listTopics: () => Promise.resolve({ ok: true, topics: [] }),
     ...api,
   }
   return {

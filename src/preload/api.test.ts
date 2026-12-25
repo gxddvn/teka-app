@@ -22,6 +22,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'chooseFolder',
     'lastFolder',
     'listChats',
+    'listTopics',
     'onAccountState',
     'openDroppedFolder',
     'saveAppKey',
@@ -50,6 +51,7 @@ test('every action calls its own channel', async () => {
   await api.listChats()
   await api.selectChat(-100)
   await api.selectedChat()
+  await api.listTopics(-100)
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
     ['folder:choose'],
@@ -66,6 +68,7 @@ test('every action calls its own channel', async () => {
     ['chat:list'],
     ['chat:select', -100],
     ['chat:selected'],
+    ['chat:topics', -100],
   ])
 })
 

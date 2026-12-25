@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { TelegramChat } from '../../core/telegram'
 import type { AccountState } from '../../core/types'
 import { texts } from '../../shared/texts'
 import { ChatPicker } from './ChatPicker'
@@ -35,7 +36,7 @@ export function App() {
     <DropZone onDrop={folder.drop}>
       <AccountError account={account} />
       {state && <AccountBar state={state} onConnect={() => setConnecting(true)} />}
-      <FolderView {...folder} />
+      <FolderView {...folder} chat={null} />
       <Version />
     </DropZone>
   )
@@ -75,17 +76,23 @@ function Workspace({ folder, account, accountName }: WorkspaceProps) {
         onPick={() => setPicking(true)}
         onSignOut={account.signOut}
       />
-      <FolderView {...folder} />
+      <FolderView {...folder} chat={chosen.ready} />
       <Version />
     </DropZone>
   )
 }
 
-function FolderView({ loading, folder, error, choose }: FolderState) {
+function FolderView({
+  loading,
+  folder,
+  error,
+  choose,
+  chat,
+}: FolderState & { chat: TelegramChat | null }) {
   return (
     <>
       {error && <ErrorBanner error={error} />}
-      {folder && <PlanScreen folder={folder} onChooseAnother={choose} />}
+      {folder && <PlanScreen folder={folder} chat={chat} onChooseAnother={choose} />}
       {!folder && !loading && (
         <main className="center">
           <h1>{texts.folder.emptyTitle}</h1>

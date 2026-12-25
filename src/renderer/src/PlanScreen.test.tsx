@@ -1,10 +1,11 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
-import type { OpenFolder, PlanResult, PlanSummary } from '../../core/types'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { TelegramChat, TelegramTopic } from '../../core/telegram'
+import type { OpenFolder, PlanResult, PlanSummary, TopicListResult } from '../../core/types'
 import { texts } from '../../shared/texts'
 import { PlanScreen } from './PlanScreen'
-import { EMPTY_PLAN, installFakeApi } from './testing/fake-api'
+import { EMPTY_PLAN, FAMILY_CHAT, installFakeApi } from './testing/fake-api'
 
 const FOLDER: OpenFolder = { path: '/Users/me/Архів', name: 'Архів' }
 
@@ -35,10 +36,14 @@ const PLAN: PlanSummary = {
 const ok = (plan: PlanSummary): PlanResult => ({ ok: true, plan })
 const plain = (element: HTMLElement | null) => element?.textContent.replace(/\s/g, ' ')
 
-function setup(buildPlan: () => Promise<PlanResult | null>) {
-  installFakeApi({ buildPlan })
+function setup(
+  buildPlan: () => Promise<PlanResult | null>,
+  chat: TelegramChat | null = null,
+  listTopics?: () => Promise<TopicListResult>,
+) {
+  installFakeApi({ buildPlan, ...(listTopics ? { listTopics } : {}) })
   const onChooseAnother = vi.fn()
-  const view = render(<PlanScreen folder={FOLDER} onChooseAnother={onChooseAnother} />)
+  const view = render(<PlanScreen folder={FOLDER} chat={chat} onChooseAnother={onChooseAnother} />)
   return { ...view, onChooseAnother }
 }
 
@@ -176,9 +181,67 @@ test('a late answer for the previous folder is ignored', async () => {
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce(ok(EMPTY_PLAN))
   const { rerender } = setup(buildPlan)
-  rerender(<PlanScreen folder={{ path: '/b', name: 'Б' }} onChooseAnother={vi.fn()} />)
+  rerender(<PlanScreen chat={null} folder={{ path: '/b', name: 'Б' }} onChooseAnother={vi.fn()} />)
   await screen.findByRole('heading', { name: texts.plan.emptyTitle })
   first.resolve(ok(PLAN))
   await first.promise
   expect(screen.queryByRole('button', { name: /^Фото/ })).toBeNull()
+})
+
+describe('topics that are already in the group', () => {
+  const topic = (changes: Partial<TelegramTopic>): TelegramTopic => ({
+    id: 5,
+    title: 'Фото',
+    isClosed: false,
+    createdAt: 0,
+    ...changes,
+  })
+  const inTelegram = (...topics: TelegramTopic[]) =>
+    setup(
+      () => Promise.resolve(ok(PLAN)),
+      FAMILY_CHAT,
+      () => Promise.resolve({ ok: true, topics }),
+    )
+
+  test('the plan shows what is new and what gets more files', async () => {
+    inTelegram(topic({ title: 'Фото'.normalize('NFD') }))
+    expect((await screen.findByText(texts.plan.targets.new)).parentElement?.textContent).toContain(
+      'Відео',
+    )
+    expect(screen.getByText(texts.plan.targets.existing).parentElement?.textContent).toContain(
+      'Фото',
+    )
+    expect(screen.queryByText(texts.plan.topicIssuesTitle(1))).toBeNull()
+  })
+
+  test('a closed one and twins are explained', async () => {
+    inTelegram(
+      topic({ title: 'Відео', isClosed: true }),
+      topic({ id: 6 }),
+      topic({ id: 7, createdAt: 9 }),
+    )
+    expect(await screen.findByText(texts.plan.topicIssuesTitle(2))).toBeTruthy()
+    expect(screen.getByText(texts.plan.closedTopic)).toBeTruthy()
+    expect(screen.getByText(texts.plan.twinTopics)).toBeTruthy()
+  })
+
+  test('without a chat nobody asks Telegram', async () => {
+    const listTopics = vi.fn<() => Promise<TopicListResult>>()
+    setup(() => Promise.resolve(ok(PLAN)), null, listTopics)
+    await screen.findByRole('region', { name: texts.plan.listLabel })
+    expect(listTopics).not.toHaveBeenCalled()
+  })
+
+  test('a failure is told, and a refresh asks again', async () => {
+    const listTopics = vi
+      .fn<() => Promise<TopicListResult>>()
+      .mockResolvedValueOnce({ ok: false, problem: 'no-connection' })
+      .mockResolvedValueOnce({ ok: true, topics: [] })
+    setup(() => Promise.resolve(ok({ ...PLAN })), FAMILY_CHAT, listTopics)
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      texts.plan.topicsFailed(texts.chat.problems['no-connection']),
+    )
+    await userEvent.click(screen.getByRole('button', { name: texts.plan.refresh }))
+    expect(await screen.findAllByText(texts.plan.targets.new)).toHaveLength(2)
+  })
 })

@@ -1,6 +1,6 @@
 /** Domain types shared by the logic, main and the window. No runtime code and no Node imports. */
 
-import type { TelegramChat } from './telegram'
+import type { TelegramChat, TelegramTopic } from './telegram'
 
 export type FolderProblem = 'not-a-folder' | 'missing' | 'no-access'
 
@@ -64,6 +64,9 @@ export type ChatResult =
   | { ok: true; chat: TelegramChat | null }
   /** `chat-gone`: the account is not in the chosen chat any more. */
   | { ok: false; problem: TelegramProblem | 'chat-gone' }
+
+export type TopicListResult =
+  { ok: true; topics: TelegramTopic[] } | { ok: false; problem: TelegramProblem }
 
 /** Why files cannot go to the chosen chat. */
 export type ChatObstacle =

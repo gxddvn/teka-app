@@ -21,6 +21,10 @@ export function startDemo(): Demo {
 
   const telegram = new FakeTelegram({ latencyMs: 300 })
   telegram.addChat({ id: -1001, title: 'Сімейний архів' })
+  telegram.addTopic(-1001, { title: 'Відео' })
+  telegram.addTopic(-1001, { title: 'Фото' })
+  telegram.addTopic(-1001, { title: 'Фото' })
+  telegram.addTopic(-1001, { title: 'Документи', isClosed: true })
   telegram.addChat({ id: -1002, title: 'Сусіди', hasTopics: false })
   telegram.addChat({ id: -1003, title: 'Новини району', kind: 'channel', hasTopics: false })
   telegram.addChat({ id: -1004, title: 'Дача', kind: 'basic-group', hasTopics: false })

@@ -1,8 +1,15 @@
 import { useId, useState } from 'react'
+import type { TopicTarget } from '../../core/topic-match'
 import type { TopicSummary } from '../../core/types'
 import { texts } from '../../shared/texts'
 
-export function TopicList({ topics }: { topics: TopicSummary[] }) {
+interface TopicListProps {
+  topics: TopicSummary[]
+  /** Null while there is no chat to compare with. */
+  targetOf: ((title: string) => TopicTarget) | null
+}
+
+export function TopicList({ topics, targetOf }: TopicListProps) {
   return (
     <section className="topics" aria-label={texts.plan.listLabel}>
       <div className="row head" aria-hidden="true">
@@ -12,14 +19,19 @@ export function TopicList({ topics }: { topics: TopicSummary[] }) {
       </div>
       <ul>
         {topics.map((topic) => (
-          <TopicRow key={topic.title} topic={topic} />
+          <TopicRow key={topic.title} topic={topic} state={targetOf?.(topic.title).state} />
         ))}
       </ul>
     </section>
   )
 }
 
-function TopicRow({ topic }: { topic: TopicSummary }) {
+interface TopicRowProps {
+  topic: TopicSummary
+  state: TopicTarget['state'] | undefined
+}
+
+function TopicRow({ topic, state }: TopicRowProps) {
   const [open, setOpen] = useState(false)
   const foldersId = useId()
   return (
@@ -31,7 +43,10 @@ function TopicRow({ topic }: { topic: TopicSummary }) {
         aria-controls={foldersId}
         onClick={() => setOpen(!open)}
       >
-        <span className="topic-title">{topic.title}</span>
+        <span className="topic-title">
+          {topic.title}
+          {state && <span className={`tag ${state}`}>{texts.plan.targets[state]}</span>}
+        </span>
         <Amounts fileCount={topic.fileCount} size={topic.size} />
       </button>
       {open && (

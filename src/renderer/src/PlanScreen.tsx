@@ -1,16 +1,21 @@
+import type { TelegramChat } from '../../core/telegram'
 import type { OpenFolder, PlanSummary } from '../../core/types'
 import { texts } from '../../shared/texts'
-import { IssueList } from './IssueList'
+import { IssueList, type Issue } from './IssueList'
 import { TopicList } from './TopicList'
 import { usePlan } from './use-plan'
+import { useTopics, type PlanTargets } from './use-topics'
 
 interface PlanScreenProps {
   folder: OpenFolder
+  /** The chat the files can go to; null when there is none yet. */
+  chat: TelegramChat | null
   onChooseAnother: () => void
 }
 
-export function PlanScreen({ folder, onChooseAnother }: PlanScreenProps) {
+export function PlanScreen({ folder, chat, onChooseAnother }: PlanScreenProps) {
   const { scanning, plan, error, refresh } = usePlan(folder)
+  const targets = useTopics(chat?.id ?? null, plan)
 
   return (
     <>
@@ -33,7 +38,7 @@ export function PlanScreen({ folder, onChooseAnother }: PlanScreenProps) {
       )}
       <main className="plan" aria-busy={scanning}>
         {plan ? (
-          <PlanDetails plan={plan} />
+          <PlanDetails plan={plan} targets={targets} />
         ) : (
           scanning && (
             <div className="center" role="status">
@@ -47,8 +52,20 @@ export function PlanScreen({ folder, onChooseAnother }: PlanScreenProps) {
   )
 }
 
-function PlanDetails({ plan }: { plan: PlanSummary }) {
+interface PlanDetailsProps {
+  plan: PlanSummary
+  targets: PlanTargets
+}
+
+function PlanDetails({ plan, targets: { targetOf, error } }: PlanDetailsProps) {
   const { topics, skipped, warnings, maxFileSize } = plan
+  const topicIssues = targetOf
+    ? topics.flatMap<Issue>(({ title }) => {
+        const { state, hasTwins } = targetOf(title)
+        if (state === 'closed') return [{ path: [title], note: texts.plan.closedTopic }]
+        return hasTwins ? [{ path: [title], note: texts.plan.twinTopics }] : []
+      })
+    : []
   return (
     <>
       {topics.length > 0 && (
@@ -58,6 +75,14 @@ function PlanDetails({ plan }: { plan: PlanSummary }) {
           <span>{texts.size(plan.size)}</span>
           <span>{texts.plan.messages(plan.messageCount)}</span>
         </p>
+      )}
+      {error && (
+        <p className="problem" role="alert">
+          {texts.plan.topicsFailed(error)}
+        </p>
+      )}
+      {topicIssues.length > 0 && (
+        <IssueList title={texts.plan.topicIssuesTitle(topicIssues.length)} items={topicIssues} />
       )}
       {skipped.length > 0 && (
         <IssueList
@@ -79,7 +104,7 @@ function PlanDetails({ plan }: { plan: PlanSummary }) {
         />
       )}
       {topics.length > 0 ? (
-        <TopicList topics={topics} />
+        <TopicList topics={topics} targetOf={targetOf} />
       ) : (
         <div className="center">
           <h2>{texts.plan.emptyTitle}</h2>

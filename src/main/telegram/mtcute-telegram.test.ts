@@ -193,3 +193,114 @@ describe('one chat by its id', () => {
     await expect(telegram.getChat(-9)).resolves.toMatchObject({ id: markedId(5), hasTopics: true })
   })
 })
+
+describe('topics', () => {
+  const forumTopic = (id: number, changes: Partial<tl.RawForumTopic> = {}): tl.RawForumTopic => ({
+    _: 'forumTopic',
+    id,
+    date: id,
+    peer: { _: 'peerChannel', channelId: 5 },
+    title: `Гілка ${String(id)}`,
+    iconColor: 0,
+    topMessage: id + 1000,
+    readInboxMaxId: 0,
+    readOutboxMaxId: 0,
+    unreadCount: 0,
+    unreadMentionsCount: 0,
+    unreadReactionsCount: 0,
+    unreadPollVotesCount: 0,
+    fromId: { _: 'peerUser', userId: 1 },
+    notifySettings: { _: 'peerNotifySettings' },
+    ...changes,
+  })
+
+  const message = (id: number): tl.RawMessage => ({
+    _: 'message',
+    id,
+    peerId: { _: 'peerChannel', channelId: 5 },
+    date: id,
+    message: '',
+  })
+
+  const page = (
+    topics: tl.TypeForumTopic[],
+    withMessages = topics,
+  ): tl.messages.RawForumTopics => ({
+    _: 'messages.forumTopics',
+    count: 150,
+    topics,
+    messages: withMessages.flatMap((topic) =>
+      topic._ === 'forumTopic' ? [message(topic.topMessage)] : [],
+    ),
+    chats: [channel()],
+    users: [],
+    pts: 1,
+  })
+
+  async function setupForum() {
+    const stub = setup()
+    stub.respondWith('messages.getDialogs', dialogs([channel()]))
+    await stub.telegram.listChats()
+    return { ...stub, chatId: markedId(5) }
+  }
+
+  test('come page by page, even when the last message of a page is deleted', async () => {
+    const { respondWith, telegram, chatId } = await setupForum()
+    const all = Array.from({ length: 150 }, (_, index) => forumTopic(150 - index))
+    const asked: number[] = []
+    respondWith('messages.getForumTopics', ({ offsetTopic, offsetDate, limit }) => {
+      asked.push(offsetTopic)
+      const rest = offsetTopic === 0 ? all : all.filter((topic) => topic.topMessage < offsetDate)
+      const topics = rest.slice(0, limit)
+      return page(topics, topics.slice(0, -1))
+    })
+    const topics = await telegram.listTopics(chatId)
+    expect(topics).toHaveLength(150)
+    expect(topics[0]).toEqual({
+      id: 150,
+      title: 'Гілка 150',
+      isClosed: false,
+      createdAt: 150_000,
+    })
+    expect(asked.slice(0, 2)).toEqual([0, 52])
+  })
+
+  test('deleted ones are left out, closed ones are marked', async () => {
+    const { respondWith, telegram, chatId } = await setupForum()
+    respondWith('messages.getForumTopics', () =>
+      page([forumTopic(7, { closed: true }), { _: 'forumTopicDeleted', id: 8 }]),
+    )
+    await expect(telegram.listTopics(chatId)).resolves.toMatchObject([{ id: 7, isClosed: true }])
+  })
+
+  test('a new one is known by the message that opens it', async () => {
+    const { respondWith, telegram, chatId } = await setupForum()
+    respondWith('messages.createForumTopic', ({ title }) => ({
+      _: 'updates',
+      updates: [
+        {
+          _: 'updateNewChannelMessage',
+          message: {
+            _: 'messageService',
+            id: 77,
+            peerId: { _: 'peerChannel', channelId: 5 },
+            date: 1234,
+            action: { _: 'messageActionTopicCreate', title, iconColor: 0 },
+          },
+          pts: 1,
+          ptsCount: 1,
+        },
+      ],
+      users: [],
+      chats: [channel()],
+      date: 1234,
+      seq: 0,
+    }))
+    await expect(telegram.createTopic(chatId, 'Їжа')).resolves.toEqual({
+      id: 77,
+      title: 'Їжа',
+      isClosed: false,
+      createdAt: 1_234_000,
+    })
+  })
+})

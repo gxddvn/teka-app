@@ -99,6 +99,7 @@ registerIpc(
     'chat:list': { parse: noArgs, handle: () => chats.list() },
     'chat:select': { parse: oneInteger, handle: (chatId) => chats.select(chatId) },
     'chat:selected': { parse: noArgs, handle: () => chats.selected() },
+    'chat:topics': { parse: oneInteger, handle: (chatId) => chats.topics(chatId) },
   },
   (event) =>
     event.senderFrame !== null &&

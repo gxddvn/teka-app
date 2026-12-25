@@ -59,6 +59,15 @@ test('a group that got another id is remembered under the new one', async () => 
   await expect(settings.read()).resolves.toMatchObject({ lastChatId: family.id })
 })
 
+test('lists topics of the chat', async () => {
+  const { chats, telegram, family } = await setup()
+  telegram.addTopic(family.id, { title: 'Фото' })
+  await expect(chats.topics(family.id)).resolves.toMatchObject({
+    ok: true,
+    topics: [{ title: 'Фото' }, { title: 'General' }],
+  })
+})
+
 test.each([
   [new ConnectionLostError(), 'no-connection'],
   [new FloodWaitError(5), 'too-many'],
@@ -70,4 +79,6 @@ test.each([
   await expect(chats.list()).resolves.toEqual({ ok: false, problem })
   telegram.failNext('getChat', error)
   await expect(chats.select(family.id)).resolves.toEqual({ ok: false, problem })
+  telegram.failNext('listTopics', error)
+  await expect(chats.topics(family.id)).resolves.toEqual({ ok: false, problem })
 })

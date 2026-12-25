@@ -1,5 +1,5 @@
 import type { TelegramChat } from '../core/telegram'
-import type { ChatListResult, ChatResult } from '../core/types'
+import type { ChatListResult, ChatResult, TopicListResult } from '../core/types'
 import type { AccountService } from './account-service'
 import type { SettingsStore } from './settings'
 import { toTelegramProblem } from './telegram-problem'
@@ -36,6 +36,15 @@ export class ChatService {
     // An ordinary group gets a new id when topics are switched on in it.
     if (result.ok && result.chat.id !== lastChatId) await this.remember(result.chat.id)
     return result
+  }
+
+  async topics(chatId: number): Promise<TopicListResult> {
+    try {
+      const topics = await this.deps.account.use((telegram) => telegram.listTopics(chatId))
+      return { ok: true, topics }
+    } catch (error) {
+      return { ok: false, problem: toTelegramProblem(error) }
+    }
   }
 
   private remember(chatId: number): Promise<void> {

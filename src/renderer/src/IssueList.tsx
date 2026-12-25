@@ -1,6 +1,6 @@
 import { texts } from '../../shared/texts'
 
-interface Issue {
+export interface Issue {
   path: string[]
   note: string
   size?: number

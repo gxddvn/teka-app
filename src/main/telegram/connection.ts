@@ -20,7 +20,7 @@ export interface QrSignIn {
  */
 export interface TelegramConnection {
   /** Works only after signing in. */
-  telegram: Pick<Telegram, 'listChats' | 'getChat'>
+  telegram: Pick<Telegram, 'listChats' | 'getChat' | 'listTopics' | 'createTopic'>
   signInWithQr: (options: QrSignIn) => Promise<void>
   /** Asks the server, so it also finds out that the session was ended from another device. */
   account: () => Promise<AccountInfo>

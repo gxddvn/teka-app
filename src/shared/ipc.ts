@@ -4,6 +4,7 @@ import type {
   ChatResult,
   FolderResult,
   PlanResult,
+  TopicListResult,
 } from '../core/types'
 
 /**
@@ -36,6 +37,8 @@ export interface IpcContract {
   'chat:select': { args: [chatId: number]; result: ChatResult }
   /** The remembered chat, asked from Telegram again. */
   'chat:selected': { args: []; result: ChatResult }
+  /** Topics that are already in the chat, to show what is new in the plan. */
+  'chat:topics': { args: [chatId: number]; result: TopicListResult }
 }
 
 /** What main tells the window by itself. */
@@ -71,4 +74,5 @@ export interface TekaApi<TFile = unknown> {
   listChats(): Promise<ChatListResult>
   selectChat(chatId: number): Promise<ChatResult>
   selectedChat(): Promise<ChatResult>
+  listTopics(chatId: number): Promise<TopicListResult>
 }

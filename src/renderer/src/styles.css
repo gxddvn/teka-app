@@ -464,6 +464,28 @@ ul {
   font-weight: 600;
 }
 
+.tag {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.tag.new {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tag.closed {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: inherit;
+}
+
 .topic-title::before {
   content: '';
   position: absolute;

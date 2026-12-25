@@ -41,5 +41,6 @@ export function createApi<TFile>({
     listChats: () => call('chat:list'),
     selectChat: (chatId) => call('chat:select', chatId),
     selectedChat: () => call('chat:selected'),
+    listTopics: (chatId) => call('chat:topics', chatId),
   }
 }

@@ -36,6 +36,7 @@ function setup(options: { trusted?: boolean } = {}) {
     'chat:list': { parse: noArgs, handle: () => ({ ok: true, chats: [] }) },
     'chat:select': { parse: oneInteger, handle: selectChat },
     'chat:selected': { parse: noArgs, handle: () => ({ ok: true, chat: null }) },
+    'chat:topics': { parse: oneInteger, handle: () => ({ ok: true, topics: [] }) },
   }
   registerIpc(
     { handle: (channel, listener) => void listeners.set(channel, listener) },

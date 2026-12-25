@@ -1,12 +1,15 @@
-import { MtPeerNotFoundError, type Chat, type TelegramClient } from '@mtcute/node'
+import { MtPeerNotFoundError, type Chat, type TelegramClient, type tl } from '@mtcute/node'
 import {
   TelegramRefusal,
   type CallOptions,
   type ChatKind,
   type Telegram,
   type TelegramChat,
+  type TelegramTopic,
 } from '../../core/telegram'
 import { translated } from './errors'
+
+const TOPICS_PER_PAGE = 100
 
 /** Refusals that mean: this account cannot see the chat. */
 const NO_CHAT = new Set([
@@ -25,7 +28,10 @@ const KINDS: Partial<Record<Chat['chatType'], ChatKind>> = {
 }
 
 /** The real Telegram behind the interface that the logic knows. */
-export class MtcuteTelegram implements Pick<Telegram, 'listChats' | 'getChat'> {
+export class MtcuteTelegram implements Pick<
+  Telegram,
+  'listChats' | 'getChat' | 'listTopics' | 'createTopic'
+> {
   constructor(private readonly client: TelegramClient) {}
 
   async listChats({ signal }: CallOptions = {}): Promise<TelegramChat[]> {
@@ -48,6 +54,48 @@ export class MtcuteTelegram implements Pick<Telegram, 'listChats' | 'getChat'> {
     return current && toChat(current)
   }
 
+  /**
+   * Asks for the pages itself: the paging of the library stops with an error when the last
+   * message of a topic has been deleted.
+   */
+  async listTopics(chatId: number, { signal }: CallOptions = {}): Promise<TelegramTopic[]> {
+    return translated(async () => {
+      const peer = await this.client.resolvePeer(chatId)
+      const topics = new Map<number, TelegramTopic>()
+      let offset = { offsetDate: 0, offsetId: 0, offsetTopic: 0 }
+      for (;;) {
+        signal?.throwIfAborted()
+        const page = await this.client.call({
+          _: 'messages.getForumTopics',
+          peer,
+          ...offset,
+          limit: TOPICS_PER_PAGE,
+        })
+        const known = topics.size
+        for (const topic of page.topics) {
+          if (topic._ === 'forumTopic') topics.set(topic.id, toTopic(topic))
+        }
+        const next = findNextPage(page)
+        // Pinned topics may come twice, so only a page without anything new is the end.
+        if (!next || topics.size === known) return [...topics.values()]
+        offset = next
+      }
+    }, signal)
+  }
+
+  async createTopic(
+    chatId: number,
+    title: string,
+    { signal }: CallOptions = {},
+  ): Promise<TelegramTopic> {
+    // A topic is known by the number of the message that opens it.
+    const { id, date } = await translated(
+      () => this.client.createForumTopic({ chatId, title }),
+      signal,
+    )
+    return { id, title, isClosed: false, createdAt: date.getTime() }
+  }
+
   private async findChat(chatId: number, options: CallOptions): Promise<Chat | null> {
     const ask = () => translated(() => this.client.getChat(chatId), options.signal)
     try {
@@ -63,6 +111,26 @@ export class MtcuteTelegram implements Pick<Telegram, 'listChats' | 'getChat'> {
       throw error
     }
   }
+}
+
+function toTopic({ id, title, closed, date }: tl.RawForumTopic): TelegramTopic {
+  return { id, title, isClosed: closed ?? false, createdAt: date * 1000 }
+}
+
+/** Topics go from the latest message to the oldest one; the next page starts after the last. */
+function findNextPage({ topics, messages, orderByCreateDate }: tl.messages.RawForumTopics) {
+  const dates = new Map(
+    messages.flatMap((message) =>
+      message._ === 'messageEmpty' ? [] : [[message.id, message.date] as const],
+    ),
+  )
+  for (const topic of topics.toReversed()) {
+    if (topic._ !== 'forumTopic') continue
+    const offsetDate = orderByCreateDate ? topic.date : dates.get(topic.topMessage)
+    if (offsetDate === undefined) continue
+    return { offsetDate, offsetId: topic.topMessage, offsetTopic: topic.id }
+  }
+  return null
 }
 
 function isUnknownPeer(error: unknown): boolean {

@@ -12,6 +12,8 @@ export interface ChosenChat {
   /** Why files cannot go to this chat. */
   obstacle: ChatObstacle | null
   select: (chatId: number) => void
+  /** The chat when files can go to it right now. */
+  ready: TelegramChat | null
   /** Asks Telegram about the same chat again. */
   refresh: () => void
 }
@@ -43,11 +45,14 @@ export function useChat(): ChosenChat {
     void show(request)
   }
 
+  const obstacle = chat && !error ? findObstacle(chat) : null
+
   return {
     loading,
     chat,
     error,
-    obstacle: chat && !error ? findObstacle(chat) : null,
+    obstacle,
+    ready: loading || error || obstacle ? null : chat,
     select: (chatId) => ask(window.teka.selectChat(chatId)),
     refresh: () => ask(window.teka.selectedChat()),
   }

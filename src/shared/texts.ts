@@ -7,6 +7,7 @@ import type {
   TelegramProblem,
   WarningReason,
 } from '../core/types'
+import type { TopicTarget } from '../core/topic-match'
 import { formatCount, formatSize } from './format'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
@@ -148,6 +149,17 @@ export const texts = {
     messages: (count: number) =>
       formatCount(count, ['повідомлення', 'повідомлення', 'повідомлень']),
     folderItself: 'У самій папці',
+    targets: {
+      new: 'нова',
+      existing: 'допишемо в наявну',
+      closed: 'закрита',
+    } satisfies Record<TopicTarget['state'], string>,
+    topicsFailed: (reason: string) => `Не вдалося перевірити гілки в групі. ${reason}`,
+    topicIssuesTitle: (count: number) =>
+      `Зверніть увагу: ${formatCount(count, ['гілка', 'гілки', 'гілок'])}`,
+    closedTopic:
+      'Гілка закрита, тому її файли не підуть. Відкрийте її в Telegram і натисніть «Оновити».',
+    twinTopics: 'У групі кілька гілок із такою назвою. Допишемо в найстарішу з відкритих.',
     more: (count: number) => `і ще ${formatCount(count, ['рядок', 'рядки', 'рядків'])}`,
     skippedTitle: (count: number) =>
       `Не підуть у Telegram: ${formatCount(count, ['файл', 'файли', 'файлів'])}`,
