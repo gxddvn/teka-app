@@ -1,105 +1,111 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { TelegramChat, TelegramTopic } from '../../core/telegram'
-import type { OpenFolder, PlanResult, PlanSummary, TopicListResult } from '../../core/types'
+import type { PlanSummary, TopicListResult } from '../../core/types'
+import type { TekaApi } from '../../shared/ipc'
 import { texts } from '../../shared/texts'
 import { PlanScreen } from './PlanScreen'
 import { EMPTY_PLAN, FAMILY_CHAT, installFakeApi } from './testing/fake-api'
 
-const FOLDER: OpenFolder = { path: '/Users/me/Архів', name: 'Архів' }
-
 const PLAN: PlanSummary = {
   ...EMPTY_PLAN,
-  topics: [
+  sources: [
     {
-      title: 'Відео',
-      fileCount: 1,
-      size: 5_000_000,
-      folders: [{ path: [], fileCount: 1, size: 5_000_000 }],
-    },
-    {
-      title: 'Фото',
-      fileCount: 1234,
-      size: 2_500_000_000,
-      folders: [
-        { path: [], fileCount: 1, size: 1000 },
-        { path: ['2020', 'День народження'], fileCount: 1233, size: 2_499_999_000 },
+      kind: 'archive',
+      name: 'Сімʼя_2024.zip',
+      hasGaps: true,
+      topics: [
+        { id: 0, title: 'Сімʼя_2024', fileCount: 1, size: 5_000_000 },
+        { id: 1, title: 'Фото', fileCount: 1234, size: 2_500_000_000 },
       ],
     },
+    {
+      kind: 'folder',
+      name: 'Відео',
+      hasGaps: false,
+      topics: [{ id: 2, title: 'Відео', fileCount: 2, size: 1000 }],
+    },
   ],
-  fileCount: 1235,
-  size: 2_505_000_000,
-  messageCount: 2470,
+  fileCount: 1237,
+  size: 2_505_001_000,
 }
 
-const ok = (plan: PlanSummary): PlanResult => ({ ok: true, plan })
-const plain = (element: HTMLElement | null) => element?.textContent.replace(/\s/g, ' ')
+interface Options {
+  plan?: PlanSummary
+  chat?: TelegramChat | null
+  api?: Partial<TekaApi<File>>
+}
 
-function setup(
-  buildPlan: () => Promise<PlanResult | null>,
-  chat: TelegramChat | null = null,
-  listTopics?: () => Promise<TopicListResult>,
-) {
-  installFakeApi({ buildPlan, ...(listTopics ? { listTopics } : {}) })
-  const onChooseAnother = vi.fn()
+function setup({ plan = PLAN, chat = FAMILY_CHAT, api = {} }: Options = {}) {
+  installFakeApi(api)
   const onStart = vi.fn()
-  const view = render(
-    <PlanScreen folder={FOLDER} chat={chat} onChooseAnother={onChooseAnother} onStart={onStart} />,
-  )
-  return { ...view, onChooseAnother, onStart }
+  const onBack = vi.fn()
+  render(<PlanScreen plan={plan} chat={chat} error={null} onStart={onStart} onBack={onBack} />)
+  return { onStart, onBack }
 }
 
-/** A promise the test finishes by hand, to look at the screen in between. */
-function deferred<T>() {
-  let resolve: (value: T) => void = () => undefined
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
+const plain = (element: Element | null) => element?.textContent.replace(/\s/g, ' ')
+const topicRow = (title: string) => screen.findByRole('button', { name: new RegExp(`^${title}`) })
+const button = (name: string) => screen.findByRole<HTMLButtonElement>('button', { name })
 
 afterEach(cleanup)
 
-test('shows topics with the number of files and size', async () => {
-  setup(() => Promise.resolve(ok(PLAN)))
-  const topics = within(await screen.findByRole('region', { name: texts.plan.listLabel }))
-  expect(topics.getAllByRole('button').map(plain)).toEqual([
-    'Відео1 файл5 МБ',
-    'Фото1 234 файли2,5 ГБ',
+test('shows the topics under the archive or folder they come from', async () => {
+  setup({ api: { listTopics: () => new Promise(() => undefined) } })
+  await screen.findByRole('heading', { name: texts.plan.title })
+  const panes = [...document.querySelectorAll('.pane')]
+  expect(panes.map((pane) => plain(pane.querySelector('h2')))).toEqual([
+    'Сімʼя_2024.zip архів',
+    'Відео папка',
   ])
-  expect(plain(document.querySelector('.totals'))).toBe(
-    '2 гілки1 235 файлів2,5 ГБ2 470 повідомлень',
-  )
+  expect(panes.map((pane) => [...pane.querySelectorAll('button')].map(plain))).toEqual([
+    ['Сімʼя_20241 файл, 5 МБ', 'Фото1 234 файли, 2,5 ГБ'],
+    ['Відео2 файли, 1 КБ'],
+  ])
+  expect(plain(document.querySelector('.inside'))).toBe('1 237файлів у 3 гілках, 2,5 ГБ')
+  // Only this one holds something that cannot be sent.
+  expect(panes.map((pane) => plain(pane)?.includes(texts.plan.staysHere))).toEqual([true, false])
 })
 
-test('a topic opens down to its folders and closes again', async () => {
-  setup(() => Promise.resolve(ok(PLAN)))
-  const topic = await screen.findByRole('button', { name: /^Фото/ })
+test('a topic opens down to its files and closes again', async () => {
+  const topicFiles = vi.fn(() =>
+    Promise.resolve({
+      files: [
+        { folder: [], name: 'а.jpg', size: 1000 },
+        { folder: ['2020', 'Літо'], name: 'б.jpg', size: 2000 },
+        { folder: ['2020', 'Літо'], name: 'в.jpg', size: 3000 },
+      ],
+      total: 1234,
+    }),
+  )
+  setup({ api: { topicFiles } })
+  const topic = await topicRow('Фото')
   expect(topic.getAttribute('aria-expanded')).toBe('false')
   await userEvent.click(topic)
   expect(topic.getAttribute('aria-expanded')).toBe('true')
-  expect(plain(screen.getByText('2020 / День народження').closest('li'))).toBe(
-    '2020 / День народження1 233 файли2,5 ГБ',
-  )
-  expect(screen.getByText(texts.plan.folderItself)).toBeTruthy()
+  expect(topicFiles).toHaveBeenCalledExactlyOnceWith(1)
+  expect((await screen.findAllByRole('listitem')).map(plain)).toEqual([
+    'а.jpg1 КБ',
+    '2020 / Літоб.jpg2 КБ',
+    'в.jpg3 КБ',
+    'і ще 1 231 файл',
+  ])
   await userEvent.click(topic)
-  expect(screen.queryByText('2020 / День народження')).toBeNull()
+  expect(screen.queryByText('а.jpg')).toBeNull()
 })
 
 test('skipped files and warnings are listed apart, each with its reason', async () => {
-  setup(() =>
-    Promise.resolve(
-      ok({
-        ...PLAN,
-        skipped: [
-          { path: ['Відео', 'big.mov'], size: 3_000_000_000, reason: 'too-big' },
-          { path: ['Фото', 'empty.jpg'], size: 0, reason: 'empty' },
-        ],
-        warnings: [{ path: ['старий.zip'], reason: 'zip-encrypted' }],
-      }),
-    ),
-  )
+  setup({
+    plan: {
+      ...PLAN,
+      skipped: [
+        { path: ['Відео', 'big.mov'], size: 3_000_000_000, reason: 'too-big' },
+        { path: ['Фото', 'empty.jpg'], size: 0, reason: 'empty' },
+      ],
+      warnings: [{ path: ['старий.zip'], reason: 'zip-encrypted' }],
+    },
+  })
   const skipped = (await screen.findByText(/Не підуть у Telegram: 2 файли/)).closest('details')
   expect(plain(skipped)).toContain(
     'Відео / big.mov · 3 ГБЗавеликий: Telegram приймає файли до 2,1 ГБ.',
@@ -114,114 +120,38 @@ test('a very long list is cut and says how much is left', async () => {
     path: [`${index}.zip`],
     reason: 'zip-damaged' as const,
   }))
-  setup(() => Promise.resolve(ok({ ...PLAN, warnings })))
+  setup({ plan: { ...PLAN, warnings } })
   expect(await screen.findByText(/^і ще 50 рядків$/)).toBeTruthy()
   expect(screen.queryByText('249.zip')).toBeNull()
 })
 
-test('scanning is visible until the plan is ready', async () => {
-  const { promise, resolve } = deferred<PlanResult>()
-  setup(() => promise)
-  expect(screen.getByRole('status').textContent).toBe(texts.plan.scanning)
-  resolve(ok(PLAN))
-  await screen.findByRole('region', { name: texts.plan.listLabel })
-  expect(screen.queryByRole('status')).toBeNull()
-})
-
-test('an empty folder says what to do', async () => {
-  setup(() => Promise.resolve(ok(EMPTY_PLAN)))
+test('an empty plan says what to do, or points at the reasons', async () => {
+  const { onBack } = setup({ plan: EMPTY_PLAN })
   expect(await screen.findByRole('heading', { name: texts.plan.emptyTitle })).toBeTruthy()
   expect(screen.getByText(texts.plan.emptyHint)).toBeTruthy()
-})
+  await userEvent.click(await button(texts.plan.back))
+  expect(onBack).toHaveBeenCalledOnce()
+  cleanup()
 
-test('when every file is skipped, the screen points at the reasons', async () => {
-  setup(() =>
-    Promise.resolve(
-      ok({ ...EMPTY_PLAN, skipped: [{ path: ['a', 'b.txt'], size: 0, reason: 'empty' }] }),
-    ),
-  )
-  expect(await screen.findByText(texts.plan.emptyAllSkipped)).toBeTruthy()
-})
-
-test('refresh keeps the old plan on screen until the new one is ready', async () => {
-  const next = deferred<PlanResult>()
-  const buildPlan = vi
-    .fn<() => Promise<PlanResult>>()
-    .mockResolvedValueOnce(ok(PLAN))
-    .mockReturnValueOnce(next.promise)
-  setup(buildPlan)
-  await userEvent.click(await screen.findByRole('button', { name: texts.plan.refresh }))
-  expect(screen.getByRole('button', { name: /^Фото/ })).toBeTruthy()
-  expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: texts.plan.refreshing }).disabled,
-  ).toBe(true)
-  next.resolve(ok(EMPTY_PLAN))
-  await screen.findByRole('heading', { name: texts.plan.emptyTitle })
-  expect(buildPlan).toHaveBeenCalledTimes(2)
-})
-
-test('a folder that disappeared is an error, and refresh still works', async () => {
-  const buildPlan = vi
-    .fn<() => Promise<PlanResult>>()
-    .mockResolvedValueOnce({ ok: false, path: FOLDER.path, problem: 'missing' })
-    .mockResolvedValueOnce(ok(PLAN))
-  setup(buildPlan)
-  expect((await screen.findByRole('alert')).textContent).toBe(texts.folder.problems.missing)
-  await userEvent.click(screen.getByRole('button', { name: texts.plan.refresh }))
-  await screen.findByRole('button', { name: /^Фото/ })
-  expect(screen.queryByRole('alert')).toBeNull()
-})
-
-test('an unexpected failure is an error too', async () => {
-  setup(() => Promise.reject(new Error('boom')))
-  expect((await screen.findByRole('alert')).textContent).toBe(texts.unexpectedError)
-})
-
-test('a late answer for the previous folder is ignored', async () => {
-  const first = deferred<PlanResult>()
-  const buildPlan = vi
-    .fn<() => Promise<PlanResult>>()
-    .mockReturnValueOnce(first.promise)
-    .mockResolvedValueOnce(ok(EMPTY_PLAN))
-  const { rerender } = setup(buildPlan)
-  rerender(
-    <PlanScreen
-      chat={null}
-      folder={{ path: '/b', name: 'Б' }}
-      onChooseAnother={vi.fn()}
-      onStart={vi.fn()}
-    />,
-  )
-  await screen.findByRole('heading', { name: texts.plan.emptyTitle })
-  first.resolve(ok(PLAN))
-  await first.promise
-  expect(screen.queryByRole('button', { name: /^Фото/ })).toBeNull()
-})
-
-describe('the start', () => {
-  const start = () => screen.findByRole<HTMLButtonElement>('button', { name: texts.upload.start })
-
-  test('sends the shown plan to the chosen group', async () => {
-    const { onStart } = setup(() => Promise.resolve(ok(PLAN)), FAMILY_CHAT)
-    await screen.findByRole('region', { name: texts.plan.listLabel })
-    await userEvent.click(await start())
-    expect(onStart).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id)
+  setup({
+    plan: { ...EMPTY_PLAN, skipped: [{ path: ['a', 'b.txt'], size: 0, reason: 'empty' }] },
   })
+  expect(await screen.findByText(texts.plan.emptyWithReasons)).toBeTruthy()
+})
 
-  test('is impossible without a group that fits', async () => {
-    setup(() => Promise.resolve(ok(PLAN)), null)
-    await screen.findByRole('region', { name: texts.plan.listLabel })
-    expect((await start()).disabled).toBe(true)
-  })
+test('the plan goes to the chosen group, or back', async () => {
+  const { onStart, onBack } = setup()
+  await userEvent.click(await button(texts.plan.start))
+  expect(onStart).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id)
+  await userEvent.click(await button(texts.plan.back))
+  expect(onBack).toHaveBeenCalledOnce()
+})
 
-  test('is impossible while the folder is being scanned and when there is nothing to send', async () => {
-    const scan = deferred<PlanResult>()
-    setup(() => scan.promise, FAMILY_CHAT)
-    expect((await start()).disabled).toBe(true)
-    scan.resolve(ok(EMPTY_PLAN))
-    await screen.findByRole('heading', { name: texts.plan.emptyTitle })
-    expect((await start()).disabled).toBe(true)
-  })
+test('without a group that fits nothing can be sent, and nobody asks Telegram', async () => {
+  const listTopics = vi.fn<() => Promise<TopicListResult>>()
+  setup({ chat: null, api: { listTopics } })
+  expect((await button(texts.plan.start)).disabled).toBe(true)
+  expect(listTopics).not.toHaveBeenCalled()
 })
 
 describe('topics that are already in the group', () => {
@@ -233,51 +163,48 @@ describe('topics that are already in the group', () => {
     ...changes,
   })
   const inTelegram = (...topics: TelegramTopic[]) =>
-    setup(
-      () => Promise.resolve(ok(PLAN)),
-      FAMILY_CHAT,
-      () => Promise.resolve({ ok: true, topics }),
-    )
+    setup({ api: { listTopics: () => Promise.resolve({ ok: true, topics }) } })
 
-  test('the plan shows what is new and what gets more files', async () => {
+  test('the plan shows what is new and what is there', async () => {
     inTelegram(topic({ title: 'Фото'.normalize('NFD') }))
-    expect((await screen.findByText(texts.plan.targets.new)).parentElement?.textContent).toContain(
-      'Відео',
+    await waitFor(async () =>
+      expect(plain(await topicRow('Фото'))).toContain(texts.plan.targets.existing),
     )
-    expect(screen.getByText(texts.plan.targets.existing).parentElement?.textContent).toContain(
-      'Фото',
-    )
+    expect(plain(await topicRow('Відео'))).toContain(texts.plan.targets.new)
     expect(screen.queryByText(texts.plan.topicIssuesTitle(1))).toBeNull()
+    expect(screen.queryByRole('button', { name: texts.plan.checkAgain })).toBeNull()
   })
 
-  test('a closed one and twins are explained', async () => {
-    inTelegram(
-      topic({ title: 'Відео', isClosed: true }),
-      topic({ id: 6 }),
-      topic({ id: 7, createdAt: 9 }),
-    )
+  test('a closed one and twins are explained and can be checked again', async () => {
+    const listTopics = vi
+      .fn<() => Promise<TopicListResult>>()
+      .mockResolvedValueOnce({
+        ok: true,
+        topics: [
+          topic({ title: 'Відео', isClosed: true }),
+          topic({ id: 6 }),
+          topic({ id: 7, createdAt: 9 }),
+        ],
+      })
+      .mockResolvedValue({ ok: true, topics: [] })
+    setup({ api: { listTopics } })
     expect(await screen.findByText(texts.plan.topicIssuesTitle(2))).toBeTruthy()
     expect(screen.getByText(texts.plan.closedTopic)).toBeTruthy()
     expect(screen.getByText(texts.plan.twinTopics)).toBeTruthy()
+    await userEvent.click(await button(texts.plan.checkAgain))
+    await waitFor(() => expect(screen.queryByText(texts.plan.topicIssuesTitle(2))).toBeNull())
   })
 
-  test('without a chat nobody asks Telegram', async () => {
-    const listTopics = vi.fn<() => Promise<TopicListResult>>()
-    setup(() => Promise.resolve(ok(PLAN)), null, listTopics)
-    await screen.findByRole('region', { name: texts.plan.listLabel })
-    expect(listTopics).not.toHaveBeenCalled()
-  })
-
-  test('a failure is told, and a refresh asks again', async () => {
+  test('a failure is told, and Telegram can be asked again', async () => {
     const listTopics = vi
       .fn<() => Promise<TopicListResult>>()
       .mockResolvedValueOnce({ ok: false, problem: 'no-connection' })
       .mockResolvedValueOnce({ ok: true, topics: [] })
-    setup(() => Promise.resolve(ok({ ...PLAN })), FAMILY_CHAT, listTopics)
+    setup({ api: { listTopics } })
     expect((await screen.findByRole('alert')).textContent).toBe(
       texts.plan.topicsFailed(texts.chat.problems['no-connection']),
     )
-    await userEvent.click(screen.getByRole('button', { name: texts.plan.refresh }))
-    expect(await screen.findAllByText(texts.plan.targets.new)).toHaveLength(2)
+    await userEvent.click(await button(texts.plan.checkAgain))
+    expect(await screen.findAllByText(texts.plan.targets.new)).toHaveLength(3)
   })
 })

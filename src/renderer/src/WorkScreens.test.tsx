@@ -1,0 +1,268 @@
+import { act, cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type {
+  PlanSummary,
+  SourceOutcome,
+  UploadProgress,
+  UploadReport,
+  UploadStop,
+  WorkState,
+} from '../../core/types'
+import type { TekaApi } from '../../shared/ipc'
+import { texts } from '../../shared/texts'
+import { App } from './App'
+import { EMPTY_PLAN, installFakeApi, SIGNED_IN } from './testing/fake-api'
+
+const PLAN: PlanSummary = {
+  ...EMPTY_PLAN,
+  sources: [
+    {
+      kind: 'archive',
+      name: 'Сімʼя.zip',
+      hasGaps: false,
+      topics: [
+        { id: 0, title: 'Сімʼя', fileCount: 40, size: 1_000_000_000 },
+        { id: 1, title: 'Подорожі', fileCount: 200, size: 3_000_000_000 },
+      ],
+    },
+    {
+      kind: 'folder',
+      name: 'Дача',
+      hasGaps: false,
+      topics: [{ id: 2, title: 'Дача', fileCount: 100, size: 1_000_000_000 }],
+    },
+  ],
+  fileCount: 340,
+  size: 5_000_000_000,
+}
+
+const PROGRESS: UploadProgress = {
+  fileCount: 340,
+  size: 5_000_000_000,
+  done: { files: 112, bytes: 1_200_000_000 },
+  topics: [
+    { files: 0, bytes: 0 },
+    { files: 12, bytes: 200_000_000 },
+    { files: 100, bytes: 1_000_000_000 },
+  ],
+  sources: [null, { moved: true }],
+  current: { topicId: 1, folder: ['Львів', 'Ніч'], name: 'їжак.jpg' },
+  wait: null,
+}
+
+const REPORT: UploadReport = {
+  sentFiles: 340,
+  failed: [],
+  withoutPreview: [],
+  withoutCaption: [],
+  stoppedBy: null,
+}
+
+const moving = (
+  progress: Partial<UploadProgress> = {},
+  isPaused = false,
+): Extract<WorkState, { step: 'moving' }> => ({
+  step: 'moving',
+  sources: PLAN.sources,
+  progress: { ...PROGRESS, ...progress },
+  isPaused,
+})
+
+const finished = (
+  report: Partial<UploadReport> | null,
+  sources: (SourceOutcome | null)[],
+): WorkState => ({
+  step: 'finished',
+  plan: PLAN,
+  progress: { ...PROGRESS, sources, current: null },
+  report: report && { ...REPORT, ...report },
+})
+
+async function setup(state: WorkState, api: Partial<TekaApi<File>> = {}) {
+  const main = installFakeApi({ workState: () => Promise.resolve(state), ...api })
+  render(<App />)
+  await screen.findAllByRole('heading')
+  return main
+}
+
+const page = () => document.body.textContent.replace(/\s/g, ' ')
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+const action = () => vi.fn(() => Promise.resolve())
+
+afterEach(cleanup)
+
+describe('the preparation', () => {
+  test('shows the archive and how much is unpacked, and can be stopped', async () => {
+    const cancelWork = action()
+    const { changeWork } = await setup(
+      { step: 'preparing', progress: { archive: null, size: 0, bytesDone: 0 } },
+      { cancelWork },
+    )
+    expect(screen.getByRole('status').textContent).toBe(texts.preparing.scanning)
+    const progress = { archive: 'Сімʼя.zip', size: 2_000_000_000, bytesDone: 500_000_000 }
+    changeWork({ step: 'preparing', progress })
+    expect(screen.getByRole('status').textContent).toBe('Розпаковую «Сімʼя.zip»')
+    expect(page()).toContain('25%500 МБ з 2 ГБ')
+    await press(texts.preparing.cancel)
+    expect(cancelWork).toHaveBeenCalledOnce()
+  })
+
+  test('without space on the disk says how much to free', async () => {
+    const prepare = action()
+    const cancelWork = action()
+    await setup(
+      { step: 'no-space', need: 48_200_000_000, free: 12_600_000_000 },
+      { prepare, cancelWork },
+    )
+    expect(screen.getByRole('alert').textContent.replace(/\s/g, ' ')).toBe(
+      'Щоб розпакувати архіви, потрібно 48,2 ГБ, а вільно лише 12,6 ГБ. Звільніть ще 35,6 ГБ і перевірте знову.',
+    )
+    expect(page()).toContain('12,6ГБ вільно на диску')
+    await press(texts.noSpace.checkAgain)
+    expect(prepare).toHaveBeenCalledOnce()
+    await press(texts.noSpace.back)
+    expect(cancelWork).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the sending', () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+  afterEach(() => vi.useRealTimers())
+
+  test('shows files, bytes, the current file and every topic', async () => {
+    await setup(moving())
+    expect(screen.getByRole('heading', { name: texts.moving.title })).toBeTruthy()
+    expect(page()).toContain('24%112 з 340 файлів1,2 ГБ з 5 ГБ')
+    expect(page()).toContain('Подорожі / Львів / Ніч / їжак.jpg')
+    expect(page()).toContain('Подорожі12 з 200')
+    expect(page()).toContain('Дача100 файлів, готово')
+    expect(screen.getByText(texts.finished.outcomes.moved)).toBeTruthy()
+    expect(screen.getByRole<HTMLProgressElement>('progressbar').position).toBeCloseTo(0.24)
+  })
+
+  test('counts down while Telegram asks to wait', async () => {
+    const { changeWork } = await setup(moving())
+    changeWork(moving({ wait: { reason: 'flood', until: Date.now() + 75_000 } }))
+    expect(screen.getByRole('timer').textContent).toBe(texts.moving.waits.flood('1:15'))
+    act(() => void vi.advanceTimersByTime(10_000))
+    expect(screen.getByRole('timer').textContent).toBe(texts.moving.waits.flood('1:05'))
+    changeWork(moving({ wait: { reason: 'no-connection', until: null } }))
+    expect(screen.queryByRole('timer')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe(texts.moving.offline)
+    changeWork(moving())
+    expect(screen.queryByText(texts.moving.offline)).toBeNull()
+  })
+
+  test('can be paused and resumed', async () => {
+    vi.useRealTimers()
+    const pauseUpload = action()
+    const resumeUpload = action()
+    const { changeWork } = await setup(moving(), { pauseUpload, resumeUpload })
+    await press(texts.moving.pause)
+    expect(pauseUpload).toHaveBeenCalledOnce()
+    changeWork(moving({}, true))
+    expect(screen.getByRole('heading', { name: texts.moving.paused })).toBeTruthy()
+    await press(texts.moving.resume)
+    expect(resumeUpload).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the report', () => {
+  test('of a complete work', async () => {
+    const cancelWork = action()
+    const { changeWork } = await setup(finished({}, [{ moved: true }, { moved: true }]), {
+      cancelWork,
+    })
+    expect(screen.getByRole('heading', { name: texts.finished.allDone })).toBeTruthy()
+    expect(screen.getByText(texts.finished.tidy)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
+    await press(texts.finished.more)
+    expect(cancelWork).toHaveBeenCalledOnce()
+    changeWork({ step: 'idle', problem: null })
+    expect(await screen.findByRole('heading', { name: texts.home.title })).toBeTruthy()
+  })
+
+  test('names what did not get to Telegram and what stays', async () => {
+    const retryUpload = action()
+    await setup(
+      finished(
+        {
+          sentFiles: 338,
+          failed: [
+            { path: ['Подорожі', 'а.jpg'], reason: 'changed' },
+            { path: ['Подорожі', 'б.pdf'], reason: 'topic-closed' },
+          ],
+          withoutPreview: [['Подорожі', 'в.heic']],
+          withoutCaption: [['Подорожі', 'Море']],
+        },
+        [{ moved: false, reason: 'not-all-sent' }, { moved: true }],
+      ),
+      { retryUpload },
+    )
+    expect(screen.getByRole('heading', { name: texts.finished.almost })).toBeTruthy()
+    // 338 of 340 is not everything, so it is never shown as 100%.
+    expect(page()).toContain('99%Надіслано 338 з 340 файлів.')
+    expect(page()).toContain(`Сімʼя.zip${texts.finished.stays['not-all-sent']}`)
+    expect(page()).toContain(`Дача${texts.finished.outcomes.moved}`)
+    expect(screen.getByText(texts.finished.failedTitle(2))).toBeTruthy()
+    expect(screen.getByText(texts.finished.reasons.changed)).toBeTruthy()
+    expect(screen.getByText(texts.finished.reasons['topic-closed'])).toBeTruthy()
+    expect(screen.getByText(texts.finished.withoutPreviewTitle(1))).toBeTruthy()
+    expect(screen.getByText(texts.finished.withoutCaptionTitle(1))).toBeTruthy()
+    expect(screen.getByText(texts.finished.resend)).toBeTruthy()
+    await press(texts.finished.again)
+    expect(retryUpload).toHaveBeenCalledOnce()
+  })
+
+  test('does not offer to repeat what a repeat cannot help', async () => {
+    await setup(finished({}, [{ moved: false, reason: 'changed' }, { moved: true }]))
+    expect(page()).toContain(texts.finished.stays.changed)
+    expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
+    expect(screen.getByRole('button', { name: texts.finished.toStart })).toBeTruthy()
+  })
+
+  test('names what could never be sent, even when all the rest is there', async () => {
+    const plan: PlanSummary = {
+      ...PLAN,
+      warnings: [{ path: ['зламаний.zip'], reason: 'zip-damaged' }],
+      leavesBehind: true,
+    }
+    await setup({ ...finished({}, [{ moved: true }, { moved: true }]), plan } as WorkState)
+    expect(screen.queryByRole('heading', { name: texts.finished.allDone })).toBeNull()
+    expect(screen.getByRole('heading', { name: texts.finished.almost })).toBeTruthy()
+    const reason = screen.getByText(texts.plan.warningReasons['zip-damaged'])
+    expect(reason.closest('details')?.open).toBe(true)
+    expect(screen.getByText('зламаний.zip')).toBeTruthy()
+  })
+
+  test.each<UploadStop>(['topics-off', 'chat-gone', 'refused'])(
+    'of a stopped work says why and can go on: %s',
+    async (stoppedBy) => {
+      const retryUpload = action()
+      await setup(finished({ stoppedBy }, [null, null]), { retryUpload })
+      expect(screen.getByRole('heading', { name: texts.finished.stopped })).toBeTruthy()
+      expect(screen.getByRole('alert').textContent).toBe(texts.finished.stops[stoppedBy])
+      expect(page()).toContain(texts.finished.outcomes.waiting)
+      await press(texts.finished.goOn)
+      expect(retryUpload).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('of a work that broke down', async () => {
+    await setup(finished(null, [null, null]))
+    expect(screen.getByRole('alert').textContent).toBe(texts.finished.crashed)
+    expect(page()).toContain('Надіслано 112 з 340 файлів.')
+  })
+
+  test('stays when the account is signed out, and leads to the sign-in and back', async () => {
+    const { changeAccount } = await setup(finished({ stoppedBy: 'signed-out' }, [null, null]), {
+      accountState: () => Promise.resolve({ step: 'signed-out', problem: 'ended' }),
+    })
+    expect(screen.getByRole('alert').textContent).toBe(texts.finished.stops['signed-out'])
+    await press(texts.finished.signIn)
+    expect(screen.getByRole('heading', { name: texts.account.signIn.title })).toBeTruthy()
+    changeAccount(SIGNED_IN)
+    expect(screen.getByRole('button', { name: texts.finished.goOn })).toBeTruthy()
+  })
+})

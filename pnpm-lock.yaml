@@ -185,6 +185,9 @@ importers:
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.17.0)
+      '@fontsource-variable/geologica':
+        specifier: 5.3.1
+        version: 5.3.1
       '@testing-library/dom':
         specifier: 10.4.2
         version: 10.4.2
@@ -399,6 +402,9 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource-variable/geologica@5.3.1':
+    resolution: {integrity: sha512-16xcSz1tvqaWPJxHO82IIwtkFXUv29MUO9do73GRaTJm6zsPQyLP43usBLgi07BziJYxmRm4i+Fh7PUp52mWMA==}
 
   '@fuman/io@0.0.24':
     resolution: {integrity: sha512-z+k7lzQ2XSuAY4kRqpzXRE3SLeRwo+1FQK5S0hKxs44aULFndjOJDdzco3I9dmf1KqMuma+LdWRgJs9TqGothg==}
@@ -2012,6 +2018,8 @@ snapshots:
       levn: 0.4.1
 
   '@exodus/bytes@1.16.0': {}
+
+  '@fontsource-variable/geologica@5.3.1': {}
 
   '@fuman/io@0.0.24':
     dependencies:

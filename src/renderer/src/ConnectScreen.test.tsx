@@ -59,14 +59,6 @@ describe('the app key', () => {
       expect(screen.getByDisplayValue('1234567')).toBeTruthy()
     },
   )
-
-  test('Telegram can wait: the plan works without it', async () => {
-    setup(start)
-    await userEvent.click(await button(texts.account.later))
-    expect(await screen.findByRole('heading', { name: texts.folder.emptyTitle })).toBeTruthy()
-    await userEvent.click(await button(texts.account.connect))
-    expect(await screen.findByRole('heading', { name: key.title })).toBeTruthy()
-  })
 })
 
 describe('the sign-in', () => {
@@ -126,7 +118,8 @@ describe('the sign-in', () => {
 describe('a working account', () => {
   test('a saved session does not take the window away while it connects', async () => {
     const main = setup({ step: 'connecting', signingIn: false })
-    expect(await screen.findByRole('heading', { name: texts.folder.emptyTitle })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: texts.home.title })).toBeTruthy()
+    expect((await button(texts.home.start)).disabled).toBe(true)
     expect(screen.getByRole('status').textContent).toBe(texts.account.connecting)
     main.changeAccount(SIGNED_IN)
     expect(screen.getByText('Telegram: Оля')).toBeTruthy()

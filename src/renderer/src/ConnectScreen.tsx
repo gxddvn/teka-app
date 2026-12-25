@@ -1,72 +1,96 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { AccountState, QrCode } from '../../core/types'
 import { texts } from '../../shared/texts'
+import { ErrorNote } from './ErrorNote'
+import { Glass } from './Glass'
+import { Icon } from './Icon'
 import { KeyForm } from './KeyForm'
 import type { Account } from './use-account'
 
 interface ConnectScreenProps {
   state: Exclude<AccountState, { step: 'signed-in' }>
   account: Account
-  onLater: () => void
 }
 
 /** Everything between the first launch and a working account, one step at a time. */
-export function ConnectScreen({ state, account, onLater }: ConnectScreenProps) {
+export function ConnectScreen({ state, account }: ConnectScreenProps) {
   switch (state.step) {
     case 'key':
-      return <KeyForm problem={state.problem} onSave={account.saveKey} onLater={onLater} />
+      return (
+        <Connect icon={<Icon name="key" />} error={account.error}>
+          <KeyForm problem={state.problem} onSave={account.saveKey} />
+        </Connect>
+      )
     case 'signed-out':
       return (
-        <main className="center">
+        <Connect error={account.error}>
           <h1>{texts.account.signIn.title}</h1>
           {state.problem ? (
-            <p className="problem" role="alert">
-              {texts.account.signIn.problems[state.problem]}
-            </p>
+            <ErrorNote error={texts.account.signIn.problems[state.problem]} />
           ) : (
             <p>{texts.account.signIn.hint}</p>
           )}
           <div className="actions">
-            <button type="button" className="primary" onClick={account.signIn}>
+            <button type="button" className="go" onClick={account.signIn}>
               {texts.account.signIn.start}
             </button>
             <button type="button" onClick={account.changeKey}>
               {texts.account.key.change}
             </button>
-            <button type="button" onClick={onLater}>
-              {texts.account.later}
-            </button>
           </div>
-        </main>
+        </Connect>
       )
     case 'connecting':
       return (
-        <main className="center">
-          <span className="spinner" aria-hidden="true" />
-          <p role="status">{texts.account.connecting}</p>
-          <button type="button" onClick={account.cancelSignIn}>
-            {texts.account.cancel}
-          </button>
-        </main>
+        <Connect error={account.error}>
+          <h1 role="status">{texts.account.connecting}</h1>
+          <Cancel account={account} />
+        </Connect>
       )
     case 'qr':
       return (
-        <main className="center">
+        <Connect icon={<QrImage code={state.code} />} error={account.error}>
           <h1>{texts.account.signIn.scanTitle}</h1>
-          <QrImage code={state.code} />
           <ol>
             {texts.account.signIn.scanSteps.map((step) => (
               <li key={step}>{step}</li>
             ))}
           </ol>
-          <button type="button" onClick={account.cancelSignIn}>
-            {texts.account.cancel}
-          </button>
-        </main>
+          <Cancel account={account} />
+        </Connect>
       )
     case 'password':
-      return <PasswordForm state={state} account={account} />
+      return (
+        <Connect icon={<Icon name="key" />} error={account.error}>
+          <PasswordForm state={state} account={account} />
+        </Connect>
+      )
   }
+}
+
+interface ConnectProps {
+  icon?: ReactNode
+  error: string | null
+  children: ReactNode
+}
+
+function Connect({ icon = <Icon name="plane" />, error, children }: ConnectProps) {
+  return (
+    <Glass calm inside={icon}>
+      <ErrorNote error={error} />
+      {children}
+    </Glass>
+  )
+}
+
+function Cancel({ account }: { account: Account }) {
+  return (
+    <div className="actions">
+      <button type="button" onClick={account.cancelSignIn}>
+        {texts.account.cancel}
+      </button>
+    </div>
+  )
 }
 
 /** Always dark on white: phones do not read inverted codes well. */
@@ -93,9 +117,9 @@ function PasswordForm({ state: { hint, wrong, checking }, account }: PasswordFor
   const [password, setPassword] = useState('')
   const problemId = useId()
   return (
-    <main className="setup">
+    <>
       <h1>{texts.account.password.title}</h1>
-      <p className="muted">{texts.account.password.why}</p>
+      <p>{texts.account.password.why}</p>
       <form
         onSubmit={(event) => {
           event.preventDefault()
@@ -115,14 +139,14 @@ function PasswordForm({ state: { hint, wrong, checking }, account }: PasswordFor
             {...(wrong ? { 'aria-invalid': true, 'aria-describedby': problemId } : {})}
           />
         </label>
-        {hint && <p className="muted small">{texts.account.password.hint(hint)}</p>}
+        {hint && <p className="quiet">{texts.account.password.hint(hint)}</p>}
         {wrong && (
           <p id={problemId} className="problem" role="alert">
             {texts.account.password.wrong}
           </p>
         )}
         <div className="actions">
-          <button type="submit" className="primary" disabled={checking || !password}>
+          <button type="submit" className="go" disabled={checking || !password}>
             {checking ? texts.account.password.checking : texts.account.password.send}
           </button>
           <button type="button" onClick={account.cancelSignIn}>
@@ -130,6 +154,6 @@ function PasswordForm({ state: { hint, wrong, checking }, account }: PasswordFor
           </button>
         </div>
       </form>
-    </main>
+    </>
   )
 }

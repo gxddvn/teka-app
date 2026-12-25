@@ -50,15 +50,15 @@ test('the search ignores case and the form of letters', async () => {
   expect(screen.getByText(texts.chat.nothingFound)).toBeTruthy()
 })
 
-test('the picked group is shown with the account', async () => {
+test('the picked group is shown on the main screen', async () => {
   const selectChat = vi.fn(() => Promise.resolve<ChatResult>({ ok: true, chat: FAMILY_CHAT }))
   setup({ selectChat })
   await openPicker()
   await userEvent.click(await screen.findByRole('button', { name: /Сімейний архів/ }))
   expect(selectChat).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id)
-  const bar = within(await screen.findByRole('region', { name: texts.account.barLabel }))
-  expect(await bar.findByText('Сімейний архів')).toBeTruthy()
-  expect(bar.getByRole('button', { name: texts.chat.change })).toBeTruthy()
+  const pane = within(await screen.findByRole('region', { name: texts.home.to }))
+  expect(await pane.findByText('Сімейний архів')).toBeTruthy()
+  expect(pane.getByRole('button', { name: texts.home.change })).toBeTruthy()
 })
 
 test('the group of the previous launch is there at once', async () => {
@@ -84,7 +84,7 @@ test('an account without groups says so', async () => {
   expect(await screen.findByText(texts.chat.empty)).toBeTruthy()
 })
 
-test('when Telegram does not answer about the group, the bar offers to ask again', async () => {
+test('when Telegram does not answer about the group, the window offers to ask again', async () => {
   const selectedChat = vi
     .fn<() => Promise<ChatResult>>()
     .mockResolvedValueOnce({ ok: false, problem: 'no-connection' })

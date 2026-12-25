@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import type { TelegramChat } from '../../core/telegram'
 import type { ChatListResult } from '../../core/types'
 import { texts } from '../../shared/texts'
+import { ErrorNote } from './ErrorNote'
+import { Glass } from './Glass'
+import { Icon } from './Icon'
 
 interface ChatPickerProps {
   onPick: (chatId: number) => void
@@ -27,34 +30,22 @@ export function ChatPicker({ onPick, onBack }: ChatPickerProps) {
     }
   }, [attempt])
 
+  const hasFailed = listing === 'crashed' || (listing !== 'loading' && !listing.ok)
   return (
-    <main className="picker">
-      <header>
-        <h1>{texts.chat.pickTitle}</h1>
-        <button type="button" onClick={onBack}>
-          {texts.chat.back}
-        </button>
-      </header>
-      <p className="muted">{texts.chat.pickHint}</p>
+    <Glass inside={<Icon name="plane" />}>
+      <h1>{texts.chat.pickTitle}</h1>
+      <p>{texts.chat.pickHint}</p>
       {listing === 'loading' ? (
-        <div className="center" role="status">
-          <span className="spinner" aria-hidden="true" />
+        <p role="status" className="fill quiet">
           {texts.chat.listLoading}
-        </div>
+        </p>
       ) : listing === 'crashed' || !listing.ok ? (
-        <div className="center">
-          <p className="problem" role="alert">
-            {listing === 'crashed' ? texts.unexpectedError : texts.chat.problems[listing.problem]}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setListing('loading')
-              setAttempt(attempt + 1)
-            }}
-          >
-            {texts.chat.retry}
-          </button>
+        <div className="fill">
+          <ErrorNote
+            error={
+              listing === 'crashed' ? texts.unexpectedError : texts.chat.problems[listing.problem]
+            }
+          />
         </div>
       ) : (
         <>
@@ -69,7 +60,24 @@ export function ChatPicker({ onPick, onBack }: ChatPickerProps) {
           <ChatList chats={listing.chats} query={query} onPick={onPick} />
         </>
       )}
-    </main>
+      <div className="actions">
+        {hasFailed && (
+          <button
+            type="button"
+            className="go"
+            onClick={() => {
+              setListing('loading')
+              setAttempt(attempt + 1)
+            }}
+          >
+            {texts.chat.retry}
+          </button>
+        )}
+        <button type="button" onClick={onBack}>
+          {texts.chat.back}
+        </button>
+      </div>
+    </Glass>
   )
 }
 
@@ -84,18 +92,18 @@ function ChatList({ chats, query, onPick }: ChatListProps) {
   const found = chats.filter(({ title }) => toSearchKey(title).includes(wanted))
   if (found.length === 0) {
     return (
-      <p className="center muted">
+      <p className="fill quiet">
         {chats.length === 0 ? texts.chat.empty : texts.chat.nothingFound}
       </p>
     )
   }
   return (
-    <ul className="chats" aria-label={texts.chat.listLabel}>
+    <ul className="fill chats" aria-label={texts.chat.listLabel}>
       {found.map(({ id, title, kind, hasTopics }) => (
         <li key={id}>
           <button type="button" onClick={() => onPick(id)}>
-            <span>{title}</span>
-            <span className="muted">{texts.chat.kinds[hasTopics ? 'withTopics' : kind]}</span>
+            <b>{title}</b>
+            <span>{texts.chat.kinds[hasTopics ? 'withTopics' : kind]}</span>
           </button>
         </li>
       ))}
