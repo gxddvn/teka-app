@@ -6,7 +6,7 @@ import { uploadRules } from './upload-rules'
 const file = (path: string, diskPath = path): TopicFile => {
   const folder = path.split('/')
   const name = folder.pop() ?? ''
-  return { folder, name, size: 1, modifiedAt: 0, source: { kind: 'disk', diskPath } }
+  return { folder, name, size: 1, modifiedAt: 0, diskPath }
 }
 
 const sequence = (files: TopicFile[]) =>
@@ -62,14 +62,14 @@ test('the order does not depend on the order of the input', () => {
   expect(sequence(files.toReversed())).toEqual(sequence(files))
 })
 
-test('files from a folder and a ZIP share one caption', () => {
+test('equal names in one folder share a caption and keep their order', () => {
   const messages = buildSequence(
-    [file('2020/a.jpg', 'disk'), file('2020/a.jpg', 'zip')],
+    [file('2020/a.jpg', 'перший'), file('2020/a.jpg', 'другий')],
     uploadRules(),
   )
   expect(
-    messages.map((message) => (message.kind === 'file' ? message.file.source : 'caption')),
-  ).toEqual(['caption', { kind: 'disk', diskPath: 'disk' }, { kind: 'disk', diskPath: 'zip' }])
+    messages.map((message) => (message.kind === 'file' ? message.file.diskPath : 'caption')),
+  ).toEqual(['caption', 'перший', 'другий'])
 })
 
 test('no files, no messages', () => {

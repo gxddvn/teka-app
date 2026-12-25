@@ -20,7 +20,7 @@ export function buildSequence(files: TopicFile[], rules: UploadRules): PlannedMe
     if (folder.length > 0 && node.files.length > 0) {
       messages.push({ kind: 'caption', folder, text: folderCaption(folder) })
     }
-    // The sort is stable: equal names from a folder and a ZIP keep the order they came in.
+    // The sort is stable: equal names keep the order they came in.
     const sorted = node.files.toSorted((a, b) => compareNames(a.name, b.name))
     for (const file of sorted) {
       messages.push({ kind: 'file', file, type: fileType(file.name, rules) })

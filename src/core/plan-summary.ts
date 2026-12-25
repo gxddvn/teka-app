@@ -1,46 +1,53 @@
-import type { FolderPlan } from './plan-folder'
-import type { FolderSummary, PlannedTopic, PlanSummary } from './types'
+import { isGap } from './done-folder'
+import { filesOf, plannedTopics } from './plan'
+import type {
+  PlannedSource,
+  PlannedTopic,
+  PlanSummary,
+  ScanWarning,
+  SourceSummary,
+  TopicContents,
+  UploadPlan,
+} from './types'
 import type { UploadRules } from './upload-rules'
 
-export function summarizePlan({ plan, warnings }: FolderPlan, rules: UploadRules): PlanSummary {
-  const total = (pick: (topic: PlannedTopic) => number) =>
-    plan.topics.reduce((sum, topic) => sum + pick(topic), 0)
-
+export function summarizePlan(
+  plan: UploadPlan,
+  warnings: ScanWarning[],
+  rules: UploadRules,
+): PlanSummary {
+  const topics = plannedTopics(plan)
   return {
-    topics: plan.topics.map((topic) => ({
-      title: topic.title,
-      fileCount: topic.fileCount,
-      size: topic.size,
-      folders: summarizeFolders(topic),
-    })),
-    fileCount: total((topic) => topic.fileCount),
-    size: total((topic) => topic.size),
-    messageCount: total((topic) => topic.messageCount),
+    sources: summarizeSources(plan.sources),
+    fileCount: topics.reduce((sum, topic) => sum + topic.fileCount, 0),
+    size: topics.reduce((sum, topic) => sum + topic.size, 0),
     skipped: plan.skipped.map(({ topic, file, reason }) => ({
       path: [topic, ...file.folder, file.name],
       size: file.size,
       reason,
     })),
     warnings,
+    leavesBehind:
+      plan.skipped.some(({ reason }) => reason === 'too-big') ||
+      warnings.some(({ reason }) => isGap(reason)),
     maxFileSize: rules.maxFileSize,
   }
 }
 
-/** A caption opens a folder, and every file until the next caption belongs to it. */
-function summarizeFolders({ messages }: PlannedTopic): FolderSummary[] {
-  const folders: FolderSummary[] = []
-  for (const message of messages) {
-    if (message.kind === 'caption') {
-      folders.push({ path: message.folder, fileCount: 0, size: 0 })
-      continue
-    }
-    let current = folders.at(-1)
-    if (!current) {
-      current = { path: [], fileCount: 0, size: 0 }
-      folders.push(current)
-    }
-    current.fileCount += 1
-    current.size += message.file.size
+export function summarizeSources(sources: PlannedSource[]): SourceSummary[] {
+  return sources.map(({ kind, name, hasGaps, topics }) => ({
+    kind,
+    name,
+    hasGaps,
+    topics: topics.map(({ id, title, fileCount, size }) => ({ id, title, fileCount, size })),
+  }))
+}
+
+/** The first files of a topic in the order in which they are sent. */
+export function topicContents(topic: PlannedTopic, limit: number): TopicContents {
+  const files = filesOf(topic)
+  return {
+    files: files.slice(0, limit).map(({ folder, name, size }) => ({ folder, name, size })),
+    total: files.length,
   }
-  return folders
 }

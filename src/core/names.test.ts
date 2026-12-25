@@ -47,9 +47,9 @@ test.each([
 test.each([
   ['_temp', true],
   ['_Temp', true],
-  ['_Архів', true],
-  ['_архів', true],
-  ['Архів', false],
+  ['_done', true],
+  ['_Done', true],
+  ['done', false],
   ['_temp2', false],
 ])('isServiceFolder(%s) → %s', (name, expected) => {
   expect(isServiceFolder(name)).toBe(expected)

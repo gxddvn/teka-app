@@ -21,9 +21,11 @@ export function isSystemJunk(name: string): boolean {
   return name.startsWith('._') || JUNK_NAMES.has(name.toLowerCase())
 }
 
+/** ZIP archives are unpacked here. */
 export const TEMP_FOLDER = '_temp'
-export const ARCHIVE_FOLDER = '_Архів'
-const SERVICE_NAMES = new Set([TEMP_FOLDER, ARCHIVE_FOLDER].map(toServiceKey))
+/** What is in Telegram already is moved here. */
+export const DONE_FOLDER = '_done'
+const SERVICE_NAMES = new Set([TEMP_FOLDER, DONE_FOLDER].map(toServiceKey))
 
 /** The app's own folders in the root. Mac disks usually ignore case, so the check does too. */
 export function isServiceFolder(name: string): boolean {

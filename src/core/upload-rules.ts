@@ -34,7 +34,3 @@ export function skipReason(size: number, rules: UploadRules): SkipReason | null 
   if (size === 0) return 'empty'
   return size > rules.maxFileSize ? 'too-big' : null
 }
-
-export function messagesPerFile(type: FileType): number {
-  return type === 'photo' ? 2 : 1
-}
