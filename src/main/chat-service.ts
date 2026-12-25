@@ -1,7 +1,10 @@
+import type { TelegramChat } from '../core/telegram'
 import type { ChatListResult, ChatResult } from '../core/types'
 import type { AccountService } from './account-service'
 import type { SettingsStore } from './settings'
 import { toTelegramProblem } from './telegram-problem'
+
+type FoundChat = { ok: true; chat: TelegramChat } | Extract<ChatResult, { ok: false }>
 
 export interface ChatServiceDeps {
   account: Pick<AccountService, 'use'>
@@ -22,19 +25,27 @@ export class ChatService {
 
   async select(chatId: number): Promise<ChatResult> {
     const result = await this.ask(chatId)
-    if (result.ok && result.chat) await this.deps.settings.update({ lastChatId: result.chat.id })
+    if (result.ok) await this.remember(result.chat.id)
     return result
   }
 
   async selected(): Promise<ChatResult> {
     const { lastChatId } = await this.deps.settings.read()
-    return lastChatId === null ? { ok: true, chat: null } : this.ask(lastChatId)
+    if (lastChatId === null) return { ok: true, chat: null }
+    const result = await this.ask(lastChatId)
+    // An ordinary group gets a new id when topics are switched on in it.
+    if (result.ok && result.chat.id !== lastChatId) await this.remember(result.chat.id)
+    return result
   }
 
-  private async ask(chatId: number): Promise<ChatResult> {
+  private remember(chatId: number): Promise<void> {
+    return this.deps.settings.update({ lastChatId: chatId })
+  }
+
+  private async ask(chatId: number): Promise<FoundChat> {
     try {
       const chat = await this.deps.account.use((telegram) => telegram.getChat(chatId))
-      return { ok: true, chat }
+      return chat ? { ok: true, chat } : { ok: false, problem: 'chat-gone' }
     } catch (error) {
       return { ok: false, problem: toTelegramProblem(error) }
     }

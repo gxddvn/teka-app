@@ -34,7 +34,7 @@ interface ChatBarProps {
 
 /** Where the files will go: the group and the account they are sent from. */
 export function ChatBar({ accountName, chosen, onPick, onSignOut }: ChatBarProps) {
-  const { loading, chat, error } = chosen
+  const { loading, chat, error, obstacle } = chosen
   return (
     <section className="telegram-bar" aria-label={texts.account.barLabel}>
       <div>
@@ -47,11 +47,16 @@ export function ChatBar({ accountName, chosen, onPick, onSignOut }: ChatBarProps
         ) : (
           <p className={chat ? 'chat-title' : undefined}>{chat ? chat.title : texts.chat.none}</p>
         )}
+        {obstacle && !loading && (
+          <p className="problem" role="alert">
+            {texts.chat.obstacles[obstacle]}
+          </p>
+        )}
         <p className="muted small">{texts.account.signedInAs(accountName)}</p>
       </div>
-      {error && !loading && (
+      {(error ?? obstacle) && !loading && (
         <button type="button" onClick={chosen.refresh}>
-          {texts.chat.retry}
+          {error ? texts.chat.retry : texts.chat.checkAgain}
         </button>
       )}
       <button type="button" onClick={onPick} disabled={loading}>

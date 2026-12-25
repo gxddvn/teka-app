@@ -1,5 +1,6 @@
 import type {
   AppKeyProblem,
+  ChatObstacle,
   FolderProblem,
   SignInProblem,
   SkipReason,
@@ -9,6 +10,9 @@ import type {
 import { formatCount, formatSize } from './format'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
+
+const SWITCH_TOPICS_ON =
+  'Увімкніть їх у Telegram: відкрийте групу → «Змінити» → «Теми». Потім натисніть «Перевірити ще раз».'
 
 /** Every text the owner sees lives here. */
 export const texts = {
@@ -114,10 +118,21 @@ export const texts = {
     problems: {
       'no-connection': 'Немає звʼязку з Telegram. Перевірте інтернет і спробуйте ще раз.',
       'signed-out': 'Вхід у Telegram завершено. Увійдіть ще раз.',
+      'chat-gone': 'Цієї групи вже немає серед ваших чатів. Виберіть іншу.',
       'too-many': 'Telegram просить зачекати. Спробуйте за хвилину.',
       failed: 'Telegram не відповів як слід. Спробуйте ще раз.',
-    } satisfies Record<TelegramProblem, string>,
+    } satisfies Record<TelegramProblem | 'chat-gone', string>,
     retry: 'Спробувати ще раз',
+    obstacles: {
+      channel: 'Це канал, а не група. У каналах не можна створювати гілки. Виберіть групу.',
+      'basic-group': `Це звичайна група, гілок у ній ще немає. ${SWITCH_TOPICS_ON}`,
+      'topics-off': `У цій групі вимкнено теми, тому гілок у ній немає. ${SWITCH_TOPICS_ON}`,
+      'no-topic-rights':
+        'У вас немає права керувати темами в цій групі. Попросіть її власника зробити вас адміністратором із правом «Керування темами».',
+      'no-file-rights':
+        'У цій групі вам не дозволено надсилати файли. Попросіть адміністратора дозволити повідомлення, фото, відео й файли.',
+    } satisfies Record<ChatObstacle, string>,
+    checkAgain: 'Перевірити ще раз',
   },
   plan: {
     scanning: 'Сканую папку…',

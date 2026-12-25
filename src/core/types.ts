@@ -59,9 +59,20 @@ export type TelegramProblem =
 export type ChatListResult =
   { ok: true; chats: TelegramChat[] } | { ok: false; problem: TelegramProblem }
 
-/** `chat` is null when nothing is chosen or the account is not in that chat any more. */
+/** `chat` is null when nothing is chosen yet. */
 export type ChatResult =
-  { ok: true; chat: TelegramChat | null } | { ok: false; problem: TelegramProblem }
+  | { ok: true; chat: TelegramChat | null }
+  /** `chat-gone`: the account is not in the chosen chat any more. */
+  | { ok: false; problem: TelegramProblem | 'chat-gone' }
+
+/** Why files cannot go to the chosen chat. */
+export type ChatObstacle =
+  | 'channel'
+  | 'basic-group'
+  /** A supergroup with topics switched off. */
+  | 'topics-off'
+  | 'no-topic-rights'
+  | 'no-file-rights'
 
 export type WarningReason =
   /** No permission to read. */

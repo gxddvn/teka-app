@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { TelegramChat } from '../../core/telegram'
-import type { ChatListResult, ChatResult } from '../../core/types'
+import type { ChatListResult, ChatObstacle, ChatResult } from '../../core/types'
 import type { TekaApi } from '../../shared/ipc'
 import { texts } from '../../shared/texts'
 import { App } from './App'
@@ -93,4 +93,28 @@ test('when Telegram does not answer about the group, the bar offers to ask again
   expect((await screen.findByRole('alert')).textContent).toBe(texts.chat.problems['no-connection'])
   await userEvent.click(screen.getByRole('button', { name: texts.chat.retry }))
   expect(await screen.findByText('Сімейний архів')).toBeTruthy()
+})
+
+test.each<[ChatObstacle, Partial<TelegramChat>]>([
+  ['channel', { kind: 'channel', hasTopics: false }],
+  ['basic-group', { kind: 'basic-group', hasTopics: false }],
+  ['topics-off', { hasTopics: false }],
+  ['no-topic-rights', { canManageTopics: false }],
+  ['no-file-rights', { canSendFiles: false }],
+])('tells why the group does not fit: %s', async (obstacle, changes) => {
+  const selectedChat = vi
+    .fn<() => Promise<ChatResult>>()
+    .mockResolvedValueOnce({ ok: true, chat: { ...FAMILY_CHAT, ...changes } })
+    .mockResolvedValueOnce({ ok: true, chat: FAMILY_CHAT })
+  setup({ selectedChat })
+  expect((await screen.findByRole('alert')).textContent).toBe(texts.chat.obstacles[obstacle])
+  // The owner fixes it in Telegram and comes back.
+  await userEvent.click(screen.getByRole('button', { name: texts.chat.checkAgain }))
+  expect(await screen.findByText(FAMILY_CHAT.title)).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('every reason has its own text', () => {
+  const all = Object.values(texts.chat.obstacles)
+  expect(new Set(all).size).toBe(all.length)
 })

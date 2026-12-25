@@ -39,13 +39,23 @@ test('the choice survives a restart, even when the group got another name', asyn
   await expect(launch().selected()).resolves.toMatchObject({ chat: { title: 'Архів Ковалів' } })
 })
 
-test('a chat that the account has left is not chosen any more', async () => {
+test('says so when the account is not in the chat any more', async () => {
   const { chats, telegram, family, news, settings } = await setup()
   await chats.select(family.id)
   telegram.removeChat(family.id)
-  await expect(chats.selected()).resolves.toEqual({ ok: true, chat: null })
+  await expect(chats.selected()).resolves.toEqual({ ok: false, problem: 'chat-gone' })
   telegram.removeChat(news.id)
-  await expect(chats.select(news.id)).resolves.toEqual({ ok: true, chat: null })
+  await expect(chats.select(news.id)).resolves.toEqual({ ok: false, problem: 'chat-gone' })
+  await expect(settings.read()).resolves.toMatchObject({ lastChatId: family.id })
+})
+
+test('a group that got another id is remembered under the new one', async () => {
+  const { telegram, family, settings, launch } = await setup()
+  const OLD_ID = -7
+  await settings.update({ lastChatId: OLD_ID })
+  const getChat = telegram.getChat.bind(telegram)
+  telegram.getChat = (id) => getChat(id === OLD_ID ? family.id : id)
+  await expect(launch().selected()).resolves.toMatchObject({ chat: { id: family.id } })
   await expect(settings.read()).resolves.toMatchObject({ lastChatId: family.id })
 })
 
