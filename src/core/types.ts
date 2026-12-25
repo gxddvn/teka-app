@@ -17,11 +17,33 @@ export type AppKeyProblem =
   | 'no-encryption'
   /** There is a saved key, but it cannot be decrypted. */
   | 'unreadable'
+  /** Telegram does not know this key. */
+  | 'rejected'
+
+export type SignInProblem =
+  /** The session was ended from another device or by Telegram. */
+  | 'ended'
+  /** Too many attempts, Telegram asks to wait. */
+  | 'too-many'
+  | 'failed'
+
+/** A QR code as an SVG path on a `size` × `size` grid, one unit per module. */
+export interface QrCode {
+  size: number
+  path: string
+}
 
 /** What the owner has to do to reach Telegram. Never carries the key itself. */
 export type AccountState =
   /** The app key is needed; `problem` tells what is wrong with the last one. */
-  { step: 'key'; problem: AppKeyProblem | null } | { step: 'signed-out' }
+  | { step: 'key'; problem: AppKeyProblem | null }
+  | { step: 'signed-out'; problem: SignInProblem | null }
+  /** Waiting for the server: with a saved session, or for the first QR code. */
+  | { step: 'connecting'; signingIn: boolean }
+  | { step: 'qr'; code: QrCode }
+  /** The second password of two-step verification. `checking` is on after it was sent. */
+  | { step: 'password'; hint: string | null; wrong: boolean; checking: boolean }
+  | { step: 'signed-in'; name: string; isPremium: boolean }
 
 export type WarningReason =
   /** No permission to read. */

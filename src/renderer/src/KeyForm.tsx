@@ -5,13 +5,12 @@ import { texts } from '../../shared/texts'
 
 interface KeyFormProps {
   problem: AppKeyProblem | null
-  busy: boolean
   onSave: (apiId: string, apiHash: string) => void
   onLater: () => void
 }
 
 /** Explains where to get the app key and takes it. The fields disappear once it is saved. */
-export function KeyForm({ problem, busy, onSave, onLater }: KeyFormProps) {
+export function KeyForm({ problem, onSave, onLater }: KeyFormProps) {
   const [apiId, setApiId] = useState('')
   const [apiHash, setApiHash] = useState('')
   const problemId = useId()
@@ -65,8 +64,8 @@ export function KeyForm({ problem, busy, onSave, onLater }: KeyFormProps) {
           </p>
         )}
         <div className="actions">
-          <button type="submit" className="primary" disabled={busy || !apiId || !apiHash}>
-            {busy ? texts.account.key.saving : texts.account.key.save}
+          <button type="submit" className="primary" disabled={!apiId || !apiHash}>
+            {texts.account.key.save}
           </button>
           <button type="button" onClick={onLater}>
             {texts.account.later}

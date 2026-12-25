@@ -50,10 +50,13 @@
 |---|---|
 | `pnpm install` | ставить пакети; сам Electron завантажується при першому `pnpm dev` |
 | `pnpm dev` | відкриває вікно Teka, зміни у вікні видно одразу |
+| `pnpm dev:demo` | те саме з вигаданим Telegram: окремі дані, без акаунта й мережі, пароль `1234` |
 | `pnpm check` | усі перевірки паралельно: формат, ESLint, типи, тести |
 | `pnpm format` | форматує код |
 | `pnpm lint` · `pnpm typecheck` · `pnpm test` | кожна перевірка окремо |
 | `pnpm build` | збирає код у `out/`; `.app` буде в TEKA-037 |
+
+Telegram: `src/core/telegram.ts` — межа, `src/main/telegram` — `mtcute`, `src/testing` — фейк для тестів і `dev:demo`.
 
 Теки: `src/core` — логіка, `src/shared` — спільне для вікна й системи (канали, тексти), `src/main` — система, `src/preload` — місток, `src/renderer` — вікно. `core` і `shared` не імпортують Electron і мережу, це перевіряє ESLint.
 

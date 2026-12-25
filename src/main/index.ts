@@ -6,11 +6,13 @@ import { texts } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { FolderService } from './folder-service'
-import { noArgs, oneAbsolutePath, registerIpc, twoTexts } from './ipc'
+import { noArgs, oneAbsolutePath, oneText, registerIpc, sendToWindows, twoTexts } from './ipc'
 import { PlanService } from './plan-service'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
+import type { Connect } from './telegram/connection'
+import { connectToTelegram } from './telegram/mtcute-connection'
 import { createMainWindow } from './window'
 
 app.setName(texts.appName)
@@ -33,6 +35,10 @@ app.on('activate', () => {
   if (app.isReady() && BrowserWindow.getAllWindows().length === 0) void createMainWindow(appUrl)
 })
 
+// `pnpm dev:demo`: the whole app with a made-up Telegram. Not a part of the built app.
+const demo =
+  import.meta.env.DEV && process.env['TEKA_DEMO'] ? (await import('./demo')).startDemo() : null
+
 const dataFile = (name: string) => join(app.getPath('userData'), name)
 
 const cipher: Cipher = {
@@ -51,8 +57,17 @@ const folders = new FolderService({
 
 const plans = new PlanService({ currentFolder: () => folders.last(), rules: () => uploadRules() })
 
+const connect: Connect = (key, savedSession) =>
+  connectToTelegram(key, savedSession, {
+    appVersion: app.getVersion(),
+    systemVersion: `macOS ${process.getSystemVersion()}`,
+  })
+
 const account = new AccountService({
   keys: new AppKeyStore(new SecretFile(dataFile('telegram-key.bin'), cipher)),
+  session: new SecretFile(dataFile('telegram-session.bin'), cipher),
+  connect: demo?.connect ?? connect,
+  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'account:changed', state),
 })
 
 registerIpc(
@@ -65,6 +80,12 @@ registerIpc(
     'plan:build': { parse: noArgs, handle: () => plans.build() },
     'account:state': { parse: noArgs, handle: () => account.state() },
     'account:save-key': { parse: twoTexts, handle: (id, hash) => account.saveKey(id, hash) },
+    'account:change-key': { parse: noArgs, handle: () => account.changeKey() },
+    // The sign-in lasts until the phone scans the code, so nobody waits for its end.
+    'account:sign-in': { parse: noArgs, handle: () => void account.signIn() },
+    'account:cancel-sign-in': { parse: noArgs, handle: () => account.cancelSignIn() },
+    'account:send-password': { parse: oneText, handle: (text) => account.sendPassword(text) },
+    'account:sign-out': { parse: noArgs, handle: () => account.signOut() },
   },
   (event) =>
     event.senderFrame !== null &&
@@ -75,6 +96,8 @@ registerIpc(
 // Not a top-level await: Electron fires `ready` only after this module has finished loading.
 void app.whenReady().then(() => {
   denyPermissions(session.defaultSession)
+  // The Keychain answers only after the app is ready.
+  void account.start()
   return createMainWindow(appUrl)
 })
 

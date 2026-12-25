@@ -1,10 +1,15 @@
 import { expect, test, vi } from 'vitest'
-import { createApi } from './api'
+import { createApi, type ApiDeps } from './api'
 
 function setup() {
   const invoke = vi.fn().mockResolvedValue('result')
-  const api = createApi({ invoke, getPathForFile: (file: { path: string }) => file.path })
-  return { invoke, api }
+  const subscribe = vi.fn<ApiDeps<unknown>['subscribe']>(() => vi.fn())
+  const api = createApi({
+    invoke,
+    subscribe,
+    getPathForFile: (file: { path: string }) => file.path,
+  })
+  return { invoke, subscribe, api }
 }
 
 test('exposes only the listed actions, never a generic invoke', () => {
@@ -12,10 +17,16 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'accountState',
     'appInfo',
     'buildPlan',
+    'cancelSignIn',
+    'changeAppKey',
     'chooseFolder',
     'lastFolder',
+    'onAccountState',
     'openDroppedFolder',
     'saveAppKey',
+    'sendPassword',
+    'signIn',
+    'signOut',
   ])
 })
 
@@ -28,6 +39,11 @@ test('every action calls its own channel', async () => {
   await api.buildPlan()
   await api.accountState()
   await api.saveAppKey('1', 'hash')
+  await api.changeAppKey()
+  await api.signIn()
+  await api.cancelSignIn()
+  await api.sendPassword('secret')
+  await api.signOut()
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
     ['folder:choose'],
@@ -36,7 +52,22 @@ test('every action calls its own channel', async () => {
     ['plan:build'],
     ['account:state'],
     ['account:save-key', '1', 'hash'],
+    ['account:change-key'],
+    ['account:sign-in'],
+    ['account:cancel-sign-in'],
+    ['account:send-password', 'secret'],
+    ['account:sign-out'],
   ])
+})
+
+test('changes of the account reach the listener until it unsubscribes', () => {
+  const { subscribe, api } = setup()
+  const listener = vi.fn()
+  const unsubscribe = api.onAccountState(listener)
+  expect(subscribe).toHaveBeenCalledExactlyOnceWith('account:changed', expect.any(Function))
+  subscribe.mock.calls[0]?.[1]({ step: 'signed-out', problem: null })
+  expect(listener).toHaveBeenCalledExactlyOnceWith({ step: 'signed-out', problem: null })
+  expect(unsubscribe).toBe(subscribe.mock.results[0]?.value)
 })
 
 test('something that is not on disk is not a folder', async () => {

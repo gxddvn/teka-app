@@ -1,4 +1,10 @@
-import type { AppKeyProblem, FolderProblem, SkipReason, WarningReason } from '../core/types'
+import type {
+  AppKeyProblem,
+  FolderProblem,
+  SignInProblem,
+  SkipReason,
+  WarningReason,
+} from '../core/types'
 import { formatCount, formatSize } from './format'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
@@ -26,7 +32,40 @@ export const texts = {
   account: {
     connect: 'Підключити Telegram',
     notConnected: 'Telegram ще не підключено.',
+    barLabel: 'Telegram',
+    connecting: 'Зʼєднуюся з Telegram…',
     later: 'Пізніше',
+    cancel: 'Скасувати',
+    signedInAs: (name: string) => `Telegram: ${name}`,
+    signOut: 'Вийти',
+    signOutFailed:
+      'Telegram не підтвердив вихід, тож ви досі в акаунті. Перевірте інтернет і спробуйте ще раз.',
+    signIn: {
+      title: 'Увійдіть у Telegram',
+      hint: 'Teka покаже QR-код, а ви скануєте його телефоном, як у Telegram Desktop.',
+      start: 'Показати QR-код',
+      scanTitle: 'Скануйте код телефоном',
+      qrLabel: 'QR-код для входу в Telegram',
+      scanSteps: [
+        'Відкрийте Telegram на телефоні.',
+        'Налаштування → Пристрої → Підключити пристрій.',
+        'Наведіть камеру на цей код. Він сам оновлюється кожні пів хвилини.',
+      ],
+      problems: {
+        ended: 'Вхід на цьому Mac завершено з іншого пристрою. Увійдіть ще раз.',
+        'too-many': 'Забагато спроб, Telegram просить зачекати. Спробуйте за кілька хвилин.',
+        failed: 'Не вдалося увійти. Перевірте інтернет і спробуйте ще раз.',
+      } satisfies Record<SignInProblem, string>,
+    },
+    password: {
+      title: 'Введіть пароль Telegram',
+      why: 'У вас увімкнено двоетапну перевірку. Пароль піде лише в Telegram, Teka його не зберігає.',
+      label: 'Пароль',
+      hint: (hint: string) => `Підказка: ${hint}`,
+      send: 'Увійти',
+      checking: 'Перевіряю…',
+      wrong: 'Пароль не підійшов. Спробуйте ще раз.',
+    },
     key: {
       title: 'Підключіть Telegram',
       why: 'Щоб заливати файли від вашого імені, апці потрібен власний ключ. Його беруть один раз, це безкоштовно.',
@@ -39,7 +78,7 @@ export const texts = {
       id: 'api_id',
       hash: 'api_hash',
       save: 'Зберегти ключ',
-      saving: 'Зберігаю…',
+      change: 'Змінити ключ',
       safety:
         'Ключ зберігається лише на цьому Mac і в зашифрованому вигляді. Нікому його не надсилайте.',
       problems: {
@@ -48,6 +87,7 @@ export const texts = {
         'no-encryption':
           'Mac не дав зашифрувати ключ, тому його не збережено. Якщо зʼявився запит про Keychain, дозвольте його і спробуйте ще раз.',
         unreadable: 'Збережений ключ не вдалося розшифрувати. Введіть його ще раз.',
+        rejected: 'Telegram не прийняв цей ключ. Перевірте api_id та api_hash на my.telegram.org.',
       } satisfies Record<AppKeyProblem, string>,
     },
   },

@@ -1,15 +1,23 @@
-import type { IpcArgs, IpcChannel, IpcResult, TekaApi } from '../shared/ipc'
+import type { IpcArgs, IpcChannel, IpcEvent, IpcEvents, IpcResult, TekaApi } from '../shared/ipc'
 
 export interface ApiDeps<TFile> {
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
+  /** Returns the function that ends the subscription. */
+  subscribe: (channel: string, listener: (payload: unknown) => void) => () => void
   /** Empty for something that is not on disk, such as an image dragged from a web page. */
   getPathForFile: (file: TFile) => string
 }
 
 /** One function per allowed action. The raw `invoke` never reaches the window. */
-export function createApi<TFile>({ invoke, getPathForFile }: ApiDeps<TFile>): TekaApi<TFile> {
+export function createApi<TFile>({
+  invoke,
+  subscribe,
+  getPathForFile,
+}: ApiDeps<TFile>): TekaApi<TFile> {
   const call = <C extends IpcChannel>(channel: C, ...args: IpcArgs<C>) =>
     invoke(channel, ...args) as Promise<IpcResult<C>>
+  const listen = <E extends IpcEvent>(channel: E, listener: (payload: IpcEvents[E]) => void) =>
+    subscribe(channel, (payload) => listener(payload as IpcEvents[E]))
 
   return {
     appInfo: () => call('app:info'),
@@ -23,6 +31,12 @@ export function createApi<TFile>({ invoke, getPathForFile }: ApiDeps<TFile>): Te
     lastFolder: () => call('folder:last'),
     buildPlan: () => call('plan:build'),
     accountState: () => call('account:state'),
+    onAccountState: (listener) => listen('account:changed', listener),
     saveAppKey: (apiId, apiHash) => call('account:save-key', apiId, apiHash),
+    changeAppKey: () => call('account:change-key'),
+    signIn: () => call('account:sign-in'),
+    cancelSignIn: () => call('account:cancel-sign-in'),
+    sendPassword: (password) => call('account:send-password', password),
+    signOut: () => call('account:sign-out'),
   }
 }

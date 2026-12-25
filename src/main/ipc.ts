@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import type { IpcArgs, IpcChannel, IpcResult } from '../shared/ipc'
+import type { IpcArgs, IpcChannel, IpcEvent, IpcEvents, IpcResult } from '../shared/ipc'
 
 export interface IpcHandler<C extends IpcChannel> {
   /** Turns untrusted input into typed arguments, or throws. */
@@ -40,6 +40,22 @@ export function registerIpc(
   for (const channel of Object.keys(handlers) as IpcChannel[]) register(channel)
 }
 
+interface EventTarget {
+  isDestroyed: () => boolean
+  webContents: { send: (channel: string, payload: unknown) => void }
+}
+
+/** Tells every open window about a change. */
+export function sendToWindows<E extends IpcEvent>(
+  windows: EventTarget[],
+  channel: E,
+  payload: IpcEvents[E],
+): void {
+  for (const window of windows) {
+    if (!window.isDestroyed()) window.webContents.send(channel, payload)
+  }
+}
+
 export function noArgs(args: unknown[]): [] {
   if (args.length > 0) throw new InvalidIpcArgsError('no arguments')
   return []
@@ -47,6 +63,13 @@ export function noArgs(args: unknown[]): [] {
 
 /** Long enough for anything the owner may type or paste into a field. */
 const MAX_TEXT_LENGTH = 1024
+
+/** One short string typed by the owner. The error never repeats it. */
+export function oneText(args: unknown[]): [string] {
+  const [text] = args
+  if (args.length !== 1 || !isShortText(text)) throw new InvalidIpcArgsError('one short text')
+  return [text]
+}
 
 /** Two short strings typed by the owner. The error never repeats them. */
 export function twoTexts(args: unknown[]): [string, string] {

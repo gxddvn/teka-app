@@ -15,12 +15,26 @@ export interface IpcContract {
   'plan:build': { args: []; result: PlanResult | null }
   'account:state': { args: []; result: AccountState }
   /** The key goes one way: main encrypts it and never sends it back. */
-  'account:save-key': { args: [apiId: string, apiHash: string]; result: AccountState }
+  'account:save-key': { args: [apiId: string, apiHash: string]; result: void }
+  'account:change-key': { args: []; result: void }
+  /** Starts the sign-in; its steps come as `account:changed`. */
+  'account:sign-in': { args: []; result: void }
+  'account:cancel-sign-in': { args: []; result: void }
+  /** The second password goes straight to Telegram and is not kept. */
+  'account:send-password': { args: [password: string]; result: void }
+  /** False when Telegram did not confirm and the account stays signed in. */
+  'account:sign-out': { args: []; result: boolean }
+}
+
+/** What main tells the window by itself. */
+export interface IpcEvents {
+  'account:changed': AccountState
 }
 
 export type IpcChannel = keyof IpcContract
 export type IpcArgs<C extends IpcChannel> = IpcContract[C]['args']
 export type IpcResult<C extends IpcChannel> = IpcContract[C]['result']
+export type IpcEvent = keyof IpcEvents
 
 export interface AppInfo {
   version: string
@@ -34,5 +48,12 @@ export interface TekaApi<TFile = unknown> {
   lastFolder(): Promise<FolderResult | null>
   buildPlan(): Promise<PlanResult | null>
   accountState(): Promise<AccountState>
-  saveAppKey(apiId: string, apiHash: string): Promise<AccountState>
+  /** Every change after the subscription. Returns the function that ends it. */
+  onAccountState(listener: (state: AccountState) => void): () => void
+  saveAppKey(apiId: string, apiHash: string): Promise<void>
+  changeAppKey(): Promise<void>
+  signIn(): Promise<void>
+  cancelSignIn(): Promise<void>
+  sendPassword(password: string): Promise<void>
+  signOut(): Promise<boolean>
 }

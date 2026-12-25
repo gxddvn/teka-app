@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import type { AccountState } from '../../core/types'
 import { texts } from '../../shared/texts'
+import { ConnectScreen } from './ConnectScreen'
 import { DropZone } from './DropZone'
-import { KeyForm } from './KeyForm'
 import { PlanScreen } from './PlanScreen'
 import { TelegramBar } from './TelegramBar'
 import { useAccount } from './use-account'
@@ -12,27 +13,30 @@ export function App() {
   const account = useAccount()
   // The first launch starts with Telegram, but the plan can be seen without it.
   const [connecting, setConnecting] = useState(true)
+  const { state } = account
+  const accountError = account.error && <ErrorBanner error={{ message: account.error }} />
 
-  if (connecting && account.state?.step === 'key') {
+  if (connecting && state && state.step !== 'signed-in' && !isResuming(state)) {
     return (
-      <>
-        {account.error && <ErrorBanner error={{ message: account.error }} />}
-        <KeyForm
-          problem={account.state.problem}
-          busy={account.busy}
-          onSave={account.saveKey}
-          onLater={() => setConnecting(false)}
-        />
+      <div className="page">
+        {accountError}
+        <ConnectScreen state={state} account={account} onLater={() => setConnecting(false)} />
         <Version />
-      </>
+      </div>
     )
   }
 
   return (
     <DropZone onDrop={drop}>
       {error && <ErrorBanner error={error} />}
-      {account.error && <ErrorBanner error={{ message: account.error }} />}
-      {account.state?.step === 'key' && <TelegramBar onConnect={() => setConnecting(true)} />}
+      {accountError}
+      {state && (
+        <TelegramBar
+          state={state}
+          onConnect={() => setConnecting(true)}
+          onSignOut={account.signOut}
+        />
+      )}
       {folder && <PlanScreen folder={folder} onChooseAnother={choose} />}
       {!folder && !loading && (
         <main className="center">
@@ -46,6 +50,11 @@ export function App() {
       <Version />
     </DropZone>
   )
+}
+
+/** The saved session is on its way: no reason to take the plan off the screen. */
+function isResuming(state: AccountState): boolean {
+  return state.step === 'connecting' && !state.signingIn
 }
 
 function ErrorBanner({ error }: { error: FolderError }) {

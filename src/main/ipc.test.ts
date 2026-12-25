@@ -1,6 +1,14 @@
 import type { IpcMainInvokeEvent } from 'electron'
 import { expect, test, vi } from 'vitest'
-import { noArgs, oneAbsolutePath, registerIpc, twoTexts, type IpcHandlers } from './ipc'
+import {
+  noArgs,
+  oneAbsolutePath,
+  oneText,
+  registerIpc,
+  sendToWindows,
+  twoTexts,
+  type IpcHandlers,
+} from './ipc'
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
@@ -8,15 +16,21 @@ function setup(options: { trusted?: boolean } = {}) {
   const listeners = new Map<string, Listener>()
   const handle = vi.fn(() => ({ version: '1.0.0' }))
   const openFolder = vi.fn((path: string) => ({ ok: true as const, path, name: 'x' }))
-  const saveKey = vi.fn(() => ({ step: 'signed-out' as const }))
+  const saveKey = vi.fn()
+  const sendPassword = vi.fn()
   const handlers: IpcHandlers = {
     'app:info': { parse: noArgs, handle },
     'folder:choose': { parse: noArgs, handle: () => null },
     'folder:open': { parse: oneAbsolutePath, handle: openFolder },
     'folder:last': { parse: noArgs, handle: () => null },
     'plan:build': { parse: noArgs, handle: () => null },
-    'account:state': { parse: noArgs, handle: () => ({ step: 'signed-out' }) },
+    'account:state': { parse: noArgs, handle: () => ({ step: 'signed-out', problem: null }) },
     'account:save-key': { parse: twoTexts, handle: saveKey },
+    'account:change-key': { parse: noArgs, handle: () => undefined },
+    'account:sign-in': { parse: noArgs, handle: () => undefined },
+    'account:cancel-sign-in': { parse: noArgs, handle: () => undefined },
+    'account:send-password': { parse: oneText, handle: sendPassword },
+    'account:sign-out': { parse: noArgs, handle: () => true },
   }
   registerIpc(
     { handle: (channel, listener) => void listeners.set(channel, listener) },
@@ -28,20 +42,12 @@ function setup(options: { trusted?: boolean } = {}) {
     if (!listener) throw new Error(`No handler registered for '${channel}'`)
     return await listener({} as IpcMainInvokeEvent, ...args)
   }
-  return { listeners, handle, openFolder, saveKey, invoke }
+  return { listeners, handlers, handle, openFolder, saveKey, sendPassword, invoke }
 }
 
 test('registers exactly the listed channels', async () => {
-  const { listeners, invoke } = setup()
-  expect([...listeners.keys()]).toEqual([
-    'app:info',
-    'folder:choose',
-    'folder:open',
-    'folder:last',
-    'plan:build',
-    'account:state',
-    'account:save-key',
-  ])
+  const { listeners, handlers, invoke } = setup()
+  expect([...listeners.keys()]).toEqual(Object.keys(handlers))
   await expect(invoke('fs:delete', '/')).rejects.toThrow('No handler registered')
 })
 
@@ -82,6 +88,29 @@ test.each([[], ['1'], ['1', 2], ['1', 'secret', '3'], ['1', 'x'.repeat(2000)]])(
     expect(saveKey).not.toHaveBeenCalled()
   },
 )
+
+test.each([[], [42], ['secret', 'x'], ['x'.repeat(2000)]])(
+  'account:send-password refuses wrong arguments and does not repeat them %#',
+  async (...args) => {
+    const { invoke, sendPassword } = setup()
+    await expect(invoke('account:send-password', ...args)).rejects.toThrow(
+      /^Invalid arguments: expected one short text$/,
+    )
+    expect(sendPassword).not.toHaveBeenCalled()
+  },
+)
+
+test('an event reaches every open window and skips a closed one', () => {
+  const window = (closed: boolean) => ({
+    isDestroyed: () => closed,
+    webContents: { send: vi.fn() },
+  })
+  const [open, closed] = [window(false), window(true)]
+  const state = { step: 'signed-out', problem: null } as const
+  sendToWindows([open, closed], 'account:changed', state)
+  expect(open.webContents.send).toHaveBeenCalledExactlyOnceWith('account:changed', state)
+  expect(closed.webContents.send).not.toHaveBeenCalled()
+})
 
 test('an unknown sender is refused before the action', async () => {
   const { invoke, handle } = setup({ trusted: false })

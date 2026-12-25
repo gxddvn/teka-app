@@ -96,6 +96,7 @@ button.primary:disabled {
   overflow-wrap: anywhere;
 }
 
+.page,
 .drop-zone {
   position: relative;
   display: flex;
@@ -143,11 +144,12 @@ button.primary:disabled {
 }
 
 .setup {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 14px;
   max-width: 560px;
-  min-height: calc(100vh - 29px);
+  width: 100%;
   margin: 0 auto;
   padding: 24px;
   justify-content: center;
@@ -177,6 +179,33 @@ button.primary:disabled {
 
 .problem {
   color: var(--danger-text);
+}
+
+.center .problem {
+  color: var(--danger-text);
+}
+
+.center ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 22px;
+  text-align: left;
+}
+
+.center .actions {
+  margin-top: 8px;
+}
+
+.center .actions button {
+  margin: 0;
+}
+
+.qr {
+  width: 232px;
+  height: 232px;
+  border-radius: 9px;
+  background: #fff;
 }
 
 .small {
