@@ -77,6 +77,52 @@ export type ChatObstacle =
   | 'no-topic-rights'
   | 'no-file-rights'
 
+/** Why the bytes of a file cannot be sent. */
+export type FileProblem =
+  /** The size or the date is not the same as in the plan. */
+  | 'changed'
+  | 'missing'
+  | 'no-access'
+  | 'unreadable'
+  /** What came out of the ZIP is not what was put there. */
+  | 'zip-damaged'
+  /** No room on the disk to unpack the file. */
+  | 'no-space'
+
+export type UploadIssueReason = FileProblem | 'topic-closed' | 'topic-gone' | 'refused'
+
+/** A file that did not get to Telegram. */
+export interface UploadIssue {
+  path: string[]
+  reason: UploadIssueReason
+}
+
+/** What the app waits for. `until` is a time as in `Date.now()`. */
+export interface UploadWait {
+  reason: 'flood' | 'no-connection'
+  until: number
+}
+
+export interface UploadProgress {
+  fileCount: number
+  size: number
+  /** Files and bytes that are dealt with: sent or found impossible to send. */
+  filesDone: number
+  bytesDone: number
+  current: { topic: string; folder: string[]; name: string } | null
+  wait: UploadWait | null
+}
+
+/** Why the upload ended before the end of the plan. */
+export type UploadStop = ChatObstacle | 'chat-gone' | 'signed-out' | 'refused'
+
+export interface UploadReport {
+  sentFiles: number
+  failed: UploadIssue[]
+  /** Null when every file of the plan had its turn. */
+  stoppedBy: UploadStop | null
+}
+
 export type WarningReason =
   /** No permission to read. */
   | 'no-access'

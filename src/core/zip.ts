@@ -41,7 +41,7 @@ async function readEntries(diskPath: string, signal?: AbortSignal): Promise<Arch
     bytesRead +=
       DIRECTORY_ENTRY_SIZE + entry.fileNameLength + entry.extraFieldLength + entry.fileCommentLength
 
-    const name = normalizeName(decodeEntryName(entry).replaceAll('\\', '/'))
+    const name = entryName(entry)
     if (name.endsWith('/')) continue
 
     const path = toSafePath(name)
@@ -68,6 +68,15 @@ async function readEntries(diskPath: string, signal?: AbortSignal): Promise<Arch
   // The declared count wrapped around 65 536: more entries follow the last one that was read.
   if (directory && bytesRead < directory.size) return unusable('zip-overflow')
   return { files, warnings }
+}
+
+/** Where the file lies in the archive, as in `ArchivedFile`; null for an unsafe name. */
+export function entryPath(entry: Entry): string[] | null {
+  return toSafePath(entryName(entry))
+}
+
+function entryName(entry: Entry): string {
+  return normalizeName(decodeEntryName(entry).replaceAll('\\', '/'))
 }
 
 function unusable(reason: WarningReason): ArchiveListing {

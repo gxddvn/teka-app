@@ -1,5 +1,8 @@
 import { Long, type tl } from '@mtcute/node'
 import { describe, expect, test } from 'vitest'
+import { FileProblemError } from '../../core/local-files'
+import { DuplicateMessageError } from '../../core/telegram'
+import { bytesContent } from '../../testing/file-content'
 import { rpcError, stubClient } from '../../testing/stub-client'
 import { MtcuteTelegram } from './mtcute-telegram'
 
@@ -194,6 +197,14 @@ describe('one chat by its id', () => {
   })
 })
 
+/** A group with topics that the library already knows. */
+async function setupForum() {
+  const stub = setup()
+  stub.respondWith('messages.getDialogs', dialogs([channel()]))
+  await stub.telegram.listChats()
+  return { ...stub, chatId: markedId(5) }
+}
+
 describe('topics', () => {
   const forumTopic = (id: number, changes: Partial<tl.RawForumTopic> = {}): tl.RawForumTopic => ({
     _: 'forumTopic',
@@ -236,13 +247,6 @@ describe('topics', () => {
     users: [],
     pts: 1,
   })
-
-  async function setupForum() {
-    const stub = setup()
-    stub.respondWith('messages.getDialogs', dialogs([channel()]))
-    await stub.telegram.listChats()
-    return { ...stub, chatId: markedId(5) }
-  }
 
   test('come page by page, even when the last message of a page is deleted', async () => {
     const { respondWith, telegram, chatId } = await setupForum()
@@ -302,5 +306,176 @@ describe('topics', () => {
       isClosed: false,
       createdAt: 1_234_000,
     })
+  })
+})
+
+describe('sending', () => {
+  /** The server accepts parts of files and answers with the number of the new message. */
+  async function setupServer() {
+    const stub = await setupForum()
+    await stub.server.storage.self.store({
+      userId: 1,
+      isBot: false,
+      isPremium: false,
+      usernames: [],
+    })
+    stub.server.getPoolSize = () => Promise.resolve(2)
+    const parts: Buffer[] = []
+    const savePart = ({ filePart, bytes }: { filePart: number; bytes: Uint8Array }) => {
+      parts[filePart] = Buffer.from(bytes)
+      return true as unknown as tl.TlObject
+    }
+    stub.respondWith('upload.saveFilePart', savePart)
+    stub.respondWith('upload.saveBigFilePart', savePart)
+    const accept = ({ randomId }: { randomId: Long }): tl.RawUpdates => ({
+      _: 'updates',
+      updates: [
+        { _: 'updateMessageID', id: 501, randomId },
+        {
+          _: 'updateNewChannelMessage',
+          message: {
+            _: 'message',
+            id: 501,
+            peerId: { _: 'peerChannel', channelId: 5 },
+            date: 1,
+            message: '',
+          },
+          pts: 1,
+          ptsCount: 1,
+        },
+      ],
+      users: [],
+      chats: [channel()],
+      date: 1,
+      seq: 0,
+    })
+    stub.respondWith('messages.sendMedia', accept)
+    stub.respondWith('messages.sendMessage', accept)
+    return { ...stub, received: () => Buffer.concat(parts) }
+  }
+
+  const bytes = Buffer.from(Array.from({ length: 1_300_000 }, (_, index) => index % 253))
+  const NAME = 'Звіт «Їжа й ґанок».pdf'
+  const RANDOM_ID = -5_000_000_000_000_000_001n
+
+  test('a document arrives whole, under its own name and stays a file', async () => {
+    const { telegram, chatId, requests, received } = await setupServer()
+    const progress: number[] = []
+    const file = await telegram.upload(bytesContent(NAME, bytes), {
+      onProgress: (sent) => progress.push(sent),
+    })
+    expect(received().equals(bytes)).toBe(true)
+    expect(progress.at(-1)).toBe(bytes.length)
+
+    const message = { chatId, topicId: 77, randomId: RANDOM_ID }
+    await expect(
+      telegram.send({ ...message, content: { kind: 'document', file } }),
+    ).resolves.toEqual({ messageId: 501 })
+    const request = requests.at(-1) as tl.messages.RawSendMediaRequest
+    expect(request).toMatchObject({
+      _: 'messages.sendMedia',
+      message: '',
+      replyTo: { _: 'inputReplyToMessage', replyToMsgId: 77, topMsgId: 77 },
+      media: {
+        _: 'inputMediaUploadedDocument',
+        forceFile: true,
+        attributes: [{ _: 'documentAttributeFilename', fileName: NAME }],
+      },
+    })
+    expect(request.randomId.toString()).toBe(String(RANDOM_ID))
+  })
+
+  test('a photo goes as a picture and a video with its size and length', async () => {
+    const { telegram, chatId, requests } = await setupServer()
+    const file = await telegram.upload(bytesContent('море.mp4', bytes))
+    const message = { chatId, topicId: 77, randomId: 1n }
+    await telegram.send({ ...message, content: { kind: 'photo', file } })
+    expect(requests.at(-1)).toMatchObject({ media: { _: 'inputMediaUploadedPhoto' } })
+    const info = { width: 1920, height: 1080, duration: 12.5, canStream: true }
+    await telegram.send({ ...message, content: { kind: 'video', file, info } })
+    expect(requests.at(-1)).toMatchObject({
+      media: {
+        _: 'inputMediaUploadedDocument',
+        nosoundVideo: true,
+        attributes: expect.arrayContaining([
+          { _: 'documentAttributeFilename', fileName: 'море.mp4' },
+          expect.objectContaining({
+            _: 'documentAttributeVideo',
+            w: 1920,
+            h: 1080,
+            duration: 12.5,
+            supportsStreaming: true,
+          }),
+        ]) as unknown,
+      },
+    })
+  })
+
+  test('a text is sent as it is, without a link preview', async () => {
+    const { telegram, chatId, requests } = await setupServer()
+    const content = { kind: 'text' as const, text: '📁 Подорож / *Львів* <b>2020</b> t.me/x' }
+    await telegram.send({ chatId, topicId: 77, randomId: 1n, content })
+    expect(requests.at(-1)).toMatchObject({
+      _: 'messages.sendMessage',
+      message: content.text,
+      noWebpage: true,
+      replyTo: { topMsgId: 77 },
+    })
+  })
+
+  test('the «General» topic is not named', async () => {
+    const { telegram, chatId, requests } = await setupServer()
+    await telegram.send({ chatId, topicId: 1, randomId: 1n, content: { kind: 'text', text: 'а' } })
+    expect((requests.at(-1) as tl.messages.RawSendMessageRequest).replyTo).toBeUndefined()
+  })
+
+  test('a repeat that has already arrived is told apart', async () => {
+    const { telegram, chatId, respondWith } = await setupServer()
+    respondWith('messages.sendMessage', () => {
+      throw rpcError(500, 'RANDOM_ID_DUPLICATE')
+    })
+    await expect(
+      telegram.send({ chatId, topicId: 7, randomId: 1n, content: { kind: 'text', text: 'а' } }),
+    ).rejects.toThrow(DuplicateMessageError)
+  })
+
+  test('a file that cannot be read keeps its own reason', async () => {
+    const { telegram, requests } = await setupServer()
+    const content = bytesContent('а.bin', bytes)
+    let reads = 0
+    const broken = {
+      ...content,
+      read: (into: Uint8Array) => {
+        reads += 1
+        return reads > 1 ? Promise.reject(new FileProblemError('changed')) : content.read(into)
+      },
+    }
+    await expect(telegram.upload(broken)).rejects.toThrow(FileProblemError)
+    const sent = requests.length
+    await new Promise((done) => setTimeout(done, 5))
+    expect(requests).toHaveLength(sent)
+  })
+
+  test('a cancelled upload stops', async () => {
+    const { telegram } = await setupServer()
+    const controller = new AbortController()
+    await expect(
+      telegram.upload(bytesContent('а.bin', bytes), {
+        signal: controller.signal,
+        onProgress: () => controller.abort(),
+      }),
+    ).rejects.toThrow('aborted')
+  })
+
+  test('a pause of the library is told only to the upload that is running', async () => {
+    const { telegram } = await setupServer()
+    const waits: number[] = []
+    telegram.reportUploadWait(1)
+    await telegram.upload(bytesContent('а.bin', bytes), {
+      onProgress: () => telegram.reportUploadWait(9),
+      onWait: (seconds) => waits.push(seconds),
+    })
+    telegram.reportUploadWait(2)
+    expect(new Set(waits)).toEqual(new Set([9]))
   })
 })

@@ -1,15 +1,30 @@
-import { MtPeerNotFoundError, type Chat, type TelegramClient, type tl } from '@mtcute/node'
+import {
+  InputMedia,
+  Long,
+  MtPeerNotFoundError,
+  type Chat,
+  type InputMediaLike,
+  type TelegramClient,
+  type tl,
+  type UploadedFile as LibraryFile,
+} from '@mtcute/node'
 import {
   TelegramRefusal,
   type CallOptions,
   type ChatKind,
-  type Telegram,
+  type FileContent,
+  type OutgoingContent,
+  type OutgoingMessage,
   type TelegramChat,
   type TelegramTopic,
+  type UploadedFile,
+  type UploadOptions,
 } from '../../core/telegram'
+import type { AccountTelegram } from './connection'
 import { translated } from './errors'
 
 const TOPICS_PER_PAGE = 100
+const GENERAL_TOPIC_ID = 1
 
 /** Refusals that mean: this account cannot see the chat. */
 const NO_CHAT = new Set([
@@ -28,10 +43,10 @@ const KINDS: Partial<Record<Chat['chatType'], ChatKind>> = {
 }
 
 /** The real Telegram behind the interface that the logic knows. */
-export class MtcuteTelegram implements Pick<
-  Telegram,
-  'listChats' | 'getChat' | 'listTopics' | 'createTopic'
-> {
+export class MtcuteTelegram implements AccountTelegram {
+  /** The upload that is running now, to tell it about a pause the server asks for. */
+  private onUploadWait: ((seconds: number) => void) | undefined
+
   constructor(private readonly client: TelegramClient) {}
 
   async listChats({ signal }: CallOptions = {}): Promise<TelegramChat[]> {
@@ -96,6 +111,58 @@ export class MtcuteTelegram implements Pick<
     return { id, title, isClosed: false, createdAt: date.getTime() }
   }
 
+  /** One upload at a time. */
+  async upload(
+    file: FileContent,
+    { signal, onProgress, onWait }: UploadOptions = {},
+  ): Promise<UploadedFile> {
+    // The library sends several parts at once; when one fails, the others must stop too.
+    const stop = new AbortController()
+    this.onUploadWait = onWait
+    try {
+      const handle = await translated(
+        () =>
+          this.client.uploadFile({
+            file,
+            fileName: file.name,
+            fileSize: file.size,
+            abortSignal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+            ...(onProgress ? { progressCallback: onProgress } : {}),
+          }),
+        signal,
+      )
+      return { name: file.name, size: file.size, handle }
+    } finally {
+      stop.abort()
+      this.onUploadWait = undefined
+    }
+  }
+
+  /** The library waits by itself while it sends the parts of a file, and calls this before. */
+  reportUploadWait(seconds: number): void {
+    this.onUploadWait?.(seconds)
+  }
+
+  async send(
+    { chatId, topicId, randomId, content }: OutgoingMessage,
+    { signal }: CallOptions = {},
+  ): Promise<{ messageId: number }> {
+    const params = {
+      randomId: Long.fromBigInt(randomId),
+      // Messages of the «General» topic must not name it.
+      ...(topicId === GENERAL_TOPIC_ID ? {} : { threadId: topicId }),
+      ...(signal ? { abortSignal: signal } : {}),
+    }
+    const { id } = await translated(
+      () =>
+        content.kind === 'text'
+          ? this.client.sendText(chatId, content.text, { ...params, disableWebPreview: true })
+          : this.client.sendMedia(chatId, toInputMedia(content), params),
+      signal,
+    )
+    return { messageId: id }
+  }
+
   private async findChat(chatId: number, options: CallOptions): Promise<Chat | null> {
     const ask = () => translated(() => this.client.getChat(chatId), options.signal)
     try {
@@ -111,6 +178,25 @@ export class MtcuteTelegram implements Pick<
       throw error
     }
   }
+}
+
+function toInputMedia(content: Exclude<OutgoingContent, { kind: 'text' }>): InputMediaLike {
+  const { name, handle } = content.file
+  const file = handle as LibraryFile
+  if (content.kind === 'photo') return InputMedia.photo(file)
+  if (content.kind === 'document') return InputMedia.document(file, { fileName: name })
+  const { info } = content
+  return InputMedia.video(file, {
+    fileName: name,
+    ...(info
+      ? {
+          width: info.width,
+          height: info.height,
+          duration: info.duration,
+          supportsStreaming: info.canStream,
+        }
+      : {}),
+  })
 }
 
 function toTopic({ id, title, closed, date }: tl.RawForumTopic): TelegramTopic {

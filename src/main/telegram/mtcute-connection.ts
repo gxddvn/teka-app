@@ -1,4 +1,4 @@
-import { BaseTelegramClient, MemoryStorage, TelegramClient } from '@mtcute/node'
+import { BaseTelegramClient, MemoryStorage, networkMiddlewares, TelegramClient } from '@mtcute/node'
 import { LogManager } from '@mtcute/node/utils.js'
 import type { AppKey } from '../app-key'
 import type { AccountInfo, QrSignIn, TelegramConnection } from './connection'
@@ -16,6 +16,7 @@ export async function connectToTelegram(
   session: string | null,
   { appVersion, systemVersion }: ClientInfo,
 ): Promise<TelegramConnection> {
+  let connection: MtcuteConnection | null = null
   const base = new BaseTelegramClient({
     apiId,
     apiHash,
@@ -24,6 +25,16 @@ export async function connectToTelegram(
     // The library's log may contain requests, and requests may contain secrets.
     logLevel: LogManager.OFF,
     updates: false,
+    network: {
+      middlewares: networkMiddlewares.basic({
+        // The app waits by itself and shows it. Only parts of a file are repeated by the library.
+        floodWaiter: {
+          maxWait: 0,
+          onBeforeWait: (_request, seconds) => connection?.telegram.reportUploadWait(seconds),
+        },
+        internalErrors: { maxRetries: 3 },
+      }),
+    },
     initConnectionOptions: {
       deviceModel: 'Mac',
       systemVersion,
@@ -37,7 +48,8 @@ export async function connectToTelegram(
   // Without a listener the library would print the error; the failed request reports it anyway.
   client.onError.add(() => undefined)
   if (session !== null) await client.importSession(session)
-  return new MtcuteConnection(client)
+  connection = new MtcuteConnection(client)
+  return connection
 }
 
 export class MtcuteConnection implements TelegramConnection {

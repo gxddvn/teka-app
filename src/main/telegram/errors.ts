@@ -1,3 +1,4 @@
+import { FileProblemError } from '../../core/local-files'
 import { MtArgumentError, MtPeerNotFoundError, tl } from '@mtcute/node'
 import {
   ConnectionLostError,
@@ -14,8 +15,8 @@ const WAIT = /^(?:FLOOD|SLOWMODE|FLOOD_PREMIUM|FLOOD_TEST_PHONE)_WAIT_/
 /** Turns an error of the library into one the logic understands. */
 export function toTelegramError(error: unknown): unknown {
   if (!RpcError.is(error)) {
-    // Our own cancellation or our own mistake, not a problem of the connection.
-    const isOurs = [TypeError, MtArgumentError, MtPeerNotFoundError].some(
+    // Our own cancellation, mistake or unreadable file, not a problem of the connection.
+    const isOurs = [TypeError, MtArgumentError, MtPeerNotFoundError, FileProblemError].some(
       (type) => error instanceof type,
     )
     if (isOurs || (error as Error | null)?.name === 'AbortError') return error
