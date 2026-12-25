@@ -1,11 +1,9 @@
-import { appendFile, chmod, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { crc32 } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
-import { makeTempDir, writeTree } from '../testing/temp-dir'
-import { buildZip, UTF8_FLAG, type ZipEntrySpec } from '../testing/zip-builder'
-import { LocalFiles, openContent, type LocalFile, type OpenContent } from './local-files'
-import type { FileProblem, TopicFile } from './types'
+import { makeTempDir } from '../testing/temp-dir'
+import { openContent, type LocalFile, type OpenContent } from './local-files'
+import type { FileProblem } from './types'
 
 async function readAll(content: OpenContent, step = 7): Promise<string> {
   const chunks: Buffer[] = []
@@ -59,83 +57,5 @@ describe('a file on the disk', () => {
     await expect(openContent(file)).rejects.toEqual(problem('no-access'))
     await rm(diskPath)
     await expect(openContent(file)).rejects.toEqual(problem('missing'))
-  })
-})
-
-describe('a file in a ZIP', () => {
-  async function setup(entries: ZipEntrySpec[]) {
-    const dir = await makeTempDir()
-    const archivePath = join(dir, 'архів.zip')
-    await writeTree(dir, { 'temp/': '', 'архів.zip': buildZip(entries) })
-    const temp = join(dir, 'temp')
-    const files = new LocalFiles(temp)
-    const topicFile = (path: string[], data: string): TopicFile => ({
-      folder: path.slice(0, -1),
-      name: path.at(-1) ?? '',
-      size: Buffer.byteLength(data),
-      modifiedAt: 0,
-      source: { kind: 'archive', archivePath, path, crc32: crc32(data) },
-    })
-    const read = (file: TopicFile) =>
-      files.use(file, async (local) => {
-        const content = await openContent(local)
-        try {
-          return await readAll(content)
-        } finally {
-          await content.close()
-        }
-      })
-    return { archivePath, temp, files, topicFile, read }
-  }
-
-  const entry = (name: string, data: string): ZipEntrySpec => ({ name, data, flags: UTF8_FLAG })
-
-  test('is unpacked for a moment, one at a time', async () => {
-    const { temp, files, topicFile, read } = await setup([
-      entry('Фото/а.txt', 'перший'),
-      entry('Фото/б.txt', 'другий'),
-    ])
-    await expect(read(topicFile(['Фото', 'а.txt'], 'перший'))).resolves.toBe('перший')
-    await expect(read(topicFile(['Фото', 'б.txt'], 'другий'))).resolves.toBe('другий')
-    const [unpacked = ''] = await readdir(temp)
-    await expect(readdir(join(temp, unpacked))).resolves.toEqual([])
-    await files.close()
-    await expect(readdir(temp)).resolves.toEqual([])
-  })
-
-  test('a strange name never leaves the folder for unpacked files', async () => {
-    const name = `${'д'.repeat(400)}.x/../y`.replaceAll('/', ':')
-    const { temp, files, topicFile } = await setup([entry(name, 'а')])
-    await files.use(topicFile([name], 'а'), async ({ diskPath }) => {
-      const [unpacked = ''] = await readdir(temp)
-      expect(diskPath.startsWith(join(temp, unpacked, 'file'))).toBe(true)
-      await expect(readFile(diskPath, 'utf8')).resolves.toBe('а')
-    })
-    await files.close()
-  })
-
-  test('two files with the same path and size are not mixed up', async () => {
-    const { topicFile, read } = await setup([entry('а.txt', 'один'), entry('а.txt', 'інша')])
-    await expect(read(topicFile(['а.txt'], 'один'))).resolves.toBe('один')
-    await expect(read(topicFile(['а.txt'], 'інша'))).resolves.toBe('інша')
-  })
-
-  test('damage is found by the checksum', async () => {
-    const { archivePath, topicFile, read } = await setup([entry('а.txt', 'правильно')])
-    const bytes = await readFile(archivePath)
-    const at = bytes.indexOf('правильно')
-    bytes[at] = (bytes[at] ?? 0) ^ 1
-    await writeFile(archivePath, bytes)
-    await expect(read(topicFile(['а.txt'], 'правильно'))).rejects.toEqual(problem('zip-damaged'))
-  })
-
-  test('one that is not there any more counts as changed', async () => {
-    const { archivePath, topicFile, read } = await setup([entry('а.txt', 'є')])
-    await expect(read(topicFile(['а.txt'], 'є'))).resolves.toBe('є')
-    // The owner has replaced the archive after the plan was built.
-    await writeFile(archivePath, buildZip([entry('а.txt', 'інший')]))
-    await expect(read(topicFile(['а.txt'], 'є'))).rejects.toEqual(problem('changed'))
-    await rm(archivePath)
-    await expect(read(topicFile(['а.txt'], 'є'))).rejects.toEqual(problem('missing'))
   })
 })
