@@ -119,6 +119,8 @@ export type UploadStop = ChatObstacle | 'chat-gone' | 'signed-out' | 'refused'
 export interface UploadReport {
   sentFiles: number
   failed: UploadIssue[]
+  /** Photos that went only as a file, because no small picture could be made. */
+  withoutPreview: string[][]
   /** Null when every file of the plan had its turn. */
   stoppedBy: UploadStop | null
 }

@@ -18,6 +18,9 @@ import type { UploadProgress } from './types'
 import { uploadPlan, type UploadDeps } from './upload'
 import { uploadRules } from './upload-rules'
 
+/** Stands for a small picture made of any photo. */
+const PREVIEW = [1, 2, 3]
+
 type Tree = Record<string, string | Uint8Array>
 
 async function setup(tree: Tree, chatChanges: Partial<TelegramChat> = {}) {
@@ -43,6 +46,7 @@ async function setup(tree: Tree, chatChanges: Partial<TelegramChat> = {}) {
           telegram,
           files,
           randomIdFor: () => nextRandomId++,
+          makePreview: () => Promise.resolve(new Uint8Array(PREVIEW)),
           onProgress: (state) => progress.push(state),
           pause: (ms) => {
             pauses.push(ms)
@@ -74,7 +78,12 @@ const TREE: Tree = {
 describe('the order', () => {
   test('messages come exactly as planned', async () => {
     const { upload, topic, plan, telegram, chat } = await setup(TREE)
-    await expect(upload()).resolves.toEqual({ sentFiles: 6, failed: [], stoppedBy: null })
+    await expect(upload()).resolves.toEqual({
+      sentFiles: 6,
+      failed: [],
+      withoutPreview: [],
+      stoppedBy: null,
+    })
     expect(topic('Подорожі')).toEqual([
       '2.txt',
       '10.txt',
@@ -140,7 +149,12 @@ describe('a group that does not fit', () => {
     [{ canSendFiles: false }, 'no-file-rights'],
   ] as const)('the upload does not start: %o', async (changes, stoppedBy) => {
     const { upload, telegram } = await setup(TREE, changes)
-    await expect(upload()).resolves.toEqual({ sentFiles: 0, failed: [], stoppedBy })
+    await expect(upload()).resolves.toEqual({
+      sentFiles: 0,
+      failed: [],
+      withoutPreview: [],
+      stoppedBy,
+    })
     expect(telegram.calls).toEqual(['getChat'])
   })
 
@@ -160,7 +174,12 @@ describe('a group that does not fit', () => {
         return BigInt(telegram.calls.length)
       },
     })
-    expect(report).toEqual({ sentFiles: 1, failed: [], stoppedBy: 'no-file-rights' })
+    expect(report).toEqual({
+      sentFiles: 1,
+      failed: [],
+      withoutPreview: [],
+      stoppedBy: 'no-file-rights',
+    })
   })
 })
 
@@ -171,6 +190,7 @@ describe('problems with topics', () => {
     await expect(upload()).resolves.toEqual({
       sentFiles: 5,
       failed: [{ path: ['Документи', 'паспорт.pdf'], reason: 'topic-closed' }],
+      withoutPreview: [],
       stoppedBy: null,
     })
     expect(topic('Документи')).toEqual([])
@@ -193,6 +213,7 @@ describe('problems with topics', () => {
     expect(report).toEqual({
       sentFiles: 2,
       failed: ['2.txt', '3.txt'].map((name) => ({ path: ['А', name], reason: 'topic-closed' })),
+      withoutPreview: [],
       stoppedBy: null,
     })
   })
@@ -223,6 +244,7 @@ describe('problems with files', () => {
         { path: ['А', '1.txt'], reason: 'changed' },
         { path: ['А', 'Б', '3.txt'], reason: 'missing' },
       ],
+      withoutPreview: [],
       stoppedBy: null,
     })
     expect(topic('А')).toEqual(['2.txt', '4.txt', '📁 Б'])
@@ -234,6 +256,7 @@ describe('problems with files', () => {
     await expect(upload()).resolves.toMatchObject({
       sentFiles: 1,
       failed: [{ path: ['А', '1.txt'], reason: 'refused' }],
+      withoutPreview: [],
       stoppedBy: null,
     })
     expect(topic('А')).toEqual(['2.txt'])
@@ -249,6 +272,68 @@ describe('problems with files', () => {
     const report = await upload()
     expect(report).toMatchObject({ sentFiles: 0, stoppedBy: 'refused' })
     expect(telegram.calls.filter((method) => method === 'send')).toHaveLength(3)
+  })
+})
+
+describe('photos', () => {
+  const kinds = (telegram: FakeTelegram, chat: TelegramChat) =>
+    telegram.messagesIn(chat.id, 'А').map(({ kind, size }) => [kind, size])
+
+  test('go as a pair, the original right under the picture', async () => {
+    const { upload, telegram, chat } = await setup({ 'А/1.jpg': '1111', 'А/2.HEIC': '22' })
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 2, withoutPreview: [] })
+    expect(kinds(telegram, chat)).toEqual([
+      ['photo', 3],
+      ['document', 4],
+      ['photo', 3],
+      ['document', 2],
+    ])
+  })
+
+  test('both messages of a pair have their own number, which does not change in a repeat', async () => {
+    const { upload, telegram, chat } = await setup({ 'А/1.jpg': '1' })
+    telegram.failNext('send', new ConnectionLostError())
+    const asked: string[] = []
+    await upload({
+      randomIdFor: (_message, part) => {
+        asked.push(part)
+        return part === 'preview' ? 10n : 11n
+      },
+    })
+    expect(asked).toEqual(['preview', 'main'])
+    expect(telegram.messagesIn(chat.id, 'А').map(({ randomId }) => randomId)).toEqual([10n, 11n])
+  })
+
+  test('without a picture only the original goes, and the report says so', async () => {
+    const { upload, telegram, chat } = await setup({ 'А/Б/1.jpg': '1' })
+    const report = await upload({ makePreview: () => Promise.resolve(null) })
+    expect(report).toMatchObject({
+      sentFiles: 1,
+      failed: [],
+      withoutPreview: [['А', 'Б', '1.jpg']],
+    })
+    expect(kinds(telegram, chat).slice(1)).toEqual([['document', 1]])
+  })
+
+  test('the same when Telegram refuses the picture', async () => {
+    const { upload, telegram, chat } = await setup({ 'А/1.jpg': '1' })
+    telegram.failNext('send', new TelegramRefusal('PHOTO_INVALID_DIMENSIONS'))
+    await expect(upload()).resolves.toMatchObject({
+      sentFiles: 1,
+      failed: [],
+      withoutPreview: [['А', '1.jpg']],
+    })
+    expect(kinds(telegram, chat)).toEqual([['document', 1]])
+  })
+
+  test('a photo that has changed leaves no lonely picture', async () => {
+    const { upload, telegram, chat, root } = await setup({ 'А/1.jpg': '1' })
+    await appendFile(join(root, 'А/1.jpg'), '2')
+    await expect(upload()).resolves.toMatchObject({
+      sentFiles: 0,
+      failed: [{ path: ['А', '1.jpg'], reason: 'changed' }],
+    })
+    expect(kinds(telegram, chat)).toEqual([])
   })
 })
 

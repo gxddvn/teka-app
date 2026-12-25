@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { bytesContent } from './bytes-content'
 import { findObstacle } from './chat-check'
 import { FileProblemError, openContent, type LocalFile, type LocalFiles } from './local-files'
 import {
@@ -30,6 +31,9 @@ export interface UploadJob {
   plan: UploadPlan
 }
 
+/** A photo makes two messages, everything else only the main one. */
+export type MessagePart = 'preview' | 'main'
+
 export interface UploadDeps {
   telegram: Pick<Telegram, 'getChat' | 'listTopics' | 'createTopic' | 'upload' | 'send'>
   files: LocalFiles
@@ -37,7 +41,9 @@ export interface UploadDeps {
    * The number that protects a message from being sent twice. It comes from outside, so later it
    * can be kept on the disk and survive a restart.
    */
-  randomIdFor: (message: PlannedMessage) => bigint
+  randomIdFor: (message: PlannedMessage, part: MessagePart) => bigint
+  /** Makes a small JPEG of a photo; null when that is not possible. */
+  makePreview: (photoPath: string, signal: AbortSignal) => Promise<Uint8Array | null>
   /** Called on every change; a copy that the receiver may keep. */
   onProgress?: (progress: UploadProgress) => void
   /** Waits for so many milliseconds; replaced in tests. */
@@ -78,7 +84,12 @@ class TopicLost extends Error {
 }
 
 class Uploader {
-  private readonly report: UploadReport = { sentFiles: 0, failed: [], stoppedBy: null }
+  private readonly report: UploadReport = {
+    sentFiles: 0,
+    failed: [],
+    withoutPreview: [],
+    stoppedBy: null,
+  }
   private readonly topics: ChatTopics
   private readonly pause: NonNullable<UploadDeps['pause']>
   private progress: UploadProgress
@@ -162,7 +173,7 @@ class Uploader {
     try {
       if (message.kind === 'caption') {
         const text = shortenText(message.text, MAX_TEXT_LENGTH)
-        await this.send(topicId, message, { kind: 'text', text })
+        await this.send(topicId, message, 'main', { kind: 'text', text })
         return
       }
       const { file } = message
@@ -170,8 +181,14 @@ class Uploader {
       await this.deps.files.use(
         file,
         async (local) => {
-          const uploaded = await this.uploadContent(local)
-          await this.send(topicId, message, { kind: 'document', file: uploaded })
+          const preview = message.type === 'photo' ? await this.uploadPreview(local) : null
+          // Both are on the server before the first message, so the pair stays together.
+          const original = await this.uploadOriginal(local)
+          const hasPreview = preview !== null && (await this.sendPreview(topicId, message, preview))
+          await this.send(topicId, message, 'main', { kind: 'document', file: original })
+          if (message.type === 'photo' && !hasPreview) {
+            this.report.withoutPreview.push([title, ...file.folder, file.name])
+          }
         },
         this.signal,
       )
@@ -191,8 +208,35 @@ class Uploader {
     }
   }
 
+  private async uploadPreview({ diskPath }: LocalFile): Promise<UploadedFile | null> {
+    const { signal } = this
+    const picture = await this.deps.makePreview(diskPath, signal)
+    if (picture === null) return null
+    return this.persist(() =>
+      this.deps.telegram.upload(bytesContent('preview.jpg', picture), {
+        signal,
+        onWait: (seconds) => this.update({ wait: waitFor('flood', seconds) }),
+      }),
+    ).finally(() => this.update({ wait: null }))
+  }
+
+  /** False when Telegram does not like the picture: the original goes alone then. */
+  private async sendPreview(
+    topicId: number,
+    message: PlannedMessage,
+    file: UploadedFile,
+  ): Promise<boolean> {
+    try {
+      await this.send(topicId, message, 'preview', { kind: 'photo', file })
+      return true
+    } catch (error) {
+      if (error instanceof TelegramRefusal) return false
+      throw error
+    }
+  }
+
   /** Every attempt reads the file from the start. */
-  private uploadContent(local: LocalFile): Promise<UploadedFile> {
+  private uploadOriginal(local: LocalFile): Promise<UploadedFile> {
     const bytesBefore = this.progress.bytesDone
     return this.persist(async () => {
       this.update({ bytesDone: bytesBefore })
@@ -212,10 +256,11 @@ class Uploader {
   private async send(
     topicId: number,
     message: PlannedMessage,
+    part: MessagePart,
     content: OutgoingContent,
   ): Promise<void> {
     const { chatId } = this.job
-    const randomId = this.deps.randomIdFor(message)
+    const randomId = this.deps.randomIdFor(message, part)
     try {
       await this.persist(() =>
         this.deps.telegram.send({ chatId, topicId, randomId, content }, { signal: this.signal }),

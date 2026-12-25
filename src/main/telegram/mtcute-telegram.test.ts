@@ -2,7 +2,7 @@ import { Long, type tl } from '@mtcute/node'
 import { describe, expect, test } from 'vitest'
 import { FileProblemError } from '../../core/local-files'
 import { DuplicateMessageError } from '../../core/telegram'
-import { bytesContent } from '../../testing/file-content'
+import { bytesContent } from '../../core/bytes-content'
 import { rpcError, stubClient } from '../../testing/stub-client'
 import { MtcuteTelegram } from './mtcute-telegram'
 

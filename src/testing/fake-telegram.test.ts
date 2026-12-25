@@ -7,7 +7,7 @@ import {
   type OutgoingContent,
 } from '../core/telegram'
 import { FakeTelegram } from './fake-telegram'
-import { bytesContent } from './file-content'
+import { bytesContent } from '../core/bytes-content'
 
 function setup() {
   const telegram = new FakeTelegram()

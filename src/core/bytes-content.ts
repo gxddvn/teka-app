@@ -1,4 +1,4 @@
-import type { FileContent } from '../core/telegram'
+import type { FileContent } from './telegram'
 
 /** A file whose bytes are already in memory. */
 export function bytesContent(name: string, bytes: Uint8Array): FileContent {
