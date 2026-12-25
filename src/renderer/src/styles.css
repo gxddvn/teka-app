@@ -253,6 +253,9 @@ form {
 .side.calm {
   gap: 18px;
   overflow-y: auto;
+  /* Room for the shadow of a button, which a scrolling box would cut off. */
+  margin-inline: -20px;
+  padding-inline: 20px;
 }
 
 /* Centered while there is room, and still reachable from the top when there is not. */
