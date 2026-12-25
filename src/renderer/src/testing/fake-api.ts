@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react'
+import type { TelegramChat } from '../../../core/telegram'
 import type { AccountState, PlanSummary } from '../../../core/types'
 import type { TekaApi } from '../../../shared/ipc'
 
@@ -13,6 +14,15 @@ export const EMPTY_PLAN: PlanSummary = {
 }
 
 export const SIGNED_IN: AccountState = { step: 'signed-in', name: 'Оля', isPremium: false }
+
+export const FAMILY_CHAT: TelegramChat = {
+  id: -1001,
+  title: 'Сімейний архів',
+  kind: 'supergroup',
+  hasTopics: true,
+  canManageTopics: true,
+  canSendFiles: true,
+}
 
 const unexpected = () => Promise.reject(new Error('Not expected in this test'))
 
@@ -41,6 +51,9 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
     cancelSignIn: unexpected,
     sendPassword: unexpected,
     signOut: unexpected,
+    listChats: () => Promise.resolve({ ok: true, chats: [] }),
+    selectChat: unexpected,
+    selectedChat: () => Promise.resolve({ ok: true, chat: null }),
     ...api,
   }
   return {

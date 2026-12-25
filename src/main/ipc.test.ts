@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 import {
   noArgs,
   oneAbsolutePath,
+  oneInteger,
   oneText,
   registerIpc,
   sendToWindows,
@@ -18,6 +19,7 @@ function setup(options: { trusted?: boolean } = {}) {
   const openFolder = vi.fn((path: string) => ({ ok: true as const, path, name: 'x' }))
   const saveKey = vi.fn()
   const sendPassword = vi.fn()
+  const selectChat = vi.fn(() => ({ ok: true as const, chat: null }))
   const handlers: IpcHandlers = {
     'app:info': { parse: noArgs, handle },
     'folder:choose': { parse: noArgs, handle: () => null },
@@ -31,6 +33,9 @@ function setup(options: { trusted?: boolean } = {}) {
     'account:cancel-sign-in': { parse: noArgs, handle: () => undefined },
     'account:send-password': { parse: oneText, handle: sendPassword },
     'account:sign-out': { parse: noArgs, handle: () => true },
+    'chat:list': { parse: noArgs, handle: () => ({ ok: true, chats: [] }) },
+    'chat:select': { parse: oneInteger, handle: selectChat },
+    'chat:selected': { parse: noArgs, handle: () => ({ ok: true, chat: null }) },
   }
   registerIpc(
     { handle: (channel, listener) => void listeners.set(channel, listener) },
@@ -42,7 +47,7 @@ function setup(options: { trusted?: boolean } = {}) {
     if (!listener) throw new Error(`No handler registered for '${channel}'`)
     return await listener({} as IpcMainInvokeEvent, ...args)
   }
-  return { listeners, handlers, handle, openFolder, saveKey, sendPassword, invoke }
+  return { listeners, handlers, handle, openFolder, saveKey, sendPassword, selectChat, invoke }
 }
 
 test('registers exactly the listed channels', async () => {
@@ -97,6 +102,15 @@ test.each([[], [42], ['secret', 'x'], ['x'.repeat(2000)]])(
       /^Invalid arguments: expected one short text$/,
     )
     expect(sendPassword).not.toHaveBeenCalled()
+  },
+)
+
+test.each([[], ['-100'], [1.5], [Number.NaN], [1, 2]])(
+  'chat:select refuses wrong arguments %#',
+  async (...args) => {
+    const { invoke, selectChat } = setup()
+    await expect(invoke('chat:select', ...args)).rejects.toThrow('one whole number')
+    expect(selectChat).not.toHaveBeenCalled()
   },
 )
 

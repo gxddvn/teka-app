@@ -1,5 +1,7 @@
 /** Domain types shared by the logic, main and the window. No runtime code and no Node imports. */
 
+import type { TelegramChat } from './telegram'
+
 export type FolderProblem = 'not-a-folder' | 'missing' | 'no-access'
 
 export interface OpenFolder {
@@ -44,6 +46,22 @@ export type AccountState =
   /** The second password of two-step verification. `checking` is on after it was sent. */
   | { step: 'password'; hint: string | null; wrong: boolean; checking: boolean }
   | { step: 'signed-in'; name: string; isPremium: boolean }
+
+/** Why a request to Telegram did not work, for the owner. */
+export type TelegramProblem =
+  /** No answer from the server. */
+  | 'no-connection'
+  | 'signed-out'
+  /** Telegram asks to slow down. */
+  | 'too-many'
+  | 'failed'
+
+export type ChatListResult =
+  { ok: true; chats: TelegramChat[] } | { ok: false; problem: TelegramProblem }
+
+/** `chat` is null when nothing is chosen or the account is not in that chat any more. */
+export type ChatResult =
+  { ok: true; chat: TelegramChat | null } | { ok: false; problem: TelegramProblem }
 
 export type WarningReason =
   /** No permission to read. */

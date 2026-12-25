@@ -3,6 +3,7 @@ import { LogManager } from '@mtcute/node/utils.js'
 import type { AppKey } from '../app-key'
 import type { AccountInfo, QrSignIn, TelegramConnection } from './connection'
 import { translated } from './errors'
+import { MtcuteTelegram } from './mtcute-telegram'
 
 export interface ClientInfo {
   appVersion: string
@@ -40,7 +41,11 @@ export async function connectToTelegram(
 }
 
 export class MtcuteConnection implements TelegramConnection {
-  constructor(private readonly client: TelegramClient) {}
+  readonly telegram: MtcuteTelegram
+
+  constructor(private readonly client: TelegramClient) {
+    this.telegram = new MtcuteTelegram(client)
+  }
 
   async signInWithQr({ onCode, askPassword, signal }: QrSignIn): Promise<void> {
     let wasWrong = false

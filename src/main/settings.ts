@@ -3,25 +3,40 @@ import { writePrivateFile } from './write-file'
 
 export interface Settings {
   lastFolder: string | null
+  /** The Telegram group that was chosen last. */
+  lastChatId: number | null
 }
-
-const DEFAULTS: Settings = { lastFolder: null }
 
 /** Small JSON file in the app data folder. A missing or broken file gives the defaults. */
 export class SettingsStore {
+  private lastWrite: Promise<void> = Promise.resolve()
+
   constructor(private readonly file: string) {}
 
   async read(): Promise<Settings> {
-    try {
-      const data: unknown = JSON.parse(await readFile(this.file, 'utf8'))
-      const lastFolder = (data as Partial<Settings> | null)?.lastFolder
-      return { lastFolder: typeof lastFolder === 'string' ? lastFolder : null }
-    } catch {
-      return DEFAULTS
+    const { lastFolder, lastChatId } = await this.readRaw()
+    return {
+      lastFolder: typeof lastFolder === 'string' ? lastFolder : null,
+      lastChatId: Number.isSafeInteger(lastChatId) ? Number(lastChatId) : null,
     }
   }
 
-  async write(settings: Settings): Promise<void> {
-    await writePrivateFile(this.file, `${JSON.stringify(settings, null, 2)}\n`)
+  private async readRaw(): Promise<Partial<Record<keyof Settings, unknown>>> {
+    try {
+      const data: unknown = JSON.parse(await readFile(this.file, 'utf8'))
+      return data ?? {}
+    } catch {
+      return {}
+    }
+  }
+
+  /** Changes only the given settings. Writes go one by one, so none of them is lost. */
+  update(changes: Partial<Settings>): Promise<void> {
+    const write = async () => {
+      const settings = { ...(await this.read()), ...changes }
+      await writePrivateFile(this.file, `${JSON.stringify(settings, null, 2)}\n`)
+    }
+    this.lastWrite = this.lastWrite.then(write, write)
+    return this.lastWrite
   }
 }

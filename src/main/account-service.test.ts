@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
+import { ConnectionLostError, SignedOutError } from '../core/telegram'
 import type { AccountState } from '../core/types'
 import { FakeAccount } from '../testing/fake-account'
 import { fakeCipher } from '../testing/fake-cipher'
@@ -225,6 +226,22 @@ describe('the session', () => {
     telegram.endSessions()
     expect((await launch()).state()).toEqual({ step: 'signed-out', problem: 'ended' })
     expect(await readdir(dir)).toEqual(['key.bin'])
+  })
+
+  test('is forgotten when any request finds out that it has ended', async () => {
+    const { account, telegram, launch } = await signedIn()
+    telegram.telegram.failNext('listChats', new SignedOutError())
+    await expect(account.use((chats) => chats.listChats())).rejects.toThrow(SignedOutError)
+    expect(account.state()).toEqual({ step: 'signed-out', problem: 'ended' })
+    expect((await launch()).state()).toEqual({ step: 'signed-out', problem: null })
+    await expect(account.use((chats) => chats.listChats())).rejects.toThrow(SignedOutError)
+  })
+
+  test('stays when a request fails for another reason', async () => {
+    const { account, telegram } = await signedIn()
+    telegram.telegram.failNext('listChats', new ConnectionLostError())
+    await expect(account.use((chats) => chats.listChats())).rejects.toThrow(ConnectionLostError)
+    expect(account.state()).toEqual(SIGNED_IN)
   })
 
   test('a failed launch keeps it, and the next try uses it', async () => {

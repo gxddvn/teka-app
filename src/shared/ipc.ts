@@ -1,4 +1,10 @@
-import type { AccountState, FolderResult, PlanResult } from '../core/types'
+import type {
+  AccountState,
+  ChatListResult,
+  ChatResult,
+  FolderResult,
+  PlanResult,
+} from '../core/types'
 
 /**
  * The only list of actions the window may ask the system for.
@@ -24,6 +30,12 @@ export interface IpcContract {
   'account:send-password': { args: [password: string]; result: void }
   /** False when Telegram did not confirm and the account stays signed in. */
   'account:sign-out': { args: []; result: boolean }
+  /** Groups and channels of the account. */
+  'chat:list': { args: []; result: ChatListResult }
+  /** Remembers the chat for the next launches. */
+  'chat:select': { args: [chatId: number]; result: ChatResult }
+  /** The remembered chat, asked from Telegram again. */
+  'chat:selected': { args: []; result: ChatResult }
 }
 
 /** What main tells the window by itself. */
@@ -56,4 +68,7 @@ export interface TekaApi<TFile = unknown> {
   cancelSignIn(): Promise<void>
   sendPassword(password: string): Promise<void>
   signOut(): Promise<boolean>
+  listChats(): Promise<ChatListResult>
+  selectChat(chatId: number): Promise<ChatResult>
+  selectedChat(): Promise<ChatResult>
 }

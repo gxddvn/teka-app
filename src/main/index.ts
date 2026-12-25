@@ -5,8 +5,17 @@ import { uploadRules } from '../core/upload-rules'
 import { texts } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
+import { ChatService } from './chat-service'
 import { FolderService } from './folder-service'
-import { noArgs, oneAbsolutePath, oneText, registerIpc, sendToWindows, twoTexts } from './ipc'
+import {
+  noArgs,
+  oneAbsolutePath,
+  oneInteger,
+  oneText,
+  registerIpc,
+  sendToWindows,
+  twoTexts,
+} from './ipc'
 import { PlanService } from './plan-service'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
@@ -50,10 +59,9 @@ const cipher: Cipher = {
   },
 }
 
-const folders = new FolderService({
-  settings: new SettingsStore(dataFile('settings.json')),
-  pickFolder,
-})
+const settings = new SettingsStore(dataFile('settings.json'))
+
+const folders = new FolderService({ settings, pickFolder })
 
 const plans = new PlanService({ currentFolder: () => folders.last(), rules: () => uploadRules() })
 
@@ -69,6 +77,8 @@ const account = new AccountService({
   connect: demo?.connect ?? connect,
   onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'account:changed', state),
 })
+
+const chats = new ChatService({ account, settings })
 
 registerIpc(
   ipcMain,
@@ -86,6 +96,9 @@ registerIpc(
     'account:cancel-sign-in': { parse: noArgs, handle: () => account.cancelSignIn() },
     'account:send-password': { parse: oneText, handle: (text) => account.sendPassword(text) },
     'account:sign-out': { parse: noArgs, handle: () => account.signOut() },
+    'chat:list': { parse: noArgs, handle: () => chats.list() },
+    'chat:select': { parse: oneInteger, handle: (chatId) => chats.select(chatId) },
+    'chat:selected': { parse: noArgs, handle: () => chats.selected() },
   },
   (event) =>
     event.senderFrame !== null &&

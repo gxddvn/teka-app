@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app } from 'electron'
 import { FakeAccount } from '../testing/fake-account'
+import { FakeTelegram } from '../testing/fake-telegram'
 import type { Connect } from './telegram/connection'
 
 /** How long the made-up phone takes to scan the code. */
@@ -18,7 +19,15 @@ export function startDemo(): Demo {
   app.setPath('userData', join(app.getPath('temp'), 'teka-demo'))
   app.commandLine.appendSwitch('use-mock-keychain')
 
-  const account = new FakeAccount()
+  const telegram = new FakeTelegram({ latencyMs: 300 })
+  telegram.addChat({ id: -1001, title: 'Сімейний архів' })
+  telegram.addChat({ id: -1002, title: 'Сусіди', hasTopics: false })
+  telegram.addChat({ id: -1003, title: 'Новини району', kind: 'channel', hasTopics: false })
+  telegram.addChat({ id: -1004, title: 'Дача', kind: 'basic-group', hasTopics: false })
+  telegram.addChat({ id: -1005, title: 'Робота', canManageTopics: false })
+  telegram.addChat({ id: -1006, title: 'Клуб мандрівників', canSendFiles: false })
+
+  const account = new FakeAccount(telegram)
   account.password = '1234'
   account.passwordHint = '1234'
 

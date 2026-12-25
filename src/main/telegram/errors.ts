@@ -1,4 +1,4 @@
-import { MtArgumentError, tl } from '@mtcute/node'
+import { MtArgumentError, MtPeerNotFoundError, tl } from '@mtcute/node'
 import {
   ConnectionLostError,
   DuplicateMessageError,
@@ -15,7 +15,9 @@ const WAIT = /^(?:FLOOD|SLOWMODE|FLOOD_PREMIUM|FLOOD_TEST_PHONE)_WAIT_/
 export function toTelegramError(error: unknown): unknown {
   if (!RpcError.is(error)) {
     // Our own cancellation or our own mistake, not a problem of the connection.
-    const isOurs = error instanceof TypeError || error instanceof MtArgumentError
+    const isOurs = [TypeError, MtArgumentError, MtPeerNotFoundError].some(
+      (type) => error instanceof type,
+    )
     if (isOurs || (error as Error | null)?.name === 'AbortError') return error
     return new ConnectionLostError({ cause: error })
   }

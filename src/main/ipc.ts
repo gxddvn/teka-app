@@ -84,6 +84,14 @@ function isShortText(value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_TEXT_LENGTH
 }
 
+export function oneInteger(args: unknown[]): [value: number] {
+  const [value] = args
+  if (args.length !== 1 || typeof value !== 'number' || !Number.isSafeInteger(value)) {
+    throw new InvalidIpcArgsError('one whole number')
+  }
+  return [value]
+}
+
 export function oneAbsolutePath(args: unknown[]): [path: string] {
   const [path] = args
   if (args.length !== 1 || typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) {

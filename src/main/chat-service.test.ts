@@ -1,0 +1,63 @@
+import { join } from 'node:path'
+import { expect, test } from 'vitest'
+import { ConnectionLostError, FloodWaitError, SignedOutError } from '../core/telegram'
+import { FakeTelegram } from '../testing/fake-telegram'
+import { makeTempDir } from '../testing/temp-dir'
+import { ChatService } from './chat-service'
+import { SettingsStore } from './settings'
+
+async function setup() {
+  const settings = new SettingsStore(join(await makeTempDir(), 'settings.json'))
+  const telegram = new FakeTelegram()
+  const family = telegram.addChat({ title: 'Сімейний архів' })
+  const news = telegram.addChat({ title: 'Новини', kind: 'channel', hasTopics: false })
+  const launch = () => new ChatService({ account: { use: (work) => work(telegram) }, settings })
+  return { settings, telegram, family, news, launch, chats: launch() }
+}
+
+test('lists groups and channels', async () => {
+  const { chats } = await setup()
+  await expect(chats.list()).resolves.toMatchObject({
+    ok: true,
+    chats: [
+      { title: 'Сімейний архів', kind: 'supergroup' },
+      { title: 'Новини', kind: 'channel' },
+    ],
+  })
+})
+
+test('nothing is chosen at first', async () => {
+  const { chats, telegram } = await setup()
+  await expect(chats.selected()).resolves.toEqual({ ok: true, chat: null })
+  expect(telegram.calls).toEqual([])
+})
+
+test('the choice survives a restart, even when the group got another name', async () => {
+  const { chats, telegram, family, launch } = await setup()
+  await chats.select(family.id)
+  telegram.updateChat(family.id, { title: 'Архів Ковалів' })
+  await expect(launch().selected()).resolves.toMatchObject({ chat: { title: 'Архів Ковалів' } })
+})
+
+test('a chat that the account has left is not chosen any more', async () => {
+  const { chats, telegram, family, news, settings } = await setup()
+  await chats.select(family.id)
+  telegram.removeChat(family.id)
+  await expect(chats.selected()).resolves.toEqual({ ok: true, chat: null })
+  telegram.removeChat(news.id)
+  await expect(chats.select(news.id)).resolves.toEqual({ ok: true, chat: null })
+  await expect(settings.read()).resolves.toMatchObject({ lastChatId: family.id })
+})
+
+test.each([
+  [new ConnectionLostError(), 'no-connection'],
+  [new FloodWaitError(5), 'too-many'],
+  [new SignedOutError(), 'signed-out'],
+  [new Error('boom'), 'failed'],
+])('a failed request is a problem, not a crash: %s', async (error, problem) => {
+  const { chats, telegram, family } = await setup()
+  telegram.failNext('listChats', error)
+  await expect(chats.list()).resolves.toEqual({ ok: false, problem })
+  telegram.failNext('getChat', error)
+  await expect(chats.select(family.id)).resolves.toEqual({ ok: false, problem })
+})

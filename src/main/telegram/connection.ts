@@ -1,3 +1,4 @@
+import type { Telegram } from '../../core/telegram'
 import type { AppKey } from '../app-key'
 
 export interface AccountInfo {
@@ -14,10 +15,12 @@ export interface QrSignIn {
 }
 
 /**
- * One line to Telegram: signing in and out. Its methods throw the errors of src/core/telegram.ts.
+ * One line to Telegram: signing in and out, and the work with chats. Its methods throw the errors of src/core/telegram.ts.
  * The session gives full access to the account, so it goes only to the encrypted file.
  */
 export interface TelegramConnection {
+  /** Works only after signing in. */
+  telegram: Pick<Telegram, 'listChats' | 'getChat'>
   signInWithQr: (options: QrSignIn) => Promise<void>
   /** Asks the server, so it also finds out that the session was ended from another device. */
   account: () => Promise<AccountInfo>

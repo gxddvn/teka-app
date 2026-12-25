@@ -3,6 +3,7 @@ import type {
   FolderProblem,
   SignInProblem,
   SkipReason,
+  TelegramProblem,
   WarningReason,
 } from '../core/types'
 import { formatCount, formatSize } from './format'
@@ -90,6 +91,33 @@ export const texts = {
         rejected: 'Telegram не прийняв цей ключ. Перевірте api_id та api_hash на my.telegram.org.',
       } satisfies Record<AppKeyProblem, string>,
     },
+  },
+  chat: {
+    choose: 'Вибрати групу',
+    change: 'Змінити групу',
+    none: 'Групу ще не вибрано',
+    loading: 'Шукаю групу…',
+    pickTitle: 'Куди заливати?',
+    pickHint: 'Потрібна група з увімкненими темами.',
+    search: 'Пошук за назвою',
+    listLabel: 'Групи й канали',
+    listLoading: 'Завантажую список…',
+    empty: 'У цьому акаунті немає груп і каналів.',
+    nothingFound: 'Нічого не знайдено.',
+    back: 'Назад',
+    kinds: {
+      channel: 'канал',
+      'basic-group': 'група',
+      supergroup: 'група',
+      withTopics: 'група з темами',
+    },
+    problems: {
+      'no-connection': 'Немає звʼязку з Telegram. Перевірте інтернет і спробуйте ще раз.',
+      'signed-out': 'Вхід у Telegram завершено. Увійдіть ще раз.',
+      'too-many': 'Telegram просить зачекати. Спробуйте за хвилину.',
+      failed: 'Telegram не відповів як слід. Спробуйте ще раз.',
+    } satisfies Record<TelegramProblem, string>,
+    retry: 'Спробувати ще раз',
   },
   plan: {
     scanning: 'Сканую папку…',

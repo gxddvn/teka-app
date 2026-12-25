@@ -1,0 +1,50 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { TelegramChat } from '../../core/telegram'
+import type { ChatResult } from '../../core/types'
+import { texts } from '../../shared/texts'
+
+export interface ChosenChat {
+  /** Telegram is being asked about the chat. */
+  loading: boolean
+  chat: TelegramChat | null
+  error: string | null
+  select: (chatId: number) => void
+  /** Asks Telegram about the same chat again. */
+  refresh: () => void
+}
+
+/** The group the files go to. Mounted only while the account is signed in. */
+export function useChat(): ChosenChat {
+  const [loading, setLoading] = useState(true)
+  const [chat, setChat] = useState<TelegramChat | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const show = useCallback((request: Promise<ChatResult>) => {
+    return request
+      .then(
+        (result) => {
+          if (result.ok) setChat(result.chat)
+          setError(result.ok ? null : texts.chat.problems[result.problem])
+        },
+        () => setError(texts.unexpectedError),
+      )
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => {
+    void show(window.teka.selectedChat())
+  }, [show])
+
+  const ask = (request: Promise<ChatResult>) => {
+    setLoading(true)
+    void show(request)
+  }
+
+  return {
+    loading,
+    chat,
+    error,
+    select: (chatId) => ask(window.teka.selectChat(chatId)),
+    refresh: () => ask(window.teka.selectedChat()),
+  }
+}

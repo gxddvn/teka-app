@@ -38,5 +38,8 @@ export function createApi<TFile>({
     cancelSignIn: () => call('account:cancel-sign-in'),
     sendPassword: (password) => call('account:send-password', password),
     signOut: () => call('account:sign-out'),
+    listChats: () => call('chat:list'),
+    selectChat: (chatId) => call('chat:select', chatId),
+    selectedChat: () => call('chat:selected'),
   }
 }

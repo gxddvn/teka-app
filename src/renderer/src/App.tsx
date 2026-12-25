@@ -1,42 +1,90 @@
 import { useEffect, useState } from 'react'
 import type { AccountState } from '../../core/types'
 import { texts } from '../../shared/texts'
+import { ChatPicker } from './ChatPicker'
 import { ConnectScreen } from './ConnectScreen'
 import { DropZone } from './DropZone'
 import { PlanScreen } from './PlanScreen'
-import { TelegramBar } from './TelegramBar'
-import { useAccount } from './use-account'
-import { useFolder, type FolderError } from './use-folder'
+import { AccountBar, ChatBar } from './TelegramBar'
+import { useAccount, type Account } from './use-account'
+import { useChat } from './use-chat'
+import { useFolder, type FolderError, type FolderState } from './use-folder'
 
 export function App() {
-  const { loading, folder, error, choose, drop } = useFolder()
+  const folder = useFolder()
   const account = useAccount()
   // The first launch starts with Telegram, but the plan can be seen without it.
   const [connecting, setConnecting] = useState(true)
   const { state } = account
-  const accountError = account.error && <ErrorBanner error={{ message: account.error }} />
 
   if (connecting && state && state.step !== 'signed-in' && !isResuming(state)) {
     return (
       <div className="page">
-        {accountError}
+        <AccountError account={account} />
         <ConnectScreen state={state} account={account} onLater={() => setConnecting(false)} />
         <Version />
       </div>
     )
   }
 
+  if (state?.step === 'signed-in') {
+    return <Workspace folder={folder} account={account} accountName={state.name} />
+  }
+
   return (
-    <DropZone onDrop={drop}>
-      {error && <ErrorBanner error={error} />}
-      {accountError}
-      {state && (
-        <TelegramBar
-          state={state}
-          onConnect={() => setConnecting(true)}
-          onSignOut={account.signOut}
+    <DropZone onDrop={folder.drop}>
+      <AccountError account={account} />
+      {state && <AccountBar state={state} onConnect={() => setConnecting(true)} />}
+      <FolderView {...folder} />
+      <Version />
+    </DropZone>
+  )
+}
+
+interface WorkspaceProps {
+  folder: FolderState
+  account: Account
+  accountName: string
+}
+
+/** The main screen with a working account: what is sent and where to. */
+function Workspace({ folder, account, accountName }: WorkspaceProps) {
+  const chosen = useChat()
+  const [picking, setPicking] = useState(false)
+
+  if (picking) {
+    return (
+      <div className="page">
+        <ChatPicker
+          onPick={(chatId) => {
+            chosen.select(chatId)
+            setPicking(false)
+          }}
+          onBack={() => setPicking(false)}
         />
-      )}
+      </div>
+    )
+  }
+
+  return (
+    <DropZone onDrop={folder.drop}>
+      <AccountError account={account} />
+      <ChatBar
+        accountName={accountName}
+        chosen={chosen}
+        onPick={() => setPicking(true)}
+        onSignOut={account.signOut}
+      />
+      <FolderView {...folder} />
+      <Version />
+    </DropZone>
+  )
+}
+
+function FolderView({ loading, folder, error, choose }: FolderState) {
+  return (
+    <>
+      {error && <ErrorBanner error={error} />}
       {folder && <PlanScreen folder={folder} onChooseAnother={choose} />}
       {!folder && !loading && (
         <main className="center">
@@ -47,9 +95,12 @@ export function App() {
           </button>
         </main>
       )}
-      <Version />
-    </DropZone>
+    </>
   )
+}
+
+function AccountError({ account }: { account: Account }) {
+  return account.error && <ErrorBanner error={{ message: account.error }} />
 }
 
 /** The saved session is on its way: no reason to take the plan off the screen. */

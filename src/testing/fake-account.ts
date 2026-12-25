@@ -1,5 +1,6 @@
 import { ConnectionLostError, SignedOutError, TelegramRefusal } from '../core/telegram'
 import type { Connect, QrSignIn, TelegramConnection } from '../main/telegram/connection'
+import { FakeTelegram } from './fake-telegram'
 
 const SESSION_PREFIX = 'fake-session-'
 
@@ -21,6 +22,8 @@ export class FakeAccount {
   refusesKey = false
   openConnections = 0
 
+  constructor(readonly telegram = new FakeTelegram()) {}
+
   private waiting: { options: QrSignIn; done: PromiseWithResolvers<void> } | null = null
   private nextSession = 1
 
@@ -31,6 +34,7 @@ export class FakeAccount {
     this.openConnections += 1
     let session = saved
     const connection: TelegramConnection = {
+      telegram: this.telegram,
       signInWithQr: async (options) => {
         this.requireNetwork()
         if (this.refusesKey) throw new TelegramRefusal('API_ID_INVALID')

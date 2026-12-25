@@ -118,8 +118,22 @@ export class AccountService {
     return true
   }
 
-  /** Telegram said that the session is over, for example it was ended from the phone. */
-  async sessionEnded(): Promise<void> {
+  /** Gives the account to `work`. When Telegram says that the session is over, forgets it. */
+  async use<T>(work: (telegram: TelegramConnection['telegram']) => Promise<T>): Promise<T> {
+    const { connection } = this
+    if (!connection) throw new SignedOutError()
+    try {
+      return await work(connection.telegram)
+    } catch (error) {
+      if (error instanceof SignedOutError && this.connection === connection) {
+        await this.sessionEnded()
+      }
+      throw error
+    }
+  }
+
+  /** The session was ended from another device or by Telegram itself. */
+  private async sessionEnded(): Promise<void> {
     await this.forgetSession('ended')
   }
 
