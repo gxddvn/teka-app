@@ -900,6 +900,91 @@ describe('limits and the connection', () => {
     expect(topic('А')).toEqual(['2.txt'])
   })
 
+  describe('a break of five minutes', () => {
+    const METHODS = ['getChat', 'listTopics', 'getTopic', 'createTopic', 'upload', 'send'] as const
+    const FILES = {
+      'А/1.jpg': '1',
+      'А/Б/2.txt': '2',
+      'В.zip': buildZip([{ name: '3', data: '3' }]),
+    }
+
+    /** The network goes away with the given request and comes back in five minutes. */
+    async function withBreak(start: number, isAccepted: boolean) {
+      const world = await setup(FILES)
+      const { telegram, upload } = world
+      let now = 0
+      let calls = 0
+      let end = Infinity
+      for (const method of [...METHODS, 'messagesAfter'] as const) {
+        const original = telegram[method].bind(telegram) as (...args: unknown[]) => Promise<unknown>
+        const wrapped = async (...args: unknown[]) => {
+          calls += 1
+          if (calls === start) {
+            end = now + 5 * 60_000
+            if (isAccepted) await original(...args)
+          }
+          if (now < end && end !== Infinity) throw new ConnectionLostError()
+          return original(...args)
+        }
+        Object.assign(telegram, { [method]: wrapped })
+      }
+      const report = await upload({
+        pause: (ms) => {
+          now += ms
+          return Promise.resolve()
+        },
+      })
+      return { ...world, report, calls }
+    }
+
+    test.each([true, false])(
+      'leaves no failures, wherever it begins; the request got through: %s',
+      async (isAccepted) => {
+        const { calls: total } = await withBreak(0, isAccepted)
+        expect(total).toBeGreaterThan(12)
+        for (let start = 1; start <= total; start += 1) {
+          const { report, topic, inRoot } = await withBreak(start, isAccepted)
+          expect(report).toMatchObject({ sentFiles: 3, failed: [], stoppedBy: null })
+          expect(report.withoutPreview).toEqual([])
+          expect(report.withoutCaption).toEqual([])
+          expect([topic('А'), topic('В')]).toEqual([
+            ['preview.jpg', '1.jpg', '📁 Б', '2.txt'],
+            ['3'],
+          ])
+          await expect(inRoot()).resolves.toEqual([])
+        }
+      },
+    )
+  })
+
+  test('a network that is back right after a failure is not a reason to give up', async () => {
+    const { upload, telegram, topic, pauses } = await setup({ 'А/1.txt': '1' })
+    const getChat = telegram.getChat.bind(telegram)
+    // Eight requests are lost, and the network is back exactly after the last of them.
+    for (let count = 0; count < 8; count += 1) telegram.failNext('send', new ConnectionLostError())
+    telegram.getChat = (...args) =>
+      pauses.length > 0 && pauses.length < 7
+        ? Promise.reject(new ConnectionLostError())
+        : getChat(...args)
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(pauses).toHaveLength(8)
+    expect(topic('А')).toEqual(['1.txt'])
+  })
+
+  test.each([
+    ['А/1.txt', ['1.txt']],
+    ['А/1.jpg', ['preview.jpg', '1.jpg']],
+  ])('%s is uploaded once more when the server has lost it', async (path, expected) => {
+    const { upload, telegram, topic } = await setup({ [path]: '1' })
+    telegram.failNext('send', new TelegramRefusal('FILE_PART_0_MISSING'))
+    await expect(upload()).resolves.toMatchObject({
+      sentFiles: 1,
+      failed: [],
+      withoutPreview: [],
+    })
+    expect(topic('А')).toEqual(expected)
+  })
+
   test('an ended session stops the upload', async () => {
     const { upload, telegram } = await setup(TREE)
     telegram.failNext('send', new SignedOutError())

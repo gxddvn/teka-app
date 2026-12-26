@@ -134,7 +134,9 @@ export interface UploadDeps {
 const MAX_TEXT_LENGTH = 4096
 const MAX_RETRY_PAUSE_S = 60
 /** After so many failures it is worth asking whether the connection is really the reason. */
-const SUSPICIOUS_FAILURES = 8
+const SUSPICIOUS_FAILURES = 6
+/** One is not enough: the network may have come back just between the request and the question. */
+const FAILURES_WHILE_ONLINE = 3
 /** Refusals of different files in a row mean that the reason is not in the files. */
 const MAX_REFUSALS_IN_ROW = 3
 /** Our own code: the server answers other requests, but never this one. It may even have done it. */
@@ -324,7 +326,10 @@ class Uploader {
       // An earlier attempt may have got through, with only its answer lost.
       const slot = this.record.slotOf(file, 'main')
       if (!(await this.hasArrived(topicId, slot, lookOf(file)))) {
-        await this.uploadFile(topicId, topic, message)
+        await this.uploadFile(topicId, topic, message).catch((error: unknown) => {
+          if (!isUploadLost(error)) throw error
+          return this.uploadFile(topicId, topic, message)
+        })
       }
       this.refusalsInRow = 0
       this.job.sent.add(file)
@@ -428,7 +433,7 @@ class Uploader {
       await this.send(topicId, slot, content)
       return true
     } catch (error) {
-      if (error instanceof TelegramRefusal) return false
+      if (error instanceof TelegramRefusal && !isUploadLost(error)) return false
       throw error
     }
   }
@@ -552,6 +557,7 @@ class Uploader {
 
   /** Repeats a request until it gets an answer: waits when Telegram asks or the network is down. */
   private async persist<T>(request: () => Promise<T>): Promise<T> {
+    let whileOnline = 0
     for (let failures = 0; ;) {
       this.signal.throwIfAborted()
       try {
@@ -562,9 +568,9 @@ class Uploader {
           await this.wait('flood', error.seconds)
         } else if (error instanceof ConnectionLostError) {
           failures += 1
-          if (failures % SUSPICIOUS_FAILURES === 0 && (await this.isOnline())) {
-            throw new TelegramRefusal(NO_ANSWER)
-          }
+          const isSuspicious = failures >= SUSPICIOUS_FAILURES && (await this.isOnline())
+          whileOnline = isSuspicious ? whileOnline + 1 : 0
+          if (whileOnline === FAILURES_WHILE_ONLINE) throw new TelegramRefusal(NO_ANSWER)
           await this.wait('no-connection', Math.min(2 ** (failures - 1), MAX_RETRY_PAUSE_S))
         } else {
           throw error
@@ -616,6 +622,11 @@ class Uploader {
     this.progress = { ...this.progress, ...changes }
     this.deps.onProgress?.(this.progress)
   }
+}
+
+/** The server keeps an uploaded file only for a while, and a break may be longer than that. */
+function isUploadLost(error: unknown): boolean {
+  return error instanceof TelegramRefusal && error.code.startsWith('FILE_PART')
 }
 
 function nullIfRefused(error: unknown): null {
