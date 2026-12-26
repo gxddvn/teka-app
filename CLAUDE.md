@@ -54,7 +54,8 @@
 | `pnpm check` | усі перевірки паралельно: формат, ESLint, типи, тести |
 | `pnpm format` | форматує код |
 | `pnpm lint` · `pnpm typecheck` · `pnpm test` | кожна перевірка окремо |
-| `pnpm build` | збирає код у `out/`; `.app` буде в TEKA-037 |
+| `pnpm build` | збирає код у `out/` |
+| `pnpm app` | збирає `release/mac-arm64/Teka.app`; потрібен Xcode 26+, бо іконка у форматі Icon Composer (`build/Teka.icon`) |
 
 Telegram: `src/core/telegram.ts` — межа, `src/main/telegram` — `mtcute`, `src/testing` — фейк для тестів і `dev:demo`.
 
