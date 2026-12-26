@@ -27,6 +27,8 @@ export interface TelegramTopic {
   isClosed: boolean
   /** Milliseconds, as in `Date.now()`. */
   createdAt: number
+  /** The newest message at the moment of the answer. Later messages have greater numbers. */
+  lastMessageId: number
 }
 
 /** The bytes of one file, read from the start to the end. */

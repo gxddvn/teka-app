@@ -344,6 +344,8 @@ export type WorkProblem =
   | FolderProblem
   /** The app's own folders cannot be made in the root. */
   | 'read-only'
+  /** The app cannot read what it has sent before, and must not guess. */
+  | 'no-journal'
   | 'failed'
 
 /** Where the owner is on the way from a folder to Telegram. */

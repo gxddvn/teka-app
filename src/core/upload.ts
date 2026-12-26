@@ -22,6 +22,7 @@ import {
 } from './telegram'
 import { ChatTopics } from './topic-match'
 import { shortenText } from './topic-title'
+import type { MessageSlot, UploadRecord } from './upload-journal'
 import { readVideoInfo } from './video-info'
 import type {
   Amount,
@@ -98,20 +99,14 @@ export async function refreshPlan(
   return { ...plan, sources }
 }
 
-/** A photo makes two messages, everything else only the main one. */
-export type MessagePart = 'preview' | 'main'
-
 export interface UploadDeps {
   telegram: Pick<Telegram, 'getChat' | 'listTopics' | 'createTopic' | 'upload' | 'send'>
   /** Called when every file of a source had its turn; moves it away if nothing was left behind. */
   finishSource: (source: PlannedSource, sent: ReadonlySet<TopicFile>) => Promise<SourceOutcome>
   /** Resolves at once, or when the owner ends the pause. */
   passGate?: (signal: AbortSignal) => Promise<void>
-  /**
-   * The number that protects a message from being sent twice; asked once for every message. It
-   * comes from outside, so later it can be kept on the disk and survive a restart.
-   */
-  randomIdFor: (message: PlannedMessage, part: MessagePart) => bigint
+  /** Called before every message. */
+  onMessage?: () => void
   /** Makes a small JPEG of a photo; null when that is not possible. */
   makePreview: (photoPath: string, signal: AbortSignal) => Promise<Uint8Array | null>
   /** Makes a tiny JPEG of a video; null when that is not possible. */
@@ -133,19 +128,23 @@ const MAX_RETRY_PAUSE_S = 60
 const SUSPICIOUS_FAILURES = 8
 /** Refusals of different files in a row mean that the reason is not in the files. */
 const MAX_REFUSALS_IN_ROW = 3
+/** Our own code: the server answers other requests, but never this one. It may even have done it. */
+const NO_ANSWER = 'NO_ANSWER'
 
 /**
  * Sends everything of the plan that is not in Telegram yet, strictly one message after another.
  * Goes from the last topic to the first one: Telegram shows the topic with the newest message on
  * top, so in the end the topics stand there as in the plan. A problem with one file never stops
- * the rest. Throws only when it is cancelled or something unforeseen happens.
+ * the rest. Throws only when it is cancelled or something unforeseen happens. `record` has to
+ * know every file of the plan: it writes down each message before and after it is sent.
  */
 export async function uploadPlan(
   job: UploadJob,
+  record: UploadRecord,
   deps: UploadDeps,
   signal: AbortSignal,
 ): Promise<UploadReport> {
-  return new Uploader(job, deps, signal).run()
+  return new Uploader(job, record, deps, signal).run()
 }
 
 /** Ends the whole upload: nothing else can be sent either. */
@@ -170,9 +169,12 @@ class Uploader {
   private progress: UploadProgress
   private refusalsInRow = 0
   private lastMessageAt = -Infinity
+  /** The newest message in every topic, as far as it is known. */
+  private readonly newest = new Map<number, number>()
 
   constructor(
     private readonly job: UploadJob,
+    private readonly record: UploadRecord,
     private readonly deps: UploadDeps,
     private readonly signal: AbortSignal,
   ) {
@@ -206,6 +208,7 @@ class Uploader {
     const chat = await this.persist(() => this.deps.telegram.getChat(this.job.chatId, { signal }))
     const reason = chat ? findObstacle(chat) : 'chat-gone'
     if (reason) throw new Stopped(reason)
+    if (chat) this.record.nameChat(chat.title)
   }
 
   private async uploadSource(index: number, source: PlannedSource): Promise<void> {
@@ -213,7 +216,9 @@ class Uploader {
     if (outcomes[index]?.moved) return
     for (const topic of source.topics.toReversed()) await this.uploadTopic(topic)
     this.update({ current: null })
-    outcomes[index] = await this.deps.finishSource(source, sent)
+    const outcome = await this.deps.finishSource(source, sent)
+    this.record.finishSource(source, outcome)
+    outcomes[index] = outcome
     this.update({ sources: [...outcomes] })
   }
 
@@ -222,7 +227,7 @@ class Uploader {
     if (messages.length === 0) return
     let passed = 0
     try {
-      const topicId = await this.openTopic(topic.title)
+      const topicId = await this.openTopic(topic)
       for (const message of messages) {
         await this.passGate()
         await this.uploadMessage(topicId, topic, message)
@@ -250,12 +255,14 @@ class Uploader {
     this.lastMessageAt = Date.now()
   }
 
-  private async openTopic(title: string): Promise<number> {
+  private async openTopic(planned: PlannedTopic): Promise<number> {
     const { signal } = this
     await this.keepPace()
     try {
-      const { state, topic } = await this.persist(() => this.topics.open(title, { signal }))
+      const { state, topic } = await this.persist(() => this.topics.open(planned.title, { signal }))
       if (state === 'closed' || !topic) throw new TopicLost('topic-closed')
+      this.record.rememberTopic(planned, topic.id)
+      this.noteNewest(topic.id, topic.lastMessageId)
       return topic.id
     } catch (error) {
       if (!(error instanceof TelegramRefusal)) throw error
@@ -272,21 +279,20 @@ class Uploader {
     const { title } = topic
     try {
       if (message.kind === 'caption') {
-        const text = shortenText(message.text, MAX_TEXT_LENGTH)
-        await this.send(topicId, this.deps.randomIdFor(message, 'main'), { kind: 'text', text })
+        await this.sendCaption(topicId, shortenText(message.text, MAX_TEXT_LENGTH))
         return
       }
       const { file, type } = message
       this.update({ current: { topicId: topic.id, folder: file.folder, name: file.name } })
       if (type === 'photo') {
-        const hasPreview = await this.uploadPhoto(topicId, topic, message, file)
+        const hasPreview = await this.uploadPhoto(topicId, topic, file)
         if (!hasPreview) this.job.withoutPreview.push([title, ...file.folder, file.name])
       } else if (type === 'video') {
-        await this.uploadVideo(topicId, topic, message, file)
+        await this.uploadVideo(topicId, topic, file)
       } else {
         const original = await this.uploadOriginal(topic, file)
-        const randomId = this.deps.randomIdFor(message, 'main')
-        await this.send(topicId, randomId, { kind: 'document', file: original })
+        const content: OutgoingContent = { kind: 'document', file: original }
+        await this.send(topicId, this.record.slotOf(file, 'main'), content)
       }
       this.refusalsInRow = 0
       this.job.sent.add(file)
@@ -303,44 +309,42 @@ class Uploader {
     }
   }
 
+  /** Files stand under the last caption of the topic, so the same one is not needed again. */
+  private async sendCaption(topicId: number, text: string): Promise<void> {
+    const slot = this.record.captionSlot(topicId, text)
+    if (slot.state.status !== 'done') await this.send(topicId, slot, { kind: 'text', text })
+  }
+
   /** False when only the original was sent. */
   private async uploadPhoto(
     topicId: number,
     topic: PlannedTopic,
-    message: PlannedMessage,
-    local: LocalFile,
+    local: TopicFile,
   ): Promise<boolean> {
-    const preview = await this.uploadPreview(local)
+    const slot = this.record.slotOf(local, 'preview')
+    const hasPreview = slot.state.status === 'done'
+    const preview = hasPreview ? null : await this.uploadPreview(local)
     // Both are on the server before the first message, so the pair stays together.
     const original = await this.uploadOriginal(topic, local)
-    const hasPreview =
-      preview !== null &&
-      (await this.trySend(topicId, this.deps.randomIdFor(message, 'preview'), {
-        kind: 'photo',
-        file: preview,
-      }))
-    const randomId = this.deps.randomIdFor(message, 'main')
-    await this.send(topicId, randomId, { kind: 'document', file: original })
-    return hasPreview
+    const isSent =
+      preview !== null && (await this.trySend(topicId, slot, { kind: 'photo', file: preview }))
+    if (preview === null) this.record.skip(local, 'preview')
+    const content: OutgoingContent = { kind: 'document', file: original }
+    await this.send(topicId, this.record.slotOf(local, 'main'), content)
+    return hasPreview || isSent
   }
 
   /** A video that cannot be played in the chat still arrives as a file. */
-  private async uploadVideo(
-    topicId: number,
-    topic: PlannedTopic,
-    message: PlannedMessage,
-    local: LocalFile,
-  ): Promise<void> {
+  private async uploadVideo(topicId: number, topic: PlannedTopic, local: TopicFile): Promise<void> {
     // A problem with the file itself will come up when its bytes are read.
     const info = await readVideoInfo(local.diskPath).catch(() => null)
     const thumbnail = info && (await this.deps.makeThumbnail(local.diskPath))
     const file = await this.uploadOriginal(topic, local)
-    // One number for both forms: if the video did arrive after all, the file will not be a second one.
-    const randomId = this.deps.randomIdFor(message, 'main')
+    // One slot for both forms: if the video did arrive after all, the file will not be a second one.
+    const slot = this.record.slotOf(local, 'main')
     const plays =
-      info !== null &&
-      (await this.trySend(topicId, randomId, { kind: 'video', file, info, thumbnail }))
-    if (!plays) await this.send(topicId, randomId, { kind: 'document', file })
+      info !== null && (await this.trySend(topicId, slot, { kind: 'video', file, info, thumbnail }))
+    if (!plays) await this.send(topicId, slot, { kind: 'document', file })
   }
 
   private async uploadPreview({ diskPath }: LocalFile): Promise<UploadedFile | null> {
@@ -367,11 +371,11 @@ class Uploader {
   /** False when Telegram does not accept the file in this form. */
   private async trySend(
     topicId: number,
-    randomId: bigint,
+    slot: MessageSlot,
     content: OutgoingContent,
   ): Promise<boolean> {
     try {
-      await this.send(topicId, randomId, content)
+      await this.send(topicId, slot, content)
       return true
     } catch (error) {
       if (error instanceof TelegramRefusal) return false
@@ -406,17 +410,32 @@ class Uploader {
     }).finally(() => this.update({ ...before, wait: null }))
   }
 
-  private async send(topicId: number, randomId: bigint, content: OutgoingContent): Promise<void> {
+  /**
+   * The intent is on the disk before the message leaves, and the result right after the answer.
+   * A crash in between leaves the message «sending», so nobody takes it for a new one.
+   */
+  private async send(topicId: number, slot: MessageSlot, content: OutgoingContent): Promise<void> {
     const { chatId } = this.job
+    const { signal } = this
     await this.keepPace()
+    this.deps.onMessage?.()
+    const { randomId } = slot.start(this.newest.get(topicId) ?? 0)
     try {
-      await this.persist(() =>
-        this.deps.telegram.send({ chatId, topicId, randomId, content }, { signal: this.signal }),
+      const { messageId } = await this.persist(() =>
+        this.deps.telegram.send({ chatId, topicId, randomId, content }, { signal }),
       )
+      slot.confirm(messageId)
+      this.noteNewest(topicId, messageId)
     } catch (error) {
       // An earlier attempt did arrive, only its answer was lost.
-      if (!(error instanceof DuplicateMessageError)) throw error
+      if (error instanceof DuplicateMessageError) return slot.confirm(null)
+      if (error instanceof TelegramRefusal && error.code !== NO_ANSWER) slot.refuse()
+      throw error
     }
+  }
+
+  private noteNewest(topicId: number, messageId: number): void {
+    this.newest.set(topicId, Math.max(messageId, this.newest.get(topicId) ?? 0))
   }
 
   /** Repeats a request until it gets an answer: waits when Telegram asks or the network is down. */
@@ -432,7 +451,7 @@ class Uploader {
         } else if (error instanceof ConnectionLostError) {
           failures += 1
           if (failures % SUSPICIOUS_FAILURES === 0 && (await this.isOnline())) {
-            throw new TelegramRefusal('NO_ANSWER')
+            throw new TelegramRefusal(NO_ANSWER)
           }
           await this.wait('no-connection', Math.min(2 ** (failures - 1), MAX_RETRY_PAUSE_S))
         } else {
@@ -474,6 +493,7 @@ class Uploader {
 
   private fail(topic: PlannedTopic, file: TopicFile, reason: UploadIssueReason): void {
     this.failed.push({ path: [topic.title, ...file.folder, file.name], reason })
+    this.record.fail(file)
     this.finishFile(topic, file)
   }
 

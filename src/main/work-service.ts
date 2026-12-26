@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { DoneFolder } from '../core/done-folder'
 import { plannedTopics } from '../core/plan'
 import { summarizePlan, summarizeSources, topicContents } from '../core/plan-summary'
@@ -8,7 +7,6 @@ import { SignedOutError } from '../core/telegram'
 import { clearUnpacked, TempFolder, type UnpackRecord } from '../core/temp-folder'
 import type {
   FolderResult,
-  PlannedMessage,
   PlannedSource,
   ScanWarning,
   TopicContents,
@@ -26,6 +24,7 @@ import {
   type UploadDeps,
   type UploadJob,
 } from '../core/upload'
+import type { UploadJournal } from '../core/upload-journal'
 import type { UploadRules } from '../core/upload-rules'
 import type { AccountService } from './account-service'
 import { Gate } from './gate'
@@ -39,12 +38,16 @@ export interface WorkServiceDeps
   currentFolder: () => Promise<FolderResult | null>
   rules: () => UploadRules
   record: UnpackRecord
+  /** Throws when the state of earlier uploads cannot be read: without it files would go twice. */
+  journal: () => UploadJournal
   onChange: (state: WorkState) => void
   log: (line: string) => void
 }
 
 /** Everything that was made ready for the open folder. */
 interface Prepared {
+  /** The path of the folder. */
+  root: string
   plan: UploadPlan
   warnings: ScanWarning[]
   rules: UploadRules
@@ -172,6 +175,7 @@ export class WorkService {
       folder = await currentFolder()
       signal.throwIfAborted()
       if (!folder?.ok) return this.giveUp(folder?.problem ?? null)
+      if (!this.canRemember()) return this.giveUp('no-journal')
 
       const rules = this.deps.rules()
       const temp = new TempFolder(folder.path, record)
@@ -182,7 +186,8 @@ export class WorkService {
       if (!result.ok) return this.set({ step: 'no-space', need: result.need, free: result.free })
 
       const { plan, warnings } = result
-      this.prepared = { plan, warnings, rules, temp, done: new DoneFolder(folder.path) }
+      const done = new DoneFolder(folder.path)
+      this.prepared = { root: folder.path, plan, warnings, rules, temp, done }
       this.set({ step: 'plan', plan: summarizePlan(plan, warnings, rules) })
     } catch (error) {
       if (signal.aborted) return
@@ -193,6 +198,16 @@ export class WorkService {
       if (error instanceof ReadOnlyFolderError) return this.giveUp('read-only')
       console.error('The folder was not prepared', error)
       this.giveUp('failed')
+    }
+  }
+
+  private canRemember(): boolean {
+    try {
+      this.deps.journal()
+      return true
+    } catch (error) {
+      console.error('The state of the uploads was not opened', error)
+      return false
     }
   }
 
@@ -217,17 +232,18 @@ export class WorkService {
     let report: UploadReport | null = null
     try {
       prepared.plan = job.plan = await refreshPlan(job, prepared.rules)
+      const left = job.plan.sources.filter((_source, index) => !job.outcomes[index]?.moved)
+      const record = this.deps.journal().begin(prepared.root, job.chatId, left)
+      for (const file of record.files.keys()) if (record.isSent(file)) job.sent.add(file)
       await account.use(async (telegram) => {
         report = await uploadPlan(
           job,
+          record,
           {
             telegram,
             finishSource: (source, sent) => finishSource(prepared, source, sent),
             passGate: (stop) => this.gate.pass(stop),
-            randomIdFor: (message, part) => {
-              pace.countMessage()
-              return this.randomIdFor(message, part)
-            },
+            onMessage: () => pace.countMessage(),
             makePreview,
             makeThumbnail,
             onProgress: (progress) => {
@@ -253,22 +269,6 @@ export class WorkService {
     pace.finish(progress, report)
     const plan = summarizePlan(job.plan, prepared.warnings, prepared.rules)
     this.set({ step: 'finished', plan, progress, report })
-  }
-
-  private readonly randomIds = new WeakMap<PlannedMessage, Map<string, bigint>>()
-
-  /**
-   * A file keeps its number in every attempt: if it has arrived after all, Telegram will not take
-   * it for the second time. A caption has to be sent anew, so its number is always new.
-   */
-  private randomIdFor(message: PlannedMessage, part: string): bigint {
-    const fresh = randomBytes(8).readBigInt64LE()
-    if (message.kind === 'caption') return fresh
-    const ids = this.randomIds.get(message) ?? new Map<string, bigint>()
-    this.randomIds.set(message, ids)
-    const id = ids.get(part) ?? fresh
-    ids.set(part, id)
-    return id
   }
 
   private set(state: WorkState): void {

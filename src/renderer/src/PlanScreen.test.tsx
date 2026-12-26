@@ -160,6 +160,7 @@ describe('topics that are already in the group', () => {
     title: 'Фото',
     isClosed: false,
     createdAt: 0,
+    lastMessageId: 5,
     ...changes,
   })
   const inTelegram = (...topics: TelegramTopic[]) =>

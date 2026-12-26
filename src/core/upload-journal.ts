@@ -350,6 +350,20 @@ interface TopicEntry {
   chatTopicId: number | null
 }
 
+/** One message on its way to Telegram. */
+export interface MessageSlot {
+  readonly state: MessageState
+  /**
+   * Has to be called before the message is given to Telegram. A message whose fate is not known
+   * keeps its number, one that was refused gets a new one.
+   */
+  start(afterId: number): MessageState
+  /** Telegram has it. The id is null when only that is known. */
+  confirm(messageId: number | null): void
+  /** Telegram has clearly said no. */
+  refuse(): void
+}
+
 /** One upload while it goes on. Every change is on the disk before the method returns. */
 export class UploadRecord {
   /** Filled by the journal, which reads and writes the same rows. */
@@ -365,6 +379,111 @@ export class UploadRecord {
 
   isSent(file: TopicFile): boolean {
     return this.files.get(file)?.states.main?.status === 'done'
+  }
+
+  /** The name of the group, to show it when Telegram cannot be asked. */
+  nameChat(title: string): void {
+    this.db.prepare('update upload set chat_title = ? where id = ?').run(title, this.uploadId)
+  }
+
+  rememberTopic(topic: PlannedTopic, chatTopicId: number): void {
+    const entry = this.topics.get(topic)
+    if (!entry || entry.chatTopicId === chatTopicId) return
+    this.db.prepare('update topic set chat_topic_id = ? where id = ?').run(chatTopicId, entry.id)
+    entry.chatTopicId = chatTopicId
+  }
+
+  slotOf(file: TopicFile, part: MessagePart): MessageSlot {
+    const entry = this.files.get(file)
+    const state = entry?.states[part]
+    if (!entry || !state) throw new Error('The file is not in the plan that was written down')
+    const set = (next: MessageState, messageId: number | null = null) => {
+      this.db
+        .prepare(
+          `update message set status = ?, random_id = ?, after_id = ?, message_id = ?
+           where file_id = ? and part = ?`,
+        )
+        .run(next.status, String(next.randomId), next.afterId, messageId, entry.id, part)
+      entry.states[part] = next
+      return next
+    }
+    const now = () => entry.states[part] ?? state
+    return {
+      get state() {
+        return now()
+      },
+      start: (afterId) => {
+        const { status, randomId } = now()
+        if (status === 'sending') return now()
+        const number = status === 'waiting' ? randomId : newRandomId()
+        return set({ status: 'sending', randomId: number, afterId })
+      },
+      confirm: (messageId) => void set({ ...now(), status: 'done' }, messageId),
+      refuse: () => void set({ ...now(), status: 'failed' }),
+    }
+  }
+
+  /** Nothing to send for this part. */
+  skip(file: TopicFile, part: MessagePart): void {
+    this.settle(file, part, 'skipped')
+  }
+
+  /** The file did not get its turn or could not be read. */
+  fail(file: TopicFile): void {
+    this.settle(file, 'main', 'failed')
+  }
+
+  /** Never touches a message that may be in Telegram already. */
+  private settle(file: TopicFile, part: MessagePart, status: 'failed' | 'skipped'): void {
+    const entry = this.files.get(file)
+    const state = entry?.states[part]
+    if (!entry || state?.status !== 'waiting') return
+    this.db
+      .prepare('update message set status = ? where file_id = ? and part = ?')
+      .run(status, entry.id, part)
+    entry.states[part] = { ...state, status }
+  }
+
+  /** The caption that the next file of the topic would stand under. */
+  captionIn(chatTopicId: number): CaptionState | null {
+    return this.captions.get(chatTopicId) ?? null
+  }
+
+  captionSlot(chatTopicId: number, text: string): MessageSlot {
+    const { db, captions, uploadId } = this
+    const now = () => {
+      const last = captions.get(chatTopicId)
+      return last?.text === text ? last : null
+    }
+    const set = (next: CaptionState) => {
+      db.prepare(
+        `insert or replace into caption
+           (upload_id, chat_topic_id, text, status, random_id, after_id) values (?, ?, ?, ?, ?, ?)`,
+      ).run(uploadId, chatTopicId, text, next.status, String(next.randomId), next.afterId)
+      captions.set(chatTopicId, next)
+      return next
+    }
+    return {
+      get state() {
+        return now() ?? waitingState()
+      },
+      start: (afterId) => {
+        const last = now()
+        if (last?.status === 'sending') return last
+        return set({ text, status: 'sending', randomId: newRandomId(), afterId })
+      },
+      confirm: () => {
+        const last = now()
+        if (last) set({ ...last, status: 'done' })
+      },
+      refuse: () => {
+        db.prepare('delete from caption where upload_id = ? and chat_topic_id = ?').run(
+          uploadId,
+          chatTopicId,
+        )
+        captions.delete(chatTopicId)
+      },
+    }
   }
 
   /** What became of a source. One that has left the root is forgotten in every group. */

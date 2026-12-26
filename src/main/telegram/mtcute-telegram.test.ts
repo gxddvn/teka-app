@@ -279,6 +279,7 @@ describe('topics', () => {
     expect(topics).toHaveLength(150)
     expect(topics[0]).toEqual({
       id: 150,
+      lastMessageId: 1150,
       title: 'Гілка 150',
       isClosed: false,
       createdAt: 150_000,
@@ -319,6 +320,7 @@ describe('topics', () => {
     }))
     await expect(telegram.createTopic(chatId, 'Їжа')).resolves.toEqual({
       id: 77,
+      lastMessageId: 77,
       title: 'Їжа',
       isClosed: false,
       createdAt: 1_234_000,

@@ -119,7 +119,7 @@ export class MtcuteTelegram implements AccountTelegram {
       (client) => client.createForumTopic({ chatId, title }),
       signal,
     )
-    return { id, title, isClosed: false, createdAt: date.getTime() }
+    return { id, title, isClosed: false, createdAt: date.getTime(), lastMessageId: id }
   }
 
   /** One upload at a time. */
@@ -239,8 +239,14 @@ function toInputMedia(content: Exclude<OutgoingContent, { kind: 'text' }>): Inpu
   })
 }
 
-function toTopic({ id, title, closed, date }: tl.RawForumTopic): TelegramTopic {
-  return { id, title, isClosed: closed ?? false, createdAt: date * 1000 }
+function toTopic({ id, title, closed, date, topMessage }: tl.RawForumTopic): TelegramTopic {
+  return {
+    id,
+    title,
+    isClosed: closed ?? false,
+    createdAt: date * 1000,
+    lastMessageId: topMessage,
+  }
 }
 
 /** Topics go from the latest message to the oldest one; the next page starts after the last. */

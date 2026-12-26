@@ -77,7 +77,15 @@ export class FakeTelegram implements Telegram {
       ...chat,
     }
     const topics: TelegramTopic[] = full.hasTopics
-      ? [{ id: GENERAL_TOPIC_ID, title: 'General', isClosed: false, createdAt: 0 }]
+      ? [
+          {
+            id: GENERAL_TOPIC_ID,
+            title: 'General',
+            isClosed: false,
+            createdAt: 0,
+            lastMessageId: 1,
+          },
+        ]
       : []
     this.chats.set(full.id, { chat: full, topics, messages: [] })
     return full
@@ -95,7 +103,14 @@ export class FakeTelegram implements Telegram {
 
   addTopic(chatId: number, topic: Partial<TelegramTopic> = {}): TelegramTopic {
     const id = this.nextId++
-    const full: TelegramTopic = { id, title: 'Фото', isClosed: false, createdAt: id, ...topic }
+    const full: TelegramTopic = {
+      id,
+      title: 'Фото',
+      isClosed: false,
+      createdAt: id,
+      lastMessageId: id,
+      ...topic,
+    }
     this.state(chatId).topics.push(full)
     return full
   }
@@ -166,7 +181,7 @@ export class FakeTelegram implements Telegram {
       if (title === '' || title.length > MAX_TITLE_LENGTH) {
         throw new TelegramRefusal('TOPIC_TITLE_INVALID')
       }
-      return this.addTopic(chatId, { title })
+      return { ...this.addTopic(chatId, { title }) }
     })
   }
 
@@ -208,6 +223,7 @@ export class FakeTelegram implements Telegram {
       }
       this.usedRandomIds.add(message.randomId)
       const id = this.nextId++
+      topic.lastMessageId = id
       messages.push({
         id,
         topicId: topic.id,

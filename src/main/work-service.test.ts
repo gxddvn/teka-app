@@ -7,6 +7,7 @@ import type { WorkState } from '../core/types'
 import { uploadRules } from '../core/upload-rules'
 import { FakeTelegram } from '../testing/fake-telegram'
 import { memoryRecord } from '../testing/memory-record'
+import { memoryJournal } from '../testing/state'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { WorkService, type WorkServiceDeps } from './work-service'
@@ -23,6 +24,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}) {
   const states: WorkState[] = []
   const errors: unknown[] = []
   const record = memoryRecord()
+  const journal = memoryJournal()
   const work = new WorkService({
     account: {
       use: async (use) => {
@@ -38,6 +40,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}) {
     rules: () => uploadRules(),
     freeSpace: () => Promise.resolve(1e12),
     record,
+    journal: () => journal,
     makePreview: () => Promise.resolve(new Uint8Array([1])),
     makeThumbnail: () => Promise.resolve(null),
     pause: () => Promise.resolve(),
@@ -155,6 +158,18 @@ describe('preparation', () => {
     await rm(root, { recursive: true })
     work.prepare()
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'missing' }))
+  })
+
+  test('without the journal nothing starts: files could go twice', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const journal = () => {
+      throw new Error('file is not a database')
+    }
+    const { work, inTemp } = await setup({ journal })
+    work.prepare()
+    await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'no-journal' }))
+    await expect(inTemp()).rejects.toThrow('ENOENT')
+    log.mockRestore()
   })
 
   test('an unforeseen error is not silent', async () => {

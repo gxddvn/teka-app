@@ -11,6 +11,8 @@ import {
   session,
   shell,
 } from 'electron'
+import { openStateDb } from '../core/state-db'
+import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
 import { texts } from '../shared/texts'
 import { AccountService } from './account-service'
@@ -104,6 +106,9 @@ const tempRoot = app.getPath('temp')
 /** Telegram watches accounts in unofficial apps, so a calm pace is worth more than speed. */
 const MESSAGE_GAP_MS = 1000
 
+/** Opened when it is needed for the first time; a failure is tried again. */
+let journal: UploadJournal | null = null
+
 const work = new WorkService({
   account,
   currentFolder: () => folders.last(),
@@ -117,6 +122,7 @@ const work = new WorkService({
     return demo?.freeSpace(free) ?? free
   },
   record: new UnpackRecordFile(dataFile('unpacked.json')),
+  journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
   messageGap: MESSAGE_GAP_MS,
