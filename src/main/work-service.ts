@@ -3,7 +3,7 @@ import { plannedTopics } from '../core/plan'
 import { summarizePlan, summarizeSources, topicContents } from '../core/plan-summary'
 import { prepareFolder, ReadOnlyFolderError, type PrepareDeps } from '../core/prepare'
 import { comparePlan, findMissing, isGone } from '../core/resume'
-import { checkRootFolder } from '../core/root-folder'
+import { checkRootFolder, readFolderStamp } from '../core/root-folder'
 import { SignedOutError } from '../core/telegram'
 import { clearUnpacked, TempFolder, type UnpackRecord } from '../core/temp-folder'
 import type {
@@ -50,6 +50,8 @@ export interface WorkServiceDeps
 interface Prepared {
   /** The path of the folder. */
   root: string
+  /** Stays the same when the folder is renamed or moved. */
+  rootStamp: string | null
   chatId: number
   /** Something in the plan is new to the owner. */
   hasNews: boolean
@@ -111,6 +113,7 @@ export class WorkService {
       const folder = await this.deps.currentFolder()
       if (!folder?.ok || this.current.step !== 'idle') return null
       const journal = this.deps.journal()
+      journal.follow(folder.path, await readFolderStamp(folder.path))
       await journal.forgetGone(folder.path, (source) => isGone(folder.path, source))
       return journal.unfinished(folder.path)
     } catch (error) {
@@ -237,6 +240,8 @@ export class WorkService {
       if (!folder?.ok) return this.giveUp(folder?.problem ?? null)
       if (!this.canRemember()) return this.giveUp('no-journal')
       const root = folder.path
+      const rootStamp = await readFolderStamp(root)
+      this.deps.journal().follow(root, rootStamp)
       const chatId = findChat(root)
       if (chatId === null) return this.giveUp(null)
       const known = this.deps.journal().load(root, chatId)
@@ -254,10 +259,10 @@ export class WorkService {
       const { sent, hasNews, changed } = comparePlan(known, plan.sources)
       const missing = await findMissing(root, known, plan)
       // Nothing is left to finish: the owner took away what had not been sent.
-      if (plan.sources.length === 0) this.deps.journal().begin(root, chatId, [])
+      if (plan.sources.length === 0) this.deps.journal().begin(root, chatId, [], rootStamp)
       const done = new DoneFolder(root)
       const news = { hasNews, changed, missing }
-      this.prepared = { root, chatId, ...news, plan, warnings, rules, temp, done }
+      this.prepared = { root, rootStamp, chatId, ...news, plan, warnings, rules, temp, done }
       const summary = summarizePlan(plan, warnings, rules, { sent, changed, missing })
       this.set({ step: 'plan', plan: summary })
     } catch (error) {
@@ -304,7 +309,7 @@ export class WorkService {
     try {
       prepared.plan = job.plan = await refreshPlan(job, prepared.rules)
       const left = job.plan.sources.filter((_source, index) => !job.outcomes[index]?.moved)
-      const record = this.deps.journal().begin(prepared.root, job.chatId, left)
+      const record = this.deps.journal().begin(prepared.root, job.chatId, left, prepared.rootStamp)
       for (const file of record.files.keys()) if (record.isSent(file)) job.sent.add(file)
       await account.use(async (telegram) => {
         report = await uploadPlan(

@@ -87,16 +87,23 @@ export class UploadJournal {
 
   /**
    * Writes down what is going to be sent. What is known about a file stays as long as the file is
-   * the same; a file that has changed is a new one.
+   * the same; a file that has changed is a new one. `rootStamp` helps to know the folder again.
    */
-  begin(root: string, chatId: number, sources: readonly PlannedSource[]): UploadRecord {
+  begin(
+    root: string,
+    chatId: number,
+    sources: readonly PlannedSource[],
+    rootStamp: string | null = null,
+  ): UploadRecord {
     return inTransaction(this.db, () => {
       const upload = this.db
         .prepare(
-          `insert into upload (root, chat_id, touched_at) values (?, ?, ?)
-           on conflict do update set touched_at = excluded.touched_at returning id`,
+          `insert into upload (root, root_stamp, chat_id, touched_at) values (?, ?, ?, ?)
+           on conflict do update
+             set touched_at = excluded.touched_at, root_stamp = excluded.root_stamp
+           returning id`,
         )
-        .get(root, chatId, this.now())
+        .get(root, rootStamp, chatId, this.now())
       const uploadId = Number(upload?.['id'])
       const known = new KnownUpload(this.loadSources(uploadId))
       this.db
@@ -118,6 +125,14 @@ export class UploadJournal {
         })
       return record
     })
+  }
+
+  /** The folder has this path now. Without that everything in a renamed one would go once more. */
+  follow(root: string, rootStamp: string | null): void {
+    if (rootStamp === null) return
+    this.db
+      .prepare('update or ignore upload set root = ? where root_stamp = ? and root <> ?')
+      .run(root, rootStamp, root)
   }
 
   /** The latest upload from this folder that has not come to its end. */
@@ -384,6 +399,7 @@ export class UploadRecord {
     private readonly db: DatabaseSync,
     private readonly uploadId: number,
     private readonly root: string,
+    private readonly chatId: number,
   ) {}
 
   isSent(file: TopicFile): boolean {
@@ -399,7 +415,6 @@ export class UploadRecord {
     const entry = this.topics.get(topic)
     if (!entry || entry.chatTopicId === chatTopicId) return
     this.db.prepare('update topic set chat_topic_id = ? where id = ?').run(chatTopicId, entry.id)
-    private readonly chatId: number,
     entry.chatTopicId = chatTopicId
   }
 

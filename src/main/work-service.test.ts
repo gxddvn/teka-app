@@ -1,6 +1,6 @@
-import { chmod, readdir, rm } from 'node:fs/promises'
+import { chmod, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { checkRootFolder } from '../core/root-folder'
 import { prepareFolder } from '../core/prepare'
 import { TempFolder } from '../core/temp-folder'
@@ -461,6 +461,40 @@ describe('after a sudden end', () => {
     await reaches('finished')
     expect(work.state()).toMatchObject({ report: { sentFiles: 2 } })
     expect(everything({ ...world, chat: other })).toHaveLength(2)
+  })
+
+  test('a folder that was renamed meanwhile goes on too', async () => {
+    const world = await interrupted(3)
+    const root = `${world.root}-інша`
+    await rename(world.root, root)
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const { work, reaches } = await setup({}, { ...world, root })
+    await expect(work.unfinished()).resolves.toMatchObject({ fileCount: 2, sentFiles: 1 })
+    work.goOn()
+    await reaches('finished')
+    expect(everything(world)).toEqual(['1.txt', '2.txt', '3.txt', '4.txt'])
+    await expect(readdir(root)).resolves.toEqual(['_done', '_temp'])
+  })
+
+  test('a file is not taken for its twin that came from another folder', async () => {
+    const world = await makeWorld()
+    await writeTree(world.root, { 'Дача/3.txt': 'а' })
+    for (const name of ['Фото.zip', '4.txt']) await rm(join(world.root, name))
+    // The first folder stops before its only file gets to Telegram.
+    await interrupted(0, world)
+    const other = { ...world, root: await makeTempDir(), record: memoryRecord() }
+    await writeTree(other.root, { 'Дача/3.txt': 'б' })
+    const second = await setup({}, other)
+    await second.prepare()
+    second.work.begin(world.chat.id)
+    await second.reaches('finished')
+    expect(everything(world)).toEqual(['3.txt'])
+
+    const { work, reaches, telegram, chat } = await setup({}, world)
+    work.goOn()
+    await reaches('finished')
+    const messages = telegram.messagesIn(chat.id, 'Дача')
+    expect(new Set(messages.map(({ sha256 }) => sha256)).size).toBe(2)
   })
 
   test('between the last message and the move only the move is left', async () => {

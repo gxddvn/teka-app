@@ -71,6 +71,22 @@ test('folders and groups do not mix', () => {
   expect(journal.load('/other', CHAT).sources).toEqual([])
 })
 
+test('a folder that was renamed or moved is still the same one', () => {
+  const journal = memoryJournal()
+  journal.begin(ROOT, CHAT, plan([file('a.txt')]), '7:1')
+  journal.begin(ROOT, -2, plan([file('a.txt')]), '7:1')
+  // A folder without a stamp is known only by its path.
+  journal.begin('/third', CHAT, plan([file('c.txt')]))
+  journal.follow('/other', '8:1')
+  journal.follow('/other', null)
+  expect(journal.load('/other', CHAT).sources).toEqual([])
+  journal.follow('/other', '7:1')
+  expect(places(journal.load('/other', CHAT))).toEqual(['a.txt'])
+  expect(places(journal.load('/other', -2))).toEqual(['a.txt'])
+  expect(journal.load(ROOT, CHAT).sources).toEqual([])
+  expect(places(journal.load('/third', CHAT))).toEqual(['c.txt'])
+})
+
 describe('the same file', () => {
   test('keeps its numbers in the next plan, a changed one is new', () => {
     const journal = memoryJournal()

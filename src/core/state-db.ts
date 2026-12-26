@@ -12,6 +12,8 @@ export const MIGRATIONS: readonly string[] = [
   create table upload (
     id integer primary key,
     root text not null,
+    -- Tells the folder itself from its path, which changes when the owner renames or moves it.
+    root_stamp text,
     chat_id integer not null,
     chat_title text,
     touched_at integer not null,
@@ -63,8 +65,6 @@ export const MIGRATIONS: readonly string[] = [
     primary key (file_id, part)
   ) strict, without rowid;
 
-  -- The last caption in every topic of the group: files that come next stand under it.
-  create table caption (
   -- Messages in the groups that belong to files. They outlive the files: no other file that looks
   -- the same may ever be taken for one of these.
   create table arrived (
@@ -73,6 +73,8 @@ export const MIGRATIONS: readonly string[] = [
     primary key (chat_id, message_id)
   ) strict, without rowid;
 
+  -- The last caption in every topic of the group: files that come next stand under it.
+  create table caption (
     upload_id integer not null references upload on delete cascade,
     chat_topic_id integer not null,
     text text not null,

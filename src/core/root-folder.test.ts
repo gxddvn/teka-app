@@ -1,8 +1,8 @@
-import { chmod, symlink } from 'node:fs/promises'
+import { chmod, rename, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
-import { checkRootFolder } from './root-folder'
+import { checkRootFolder, readFolderStamp } from './root-folder'
 
 test('opens a folder and gives its name in composed Unicode', async () => {
   const root = await makeTempDir()
@@ -59,4 +59,16 @@ test('a folder without access', async () => {
   const path = join(root, 'closed')
   await chmod(path, 0o000)
   await expect(checkRootFolder(path)).resolves.toEqual({ ok: false, path, problem: 'no-access' })
+})
+
+test('a folder is known again after it was renamed, another one in its place is not', async () => {
+  const root = await makeTempDir()
+  await writeTree(root, { 'а/': '' })
+  const before = await readFolderStamp(join(root, 'а'))
+  await rename(join(root, 'а'), join(root, 'б'))
+  await writeTree(root, { 'а/': '', 'б/нове.txt': 'x' })
+  expect(before).not.toBeNull()
+  await expect(readFolderStamp(join(root, 'б'))).resolves.toBe(before)
+  await expect(readFolderStamp(join(root, 'а'))).resolves.not.toBe(before)
+  await expect(readFolderStamp(join(root, 'в'))).resolves.toBeNull()
 })

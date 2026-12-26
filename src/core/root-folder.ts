@@ -32,3 +32,19 @@ function toFolderProblem(error: unknown): FolderProblem {
   const code = (error as NodeJS.ErrnoException).code
   return code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'no-access'
 }
+
+/** Dates before that are made up by disks that do not keep them. */
+const FIRST_REAL_DATE_NS = BigInt(Date.UTC(2001, 0, 1)) * 1_000_000n
+
+/**
+ * Tells one folder from another whatever it is called: the number that the disk gave it and the
+ * moment it was made. Null when the disk does not know these.
+ */
+export async function readFolderStamp(path: string): Promise<string | null> {
+  try {
+    const { ino, birthtimeNs } = await stat(path, { bigint: true })
+    return birthtimeNs < FIRST_REAL_DATE_NS ? null : `${ino}:${birthtimeNs}`
+  } catch {
+    return null
+  }
+}
