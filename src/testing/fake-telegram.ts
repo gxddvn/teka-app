@@ -20,6 +20,8 @@ export interface FakeMessage {
   id: number
   topicId: number
   randomId: bigint
+  /** Another member of the group has sent it. */
+  isForeign?: boolean
   kind: OutgoingContent['kind']
   text?: string
   name?: string
@@ -40,6 +42,7 @@ const PART_SIZE = 512 * 1024
 const MAX_TITLE_LENGTH = 128
 const MAX_TEXT_LENGTH = 4096
 const TOPICS_PER_PAGE = 100
+const MESSAGES_PER_PAGE = 100
 const GENERAL_TOPIC_ID = 1
 
 interface ChatState {
@@ -141,6 +144,24 @@ export class FakeTelegram implements Telegram {
     const { topics, messages } = this.state(chatId)
     const ids = topics.filter((topic) => topic.title === title).map(({ id }) => id)
     return messages.filter(({ topicId }) => ids.includes(topicId))
+  }
+
+  /** Another member writes something into the topic. */
+  addForeignMessage(
+    chatId: number,
+    topicId: number,
+    message: Pick<FakeMessage, 'kind' | 'text' | 'name' | 'size'>,
+  ): void {
+    const { topics, messages } = this.state(chatId)
+    const id = this.nextId++
+    const topic = topics.find((item) => item.id === topicId)
+    if (topic) topic.lastMessageId = id
+    messages.push({ id, topicId, randomId: 0n, isForeign: true, ...message })
+  }
+
+  /** The server does not keep the numbers of messages forever. */
+  forgetRandomIds(): void {
+    this.usedRandomIds.clear()
   }
 
   /** The next call of this method fails and changes nothing on the server. */
@@ -260,17 +281,16 @@ export class FakeTelegram implements Telegram {
     })
   }
 
-  topicHistory(
+  messagesAfter(
     chatId: number,
     topicId: number,
-    limit: number,
+    messageId: number,
     options?: CallOptions,
   ): Promise<TopicMessage[]> {
-    return this.answer('topicHistory', options, () =>
+    return this.answer('messagesAfter', options, () =>
       this.state(chatId)
-        .messages.filter((message) => message.topicId === topicId)
-        .toReversed()
-        .slice(0, limit)
+        .messages.filter((message) => message.topicId === topicId && message.id > messageId)
+        .slice(0, MESSAGES_PER_PAGE)
         .map(toTopicMessage),
     )
   }
@@ -300,8 +320,9 @@ export class FakeTelegram implements Telegram {
   }
 }
 
-function toTopicMessage({ id, kind, text, name, size }: FakeMessage): TopicMessage {
-  if (kind === 'text') return { id, content: { kind, text: text ?? '' } }
-  if (kind === 'photo') return { id, content: { kind } }
-  return { id, content: { kind, name: name ?? null, size: size ?? 0 } }
+function toTopicMessage({ id, isForeign, kind, text, name, size }: FakeMessage): TopicMessage {
+  const isMine = !isForeign
+  if (kind === 'text') return { id, isMine, content: { kind, text: text ?? '' } }
+  if (kind === 'photo') return { id, isMine, content: { kind } }
+  return { id, isMine, content: { kind: 'file', name: name ?? null, size: size ?? 0 } }
 }

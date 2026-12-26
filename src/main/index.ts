@@ -67,6 +67,10 @@ app.on('activate', () => {
 const demo =
   import.meta.env.DEV && process.env['TEKA_DEMO'] ? (await import('./demo')).startDemo() : null
 
+// `pnpm probe`: a few test messages to the real Telegram. Not a part of the built app either.
+const probe =
+  import.meta.env.DEV && process.env['TEKA_PROBE'] ? (await import('./probe')).startProbe : null
+
 // Two copies would clear up each other's unpacked files.
 if (!app.requestSingleInstanceLock()) app.exit()
 app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
@@ -177,12 +181,16 @@ registerIpc(
 )
 
 // Not a top-level await: Electron fires `ready` only after this module has finished loading.
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  if (probe) {
+    await probe(connect, cipher).catch((error: unknown) => console.error('probe:', error))
+    return app.exit()
+  }
   denyPermissions(session.defaultSession)
   work.start()
   // The Keychain answers only after the app is ready.
   void account.start()
-  return createMainWindow(appUrl, closeGuard)
+  await createMainWindow(appUrl, closeGuard)
 })
 
 async function confirmClose(): Promise<boolean> {

@@ -348,7 +348,8 @@ export interface MessageSlot {
   readonly state: MessageState
   /**
    * Has to be called before the message is given to Telegram. A message whose fate is not known
-   * keeps its number, one that was refused gets a new one.
+   * keeps its number, one that was refused gets a new one. `afterId` is the newest message of the
+   * topic; the caller has made sure that this one is not among the messages before it.
    */
   start(afterId: number): MessageState
   /** Telegram has it. The id is null when only that is known. */
@@ -384,6 +385,20 @@ export class UploadRecord {
     if (!entry || entry.chatTopicId === chatTopicId) return
     this.db.prepare('update topic set chat_topic_id = ? where id = ?').run(chatTopicId, entry.id)
     entry.chatTopicId = chatTopicId
+  }
+
+  /** The message in the group belongs to a file that is known to have arrived. */
+  isTaken(messageId: number): boolean {
+    const row = this.db
+      .prepare(
+        `select 1 from message
+           join file on file.id = file_id
+           join topic on topic.id = topic_id
+           join source on source.id = source_id
+         where upload_id = ? and message_id = ?`,
+      )
+      .get(this.uploadId, messageId)
+    return row !== undefined
   }
 
   /** The topic in the group that got files of this one before; null when none did. */
@@ -444,8 +459,7 @@ export class UploadRecord {
       },
       start: (afterId) => {
         const { status, randomId } = now()
-        if (status === 'sending') return now()
-        const number = status === 'waiting' ? randomId : newRandomId()
+        const number = status === 'failed' ? newRandomId() : randomId
         return set({ status: 'sending', randomId: number, afterId })
       },
       confirm: (messageId) => void set({ ...now(), status: 'done' }, messageId),
@@ -499,8 +513,8 @@ export class UploadRecord {
       },
       start: (afterId) => {
         const last = now()
-        if (last?.status === 'sending') return last
-        return set({ text, status: 'sending', randomId: newRandomId(), afterId })
+        const randomId = last?.status === 'sending' ? last.randomId : newRandomId()
+        return set({ text, status: 'sending', randomId, afterId })
       },
       confirm: () => {
         const last = now()

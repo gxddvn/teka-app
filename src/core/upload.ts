@@ -18,6 +18,7 @@ import {
   type OutgoingContent,
   type Telegram,
   type TelegramTopic,
+  type TopicMessage,
   type UploadedFile,
   type UploadOptions,
 } from './telegram'
@@ -107,7 +108,7 @@ export async function refreshPlan(
 export interface UploadDeps {
   telegram: Pick<
     Telegram,
-    'getChat' | 'listTopics' | 'getTopic' | 'createTopic' | 'upload' | 'send'
+    'getChat' | 'listTopics' | 'getTopic' | 'createTopic' | 'upload' | 'send' | 'messagesAfter'
   >
   /** Called when every file of a source had its turn; moves it away if nothing was left behind. */
   finishSource: (source: PlannedSource, sent: ReadonlySet<TopicFile>) => Promise<SourceOutcome>
@@ -318,17 +319,12 @@ class Uploader {
         await this.sendCaption(topicId, shortenText(message.text, MAX_TEXT_LENGTH))
         return
       }
-      const { file, type } = message
+      const { file } = message
       this.update({ current: { topicId: topic.id, folder: file.folder, name: file.name } })
-      if (type === 'photo') {
-        const hasPreview = await this.uploadPhoto(topicId, topic, file)
-        if (!hasPreview) this.job.withoutPreview.push([title, ...file.folder, file.name])
-      } else if (type === 'video') {
-        await this.uploadVideo(topicId, topic, file)
-      } else {
-        const original = await this.uploadOriginal(topic, file)
-        const content: OutgoingContent = { kind: 'document', file: original }
-        await this.send(topicId, this.record.slotOf(file, 'main'), content)
+      // An earlier attempt may have got through, with only its answer lost.
+      const slot = this.record.slotOf(file, 'main')
+      if (!(await this.hasArrived(topicId, slot, lookOf(file)))) {
+        await this.uploadFile(topicId, topic, message)
       }
       this.refusalsInRow = 0
       this.job.sent.add(file)
@@ -345,10 +341,28 @@ class Uploader {
     }
   }
 
+  private async uploadFile(
+    topicId: number,
+    topic: PlannedTopic,
+    { file, type }: Extract<PlannedMessage, { kind: 'file' }>,
+  ): Promise<void> {
+    if (type === 'photo') {
+      const hasPreview = await this.uploadPhoto(topicId, topic, file)
+      if (!hasPreview) this.job.withoutPreview.push([topic.title, ...file.folder, file.name])
+    } else if (type === 'video') {
+      await this.uploadVideo(topicId, topic, file)
+    } else {
+      const original = await this.uploadOriginal(topic, file)
+      const content: OutgoingContent = { kind: 'document', file: original }
+      await this.send(topicId, this.record.slotOf(file, 'main'), content)
+    }
+  }
+
   /** Files stand under the last caption of the topic, so the same one is not needed again. */
   private async sendCaption(topicId: number, text: string): Promise<void> {
     const slot = this.record.captionSlot(topicId, text)
-    if (slot.state.status !== 'done') await this.send(topicId, slot, { kind: 'text', text })
+    if (await this.hasArrived(topicId, slot, { kind: 'text', text })) return
+    await this.send(topicId, slot, { kind: 'text', text })
   }
 
   /** False when only the original was sent. */
@@ -358,7 +372,7 @@ class Uploader {
     local: TopicFile,
   ): Promise<boolean> {
     const slot = this.record.slotOf(local, 'preview')
-    const hasPreview = slot.state.status === 'done'
+    const hasPreview = await this.hasArrived(topicId, slot, { kind: 'photo' })
     const preview = hasPreview ? null : await this.uploadPreview(local)
     // Both are on the server before the first message, so the pair stays together.
     const original = await this.uploadOriginal(topic, local)
@@ -448,26 +462,88 @@ class Uploader {
 
   /**
    * The intent is on the disk before the message leaves, and the result right after the answer.
-   * A crash in between leaves the message «sending», so nobody takes it for a new one.
+   * A crash in between leaves the message «sending», so nobody takes it for a new one. Expects
+   * that the caller has already looked for such a message in the topic.
    */
   private async send(topicId: number, slot: MessageSlot, content: OutgoingContent): Promise<void> {
     const { chatId } = this.job
     const { signal } = this
+    const look = content.kind === 'text' ? content : lookOf(content.file, content.kind)
     await this.keepPace()
     this.deps.onMessage?.()
     const { randomId } = slot.start(this.newest.get(topicId) ?? 0)
+    let mayHaveArrived = false
     try {
-      const { messageId } = await this.persist(() =>
-        this.deps.telegram.send({ chatId, topicId, randomId, content }, { signal }),
-      )
-      slot.confirm(messageId)
-      this.noteNewest(topicId, messageId)
+      await this.persist(async () => {
+        if (mayHaveArrived && (await this.findArrived(topicId, slot, look))) return
+        try {
+          const message = { chatId, topicId, randomId, content }
+          const { messageId } = await this.deps.telegram.send(message, { signal })
+          slot.confirm(messageId)
+          this.noteNewest(topicId, messageId)
+        } catch (error) {
+          if (error instanceof ConnectionLostError) mayHaveArrived = true
+          throw error
+        }
+      })
     } catch (error) {
-      // An earlier attempt did arrive, only its answer was lost.
-      if (error instanceof DuplicateMessageError) return slot.confirm(null)
-      if (error instanceof TelegramRefusal && error.code !== NO_ANSWER) slot.refuse()
+      if (error instanceof DuplicateMessageError) return this.confirmDuplicate(topicId, slot, look)
+      if (!(error instanceof TelegramRefusal)) throw error
+      if (error.code !== NO_ANSWER) slot.refuse()
+      else if (await this.persist(() => this.findArrived(topicId, slot, look))) return
       throw error
     }
+  }
+
+  /** The message is in Telegram; asks about it only when that is not known for sure. */
+  private async hasArrived(
+    topicId: number,
+    slot: MessageSlot,
+    look: TopicMessage['content'],
+  ): Promise<boolean> {
+    const { status } = slot.state
+    if (status === 'sending') return this.persist(() => this.findArrived(topicId, slot, look))
+    return status === 'done'
+  }
+
+  /**
+   * Looks for a message whose answer was lost. The number alone is not enough: nobody promises how
+   * long Telegram remembers it. Messages go one by one, so it can only be among those that came
+   * after the start, and other files with the same look are known by their ids.
+   */
+  private async findArrived(
+    topicId: number,
+    slot: MessageSlot,
+    look: TopicMessage['content'],
+  ): Promise<boolean> {
+    const { signal } = this
+    const messages = await this.deps.telegram
+      .messagesAfter(this.job.chatId, topicId, slot.state.afterId ?? 0, { signal })
+      // Not worse than without this look: the number still protects from a second message.
+      .catch(nullIfRefused)
+    const found = messages?.find(
+      ({ id, isMine, content }) => isMine && looksLike(content, look) && !this.record.isTaken(id),
+    )
+    if (!found) return false
+    slot.confirm(found.id)
+    this.noteNewest(topicId, found.id)
+    return true
+  }
+
+  /** Telegram has the message. Its id is needed too, or the next one could be taken for it. */
+  private async confirmDuplicate(
+    topicId: number,
+    slot: MessageSlot,
+    look: TopicMessage['content'],
+  ): Promise<void> {
+    const { chatId } = this.job
+    const { signal } = this
+    if (await this.persist(() => this.findArrived(topicId, slot, look))) return
+    slot.confirm(null)
+    const topic = await this.persist(() =>
+      this.deps.telegram.getTopic(chatId, topicId, { signal }).catch(nullIfRefused),
+    )
+    if (topic) this.noteNewest(topicId, topic.lastMessageId)
   }
 
   private noteNewest(topicId: number, messageId: number): void {
@@ -540,6 +616,30 @@ class Uploader {
     this.progress = { ...this.progress, ...changes }
     this.deps.onProgress?.(this.progress)
   }
+}
+
+function nullIfRefused(error: unknown): null {
+  if (error instanceof TelegramRefusal) return null
+  throw error
+}
+
+/** What the message will look like in the topic. */
+function lookOf(
+  { name, size }: Pick<UploadedFile, 'name' | 'size'>,
+  kind: Exclude<OutgoingContent['kind'], 'text'> = 'document',
+): TopicMessage['content'] {
+  return kind === 'photo' ? { kind } : { kind: 'file', name, size }
+}
+
+function looksLike(content: TopicMessage['content'], look: TopicMessage['content']): boolean {
+  if (content.kind === 'text' && look.kind === 'text') {
+    return content.text.trim() === look.text.trim()
+  }
+  if (content.kind === 'file' && look.kind === 'file') {
+    if (content.size !== look.size) return false
+    return content.name === null || content.name.normalize() === look.name?.normalize()
+  }
+  return content.kind === 'photo' && look.kind === 'photo'
 }
 
 function waitFor(reason: UploadWait['reason'], seconds: number): UploadWait {

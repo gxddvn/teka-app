@@ -18,12 +18,9 @@ export interface QrSignIn {
  * One line to Telegram: signing in and out, and the work with chats. Its methods throw the errors of src/core/telegram.ts.
  * The session gives full access to the account, so it goes only to the encrypted file.
  */
-/** Reading the history of a topic comes with resuming an upload (TEKA-024). */
-export type AccountTelegram = Omit<Telegram, 'topicHistory'>
-
 export interface TelegramConnection {
   /** Works only after signing in. */
-  telegram: AccountTelegram
+  telegram: Telegram
   signInWithQr: (options: QrSignIn) => Promise<void>
   /** Asks the server, so it also finds out that the session was ended from another device. */
   account: () => Promise<AccountInfo>

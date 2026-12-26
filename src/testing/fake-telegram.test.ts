@@ -83,16 +83,18 @@ describe('protection from duplicates', () => {
     expect(telegram.messagesIn(chat.id, 'Фото')).toHaveLength(1)
   })
 
-  test('the history of a topic shows what arrived, the newest first', async () => {
+  test('the history of a topic shows what arrived after a message, and whose it is', async () => {
     const { telegram, chat, topic, send, sendText } = setup()
-    await sendText('📁 2020', 1n)
+    const { messageId } = await sendText('📁 2020', 1n)
     const file = await telegram.upload(bytesContent('a.pdf', Buffer.from('pdf')))
     await send({ kind: 'document', file }, 2n)
-    await expect(telegram.topicHistory(chat.id, topic.id, 10)).resolves.toMatchObject([
-      { content: { kind: 'document', name: 'a.pdf', size: 3 } },
-      { content: { kind: 'text', text: '📁 2020' } },
+    telegram.addForeignMessage(chat.id, topic.id, { kind: 'photo' })
+    await expect(telegram.messagesAfter(chat.id, topic.id, 0)).resolves.toMatchObject([
+      { isMine: true, content: { kind: 'text', text: '📁 2020' } },
+      { isMine: true, content: { kind: 'file', name: 'a.pdf', size: 3 } },
+      { isMine: false, content: { kind: 'photo' } },
     ])
-    await expect(telegram.topicHistory(chat.id, topic.id, 1)).resolves.toHaveLength(1)
+    await expect(telegram.messagesAfter(chat.id, topic.id, messageId)).resolves.toHaveLength(2)
   })
 })
 
