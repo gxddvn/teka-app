@@ -184,15 +184,15 @@ export const texts = {
     start: 'Обробити',
     safe: 'Teka розпакує архіви в папку _temp і покаже, що в яку гілку піде. У Telegram на цьому кроці нічого не надсилається.',
     unfinished: 'Незавершене перенесення',
-    unfinishedIn: (chatTitle: string | null) =>
-      chatTitle === null ? 'З цієї папки у вашу групу' : `З цієї папки у групу «${chatTitle}»`,
-    unfinishedFiles: (sent: number, total: number) =>
-      sent === total
-        ? 'Усе вже в Telegram, лишилося перенести його в _done.'
-        : `Лишилося надіслати ${formatCount(total - sent, FILES)}.${sent > 0 ? ` Ще ${formatNumber(sent)} з тих самих папок і архівів уже в Telegram.` : ''}`,
+    unfinishedInGroup: 'У вашу групу',
+    unfinishedFiles: (sent: number, total: number) => {
+      if (sent === total) return 'Усе вже в Telegram, лишилося перенести його в _done'
+      const left = `Лишилося надіслати ${formatCount(total - sent, FILES)}`
+      return sent === 0 ? left : `${left}, ще ${formatNumber(sent)} уже в Telegram`
+    },
     goOn: 'Продовжити',
     remembers:
-      'Teka памʼятає, що вже надіслано: удруге воно не піде. «Обробити» спершу покаже план, а «Продовжити» одразу надішле решту.',
+      'Teka памʼятає, що вже надіслано, і вдруге цього не пошле. «Обробити» спершу покаже план.',
     problems: {
       ...FOLDER_PROBLEMS,
       'read-only':

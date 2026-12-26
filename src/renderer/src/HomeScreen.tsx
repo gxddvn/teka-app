@@ -61,6 +61,13 @@ export function HomeScreen({
         <ErrorNote error={error} />
         {/* The folder itself has a newer word about the same trouble. */}
         <ErrorNote error={folderError ?? (problem && texts.home.problems[problem])} />
+        {unfinished && (
+          <Unfinished
+            upload={unfinished}
+            isReady={telegram !== null && !telegram.chosen.loading}
+            onGoOn={() => onGoOn(unfinished.chatId)}
+          />
+        )}
         <Pick
           icon="folder"
           label={texts.home.from}
@@ -76,19 +83,8 @@ export function HomeScreen({
         ) : (
           <Pick icon="plane" label={texts.home.to} title={texts.account.connecting} isStatus />
         )}
-        {unfinished && <Unfinished upload={unfinished} />}
         <p className="quiet">{unfinished ? texts.home.remembers : texts.home.safe}</p>
         <div className="actions">
-          {unfinished && (
-            <button
-              type="button"
-              className="go"
-              disabled={!telegram || telegram.chosen.loading}
-              onClick={() => onGoOn(unfinished.chatId)}
-            >
-              {texts.home.goOn}
-            </button>
-          )}
           <button
             type="button"
             className={unfinished ? undefined : 'go'}
@@ -114,13 +110,25 @@ export function HomeScreen({
   )
 }
 
-function Unfinished({ upload }: { upload: UnfinishedUpload }) {
+interface UnfinishedProps {
+  upload: UnfinishedUpload
+  isReady: boolean
+  onGoOn: () => void
+}
+
+/** Stands above everything else: this is what the owner has most likely come back for. */
+function Unfinished({ upload, isReady, onGoOn }: UnfinishedProps) {
   const { chatTitle, fileCount, sentFiles } = upload
   return (
-    <section className="pane" aria-label={texts.home.unfinished}>
-      <h2>{texts.home.unfinished}</h2>
-      <p>{texts.home.unfinishedIn(chatTitle)}</p>
-      <p className="note number">{texts.home.unfinishedFiles(sentFiles, fileCount)}</p>
+    <section className="pane pick" aria-label={texts.home.unfinished}>
+      <div>
+        <span>{texts.home.unfinished}</span>
+        <b>{chatTitle ?? texts.home.unfinishedInGroup}</b>
+        <span>{texts.home.unfinishedFiles(sentFiles, fileCount)}</span>
+      </div>
+      <button type="button" className="go" disabled={!isReady} onClick={onGoOn}>
+        {texts.home.goOn}
+      </button>
     </section>
   )
 }
