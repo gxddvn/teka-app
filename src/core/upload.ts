@@ -118,6 +118,11 @@ export interface UploadDeps {
   makeThumbnail: (videoPath: string) => Promise<Uint8Array | null>
   /** Called on every change; a copy that the receiver may keep. */
   onProgress?: (progress: UploadProgress) => void
+  /**
+   * The least time between two messages, in milliseconds. Telegram does not say how many it takes
+   * for spam, so the app does not go as fast as it could. Large files take longer than that anyway.
+   */
+  messageGap?: number
   /** Waits for so many milliseconds; replaced in tests. */
   pause?: (ms: number, signal: AbortSignal) => Promise<void>
 }
@@ -164,6 +169,7 @@ class Uploader {
   private readonly pause: NonNullable<UploadDeps['pause']>
   private progress: UploadProgress
   private refusalsInRow = 0
+  private lastMessageAt = -Infinity
 
   constructor(
     private readonly job: UploadJob,
@@ -235,8 +241,18 @@ class Uploader {
     this.signal.throwIfAborted()
   }
 
+  /** A new topic is a message too. */
+  private async keepPace(): Promise<void> {
+    const gap = this.deps.messageGap ?? 0
+    // The clock of the Mac may be moved back, and that must not turn into a long silence.
+    const left = Math.min(this.lastMessageAt + gap - Date.now(), gap)
+    if (left > 0) await this.pause(left, this.signal)
+    this.lastMessageAt = Date.now()
+  }
+
   private async openTopic(title: string): Promise<number> {
     const { signal } = this
+    await this.keepPace()
     try {
       const { state, topic } = await this.persist(() => this.topics.open(title, { signal }))
       if (state === 'closed' || !topic) throw new TopicLost('topic-closed')
@@ -392,6 +408,7 @@ class Uploader {
 
   private async send(topicId: number, randomId: bigint, content: OutgoingContent): Promise<void> {
     const { chatId } = this.job
+    await this.keepPace()
     try {
       await this.persist(() =>
         this.deps.telegram.send({ chatId, topicId, randomId, content }, { signal: this.signal }),

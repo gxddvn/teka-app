@@ -34,7 +34,7 @@ import { UploadPace } from './upload-pace'
 export interface WorkServiceDeps
   extends
     Pick<PrepareDeps, 'freeSpace'>,
-    Pick<UploadDeps, 'makePreview' | 'makeThumbnail' | 'pause'> {
+    Pick<UploadDeps, 'makePreview' | 'makeThumbnail' | 'messageGap' | 'pause'> {
   account: Pick<AccountService, 'use'>
   currentFolder: () => Promise<FolderResult | null>
   rules: () => UploadRules
@@ -212,7 +212,7 @@ export class WorkService {
   }
 
   private async send(prepared: Prepared, job: UploadJob, signal: AbortSignal): Promise<void> {
-    const { account, makePreview, makeThumbnail, pause } = this.deps
+    const { account, makePreview, makeThumbnail, messageGap, pause } = this.deps
     const pace = new UploadPace(this.deps.log)
     let report: UploadReport | null = null
     try {
@@ -234,6 +234,7 @@ export class WorkService {
               pace.note(progress)
               if (this.current.step === 'moving') this.set({ ...this.current, progress })
             },
+            ...(messageGap === undefined ? {} : { messageGap }),
             ...(pause ? { pause } : {}),
           },
           signal,

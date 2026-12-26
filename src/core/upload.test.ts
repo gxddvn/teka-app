@@ -545,6 +545,52 @@ describe('videos', () => {
 })
 
 describe('limits and the connection', () => {
+  test('messages and new topics never follow each other faster than allowed', async () => {
+    vi.useFakeTimers({ now: 0, toFake: ['Date'] })
+    try {
+      const { upload, telegram, chat } = await setup({
+        'А/1.jpg': '1',
+        'А/2.txt': '2',
+        'Б/3.txt': '3',
+      })
+      const at: number[] = []
+      for (const method of ['createTopic', 'send'] as const) {
+        const original = telegram[method].bind(telegram) as (...args: unknown[]) => Promise<never>
+        telegram[method] = (...args: unknown[]) => {
+          at.push(Date.now())
+          return original(...args)
+        }
+      }
+      const pause = (ms: number) => {
+        vi.setSystemTime(Date.now() + ms)
+        return Promise.resolve()
+      }
+      await expect(upload({ messageGap: 1000, pause })).resolves.toMatchObject({ sentFiles: 3 })
+      // Two topics, a photo with its preview and two files.
+      expect(telegram.topicsOf(chat.id)).toHaveLength(3)
+      expect(at).toEqual([0, 1000, 2000, 3000, 4000, 5000])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('time that a file took to upload counts too', async () => {
+    vi.useFakeTimers({ now: 0, toFake: ['Date'] })
+    try {
+      const { upload, telegram, pauses } = await setup({ 'А/1.txt': '1', 'А/2.txt': '2' })
+      const original = telegram.upload.bind(telegram)
+      telegram.upload = (file, options) => {
+        vi.setSystemTime(Date.now() + 700)
+        return original(file, options)
+      }
+      await upload({ messageGap: 1000 })
+      // The clock stands still during a pause here, so the second one is as long as the first.
+      expect(pauses).toEqual([300, 300])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('waits exactly as long as Telegram asks and does not send the file again', async () => {
     const { upload, telegram, pauses, progress, topic } = await setup({ 'А/1.txt': '1' })
     telegram.failNext('send', new FloodWaitError(37))
