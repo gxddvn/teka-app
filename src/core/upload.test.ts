@@ -280,6 +280,7 @@ test('a pause holds the next message and the next part of a file', async () => {
 describe('a group that does not fit', () => {
   test.each([
     [{ kind: 'channel', hasTopics: false }, 'channel'],
+    [{ isMine: false }, 'not-mine'],
     [{ kind: 'basic-group', hasTopics: false }, 'basic-group'],
     [{ hasTopics: false }, 'topics-off'],
     [{ canManageTopics: false }, 'no-topic-rights'],

@@ -26,6 +26,7 @@ export const FAMILY_CHAT: TelegramChat = {
   id: -1001,
   title: 'Сімейний архів',
   kind: 'supergroup',
+  isMine: true,
   hasTopics: true,
   canManageTopics: true,
   canSendFiles: true,

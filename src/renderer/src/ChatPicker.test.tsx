@@ -11,7 +11,7 @@ import { FAMILY_CHAT, installFakeApi } from './testing/fake-api'
 const CHATS: TelegramChat[] = [
   FAMILY_CHAT,
   { ...FAMILY_CHAT, id: -1002, title: 'Їжа', hasTopics: false },
-  { ...FAMILY_CHAT, id: -1003, title: 'Новини', kind: 'channel', hasTopics: false },
+  { ...FAMILY_CHAT, id: -1003, title: 'Дача', kind: 'basic-group', hasTopics: false },
 ]
 
 function setup(api: Partial<TekaApi<File>> = {}) {
@@ -31,13 +31,13 @@ const rows = async () => {
 
 afterEach(cleanup)
 
-test('shows groups and channels with their kind', async () => {
+test('shows groups with their kind', async () => {
   setup()
   await openPicker()
   expect(await rows()).toEqual([
     ['Сімейний архів', texts.chat.kinds.withTopics],
     ['Їжа', texts.chat.kinds.supergroup],
-    ['Новини', texts.chat.kinds.channel],
+    ['Дача', texts.chat.kinds['basic-group']],
   ])
 })
 
@@ -97,6 +97,7 @@ test('when Telegram does not answer about the group, the window offers to ask ag
 
 test.each<[ChatObstacle, Partial<TelegramChat>]>([
   ['channel', { kind: 'channel', hasTopics: false }],
+  ['not-mine', { isMine: false }],
   ['basic-group', { kind: 'basic-group', hasTopics: false }],
   ['topics-off', { hasTopics: false }],
   ['no-topic-rights', { canManageTopics: false }],

@@ -1,3 +1,4 @@
+import { isOwnGroup } from '../core/chat-check'
 import type { TelegramChat } from '../core/telegram'
 import type { ChatListResult, ChatResult, TopicListResult } from '../core/types'
 import type { AccountService } from './account-service'
@@ -15,9 +16,11 @@ export interface ChatServiceDeps {
 export class ChatService {
   constructor(private readonly deps: ChatServiceDeps) {}
 
+  /** Only groups of the owner: nothing can go to a wrong place that is not on the list. */
   async list(): Promise<ChatListResult> {
     try {
-      return { ok: true, chats: await this.deps.account.use((telegram) => telegram.listChats()) }
+      const chats = await this.deps.account.use((telegram) => telegram.listChats())
+      return { ok: true, chats: chats.filter(isOwnGroup) }
     } catch (error) {
       return { ok: false, problem: toTelegramProblem(error) }
     }

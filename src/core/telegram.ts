@@ -13,6 +13,8 @@ export interface TelegramChat {
   id: number
   title: string
   kind: ChatKind
+  /** This account owns the chat: it has created it or was made its owner. */
+  isMine: boolean
   /** Topics are switched on. */
   hasTopics: boolean
   canManageTopics: boolean

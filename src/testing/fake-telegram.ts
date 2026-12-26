@@ -70,6 +70,7 @@ export class FakeTelegram implements Telegram {
       id: -this.nextId++,
       title: 'Архів',
       kind: 'supergroup',
+      isMine: true,
       hasTopics: true,
       canManageTopics: true,
       canSendFiles: true,

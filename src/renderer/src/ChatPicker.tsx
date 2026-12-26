@@ -13,7 +13,7 @@ interface ChatPickerProps {
 
 type Listing = ChatListResult | 'loading' | 'crashed'
 
-/** Groups and channels of the account with a search by name. */
+/** Groups that the owner has created, with a search by name. */
 export function ChatPicker({ onPick, onBack }: ChatPickerProps) {
   const [attempt, setAttempt] = useState(0)
   const [listing, setListing] = useState<Listing>('loading')

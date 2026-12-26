@@ -105,6 +105,23 @@ describe('the list of chats', () => {
   })
 })
 
+test('tells an own group from the others, where even an admin is a guest', async () => {
+  const { respondWith, telegram } = setup()
+  const adminRights: tl.RawChatAdminRights = { _: 'chatAdminRights', manageTopics: true }
+  respondWith(
+    'messages.getDialogs',
+    dialogs([
+      channel({ id: 5, creator: true }),
+      channel({ id: 6 }),
+      channel({ id: 7, adminRights }),
+      basicGroup({ id: 9, creator: true }),
+      basicGroup({ id: 10 }),
+    ]),
+  )
+  const chats = await telegram.listChats()
+  expect(chats.map(({ isMine }) => isMine)).toEqual([true, false, false, true, false])
+})
+
 describe('rights in a group', () => {
   const adminRights = (changes: Partial<tl.RawChatAdminRights>): tl.RawChatAdminRights => ({
     _: 'chatAdminRights',

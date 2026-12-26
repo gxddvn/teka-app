@@ -15,15 +15,12 @@ async function setup() {
   return { settings, telegram, family, news, launch, chats: launch() }
 }
 
-test('lists groups and channels', async () => {
-  const { chats } = await setup()
-  await expect(chats.list()).resolves.toMatchObject({
-    ok: true,
-    chats: [
-      { title: 'Сімейний архів', kind: 'supergroup' },
-      { title: 'Новини', kind: 'channel' },
-    ],
-  })
+test('lists only the groups that this account has created', async () => {
+  const { chats, telegram } = await setup()
+  telegram.addChat({ title: 'Дача', kind: 'basic-group', hasTopics: false })
+  telegram.addChat({ title: 'Робота', isMine: false })
+  const result = await chats.list()
+  expect(result.ok && result.chats.map(({ title }) => title)).toEqual(['Сімейний архів', 'Дача'])
 })
 
 test('nothing is chosen at first', async () => {

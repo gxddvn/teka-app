@@ -78,6 +78,8 @@ export type TopicListResult =
 
 /** Why files cannot go to the chosen chat. */
 export type ChatObstacle =
+  /** Somebody else owns the group. */
+  | 'not-mine'
   | 'channel'
   | 'basic-group'
   /** A supergroup with topics switched off. */

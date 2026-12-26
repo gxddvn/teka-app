@@ -275,6 +275,7 @@ function toChat(chat: Chat): TelegramChat | null {
     id: chat.id,
     title: chat.title,
     kind,
+    isMine: isCreator,
     hasTopics: chat.isForum,
     canManageTopics:
       isCreator ||

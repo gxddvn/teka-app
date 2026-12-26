@@ -30,10 +30,16 @@ export function startDemo(): Demo {
   telegram.addTopic(-1001, { title: 'Фото' })
   telegram.addTopic(-1001, { title: 'Документи', isClosed: true })
   telegram.addChat({ id: -1002, title: 'Сусіди', hasTopics: false })
-  telegram.addChat({ id: -1003, title: 'Новини району', kind: 'channel', hasTopics: false })
+  telegram.addChat({
+    id: -1003,
+    title: 'Новини району',
+    kind: 'channel',
+    isMine: false,
+    hasTopics: false,
+  })
   telegram.addChat({ id: -1004, title: 'Дача', kind: 'basic-group', hasTopics: false })
-  telegram.addChat({ id: -1005, title: 'Робота', canManageTopics: false })
-  telegram.addChat({ id: -1006, title: 'Клуб мандрівників', canSendFiles: false })
+  telegram.addChat({ id: -1005, title: 'Робота', isMine: false, canManageTopics: false })
+  telegram.addChat({ id: -1006, title: 'Клуб мандрівників', isMine: false })
 
   // From time to time the server asks to wait, as the real one does.
   const send = telegram.send.bind(telegram)
