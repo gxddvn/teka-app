@@ -125,6 +125,52 @@ test('the folder is looked at again when the owner comes back to the window', as
   expect(await screen.findByText('2 архіви й 1 папка чекають')).toBeTruthy()
 })
 
+describe('an upload that was not finished', () => {
+  const OTHER = -2001
+  const unfinished = { chatId: OTHER, chatTitle: 'Дача', fileCount: 5, sentFiles: 2 }
+  const ready = {
+    ...withFolder,
+    selectedChat: () => Promise.resolve({ ok: true as const, chat: FAMILY_CHAT }),
+    unfinishedUpload: () => Promise.resolve(unfinished),
+  }
+  const pane = async () =>
+    (await screen.findByRole('region', { name: texts.home.unfinished })).textContent
+
+  test('is shown, and one button goes on with it in its own group', async () => {
+    const goOn = vi.fn(() => Promise.resolve())
+    const selectChat = vi.fn(() => new Promise<never>(() => undefined))
+    setup({ ...ready, goOn, selectChat })
+    expect(await pane()).toContain('у групу «Дача»')
+    expect(await pane()).toContain('Лишилося надіслати 3 файли. Ще 2 з тих самих')
+    expect(screen.getByText(texts.home.remembers)).toBeTruthy()
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: texts.home.goOn })
+    await waitFor(() => expect(button.disabled).toBe(false))
+    await userEvent.click(button)
+    expect(goOn).toHaveBeenCalledOnce()
+    expect(selectChat).toHaveBeenCalledExactlyOnceWith(OTHER)
+  })
+
+  test('does not choose the same group twice', async () => {
+    const goOn = vi.fn(() => Promise.resolve())
+    const selectChat = vi.fn()
+    const same = { ...unfinished, chatId: FAMILY_CHAT.id, chatTitle: null, sentFiles: 5 }
+    setup({ ...ready, goOn, selectChat, unfinishedUpload: () => Promise.resolve(same) })
+    expect(await pane()).toContain('З цієї папки у вашу групуУсе вже в Telegram')
+    await userEvent.click(await button(texts.home.goOn))
+    expect(goOn).toHaveBeenCalledOnce()
+    expect(selectChat).not.toHaveBeenCalled()
+  })
+
+  test('is not mentioned when there is none or when nobody can tell', async () => {
+    const unfinishedUpload = vi.fn(() => Promise.reject(new Error('boom')))
+    setup({ ...ready, unfinishedUpload })
+    await waitFor(() => expect(unfinishedUpload).toHaveBeenCalled())
+    expect(await screen.findByText(texts.home.safe)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: texts.home.goOn })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
 describe('the start', () => {
   const ready = {
     ...withFolder,
@@ -137,7 +183,7 @@ describe('the start', () => {
     const start = await button(texts.home.start)
     await waitFor(() => expect(start.disabled).toBe(false))
     await userEvent.click(start)
-    expect(prepare).toHaveBeenCalledOnce()
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id)
   })
 
   test.each<[string, Partial<TekaApi<File>>]>([

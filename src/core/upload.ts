@@ -17,6 +17,7 @@ import {
   TelegramRefusal,
   type OutgoingContent,
   type Telegram,
+  type TelegramTopic,
   type UploadedFile,
   type UploadOptions,
 } from './telegram'
@@ -53,11 +54,15 @@ export interface UploadJob {
   withoutCaption: string[][]
 }
 
-export function newJob(chatId: number, plan: UploadPlan): UploadJob {
+export function newJob(
+  chatId: number,
+  plan: UploadPlan,
+  sent: Iterable<TopicFile> = [],
+): UploadJob {
   return {
     chatId,
     plan,
-    sent: new Set(),
+    sent: new Set(sent),
     outcomes: plan.sources.map(() => null),
     withoutPreview: [],
     withoutCaption: [],
@@ -100,7 +105,10 @@ export async function refreshPlan(
 }
 
 export interface UploadDeps {
-  telegram: Pick<Telegram, 'getChat' | 'listTopics' | 'createTopic' | 'upload' | 'send'>
+  telegram: Pick<
+    Telegram,
+    'getChat' | 'listTopics' | 'getTopic' | 'createTopic' | 'upload' | 'send'
+  >
   /** Called when every file of a source had its turn; moves it away if nothing was left behind. */
   finishSource: (source: PlannedSource, sent: ReadonlySet<TopicFile>) => Promise<SourceOutcome>
   /** Resolves at once, or when the owner ends the pause. */
@@ -223,11 +231,16 @@ class Uploader {
   }
 
   private async uploadTopic(topic: PlannedTopic): Promise<void> {
-    const messages = unsentMessages(topic, this.job.sent)
-    if (messages.length === 0) return
+    const { sent } = this.job
+    if (filesOf(topic).length === 0) return
+    let messages = unsentMessages(topic, sent)
     let passed = 0
     try {
-      const topicId = await this.openTopic(topic)
+      const known = await this.findKnownTopic(topic)
+      // The topic may have been deleted, and then its files are not sent any more.
+      messages = unsentMessages(topic, sent)
+      if (messages.length === 0) return
+      const topicId = await this.openTopic(topic, known)
       for (const message of messages) {
         await this.passGate()
         await this.uploadMessage(topicId, topic, message)
@@ -239,6 +252,24 @@ class Uploader {
         if (message.kind === 'file') this.fail(topic, message.file, error.reason)
       }
     }
+  }
+
+  /** The topic that got files of this one before, whatever it is called now. */
+  private async findKnownTopic(planned: PlannedTopic): Promise<TelegramTopic | null> {
+    const topicId = this.record.topicOf(planned)
+    if (topicId === null) return null
+    const { chatId, sent } = this.job
+    const { signal } = this
+    const topic = await this.askAboutTopic(() =>
+      this.deps.telegram.getTopic(chatId, topicId, { signal }),
+    )
+    if (topic) return topic
+    const lost = filesOf(planned).filter((file) => sent.has(file))
+    this.record.forgetTopic(planned)
+    for (const file of lost) sent.delete(file)
+    const bytes = lost.reduce((sum, { size }) => sum + size, 0)
+    this.update(plus(this.progress, planned.id, { files: -lost.length, bytes: -bytes }))
+    return null
   }
 
   private async passGate(): Promise<void> {
@@ -255,15 +286,20 @@ class Uploader {
     this.lastMessageAt = Date.now()
   }
 
-  private async openTopic(planned: PlannedTopic): Promise<number> {
+  private async openTopic(planned: PlannedTopic, known: TelegramTopic | null): Promise<number> {
     const { signal } = this
-    await this.keepPace()
+    if (known === null) await this.keepPace()
+    const topic =
+      known ?? (await this.askAboutTopic(() => this.topics.open(planned.title, { signal }))).topic
+    if (!topic || topic.isClosed) throw new TopicLost('topic-closed')
+    this.record.rememberTopic(planned, topic.id)
+    this.noteNewest(topic.id, topic.lastMessageId)
+    return topic.id
+  }
+
+  private async askAboutTopic<T>(request: () => Promise<T>): Promise<T> {
     try {
-      const { state, topic } = await this.persist(() => this.topics.open(planned.title, { signal }))
-      if (state === 'closed' || !topic) throw new TopicLost('topic-closed')
-      this.record.rememberTopic(planned, topic.id)
-      this.noteNewest(topic.id, topic.lastMessageId)
-      return topic.id
+      return await this.persist(request)
     } catch (error) {
       if (!(error instanceof TelegramRefusal)) throw error
       await this.checkChat()
@@ -481,10 +517,9 @@ class Uploader {
   private async explainRefusal(topicId: number): Promise<void> {
     const { signal } = this
     await this.checkChat()
-    const topics = await this.persist(() =>
-      this.deps.telegram.listTopics(this.job.chatId, { signal }),
+    const topic = await this.persist(() =>
+      this.deps.telegram.getTopic(this.job.chatId, topicId, { signal }),
     )
-    const topic = topics.find(({ id }) => id === topicId)
     if (!topic) throw new TopicLost('topic-gone')
     if (topic.isClosed) throw new TopicLost('topic-closed')
     this.refusalsInRow += 1

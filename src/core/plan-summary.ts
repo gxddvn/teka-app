@@ -7,6 +7,7 @@ import type {
   ScanWarning,
   SourceSummary,
   TopicContents,
+  TopicFile,
   UploadPlan,
 } from './types'
 import type { UploadRules } from './upload-rules'
@@ -15,12 +16,14 @@ export function summarizePlan(
   plan: UploadPlan,
   warnings: ScanWarning[],
   rules: UploadRules,
+  sent: ReadonlySet<TopicFile> = new Set(),
 ): PlanSummary {
   const topics = plannedTopics(plan)
   return {
     sources: summarizeSources(plan.sources),
     fileCount: topics.reduce((sum, topic) => sum + topic.fileCount, 0),
     size: topics.reduce((sum, topic) => sum + topic.size, 0),
+    sentFiles: topics.flatMap(filesOf).filter((file) => sent.has(file)).length,
     skipped: plan.skipped.map(({ topic, file, reason }) => ({
       path: [topic, ...file.folder, file.name],
       size: file.size,

@@ -68,6 +68,14 @@ test('shows the topics under the archive or folder they come from', async () => 
   expect(panes.map((pane) => plain(pane)?.includes(texts.plan.staysHere))).toEqual([true, false])
 })
 
+test('says how much of the plan is in Telegram already', async () => {
+  setup({ plan: { ...PLAN, sentFiles: 1200 } })
+  await screen.findByRole('heading', { name: texts.plan.title })
+  expect(plain(document.querySelector('.inside'))).toContain(
+    '1 200 уже в Telegram, удруге не підуть',
+  )
+})
+
 test('a topic opens down to its files and closes again', async () => {
   const topicFiles = vi.fn(() =>
     Promise.resolve({

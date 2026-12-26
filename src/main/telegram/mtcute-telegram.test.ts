@@ -295,6 +295,21 @@ describe('topics', () => {
     await expect(telegram.listTopics(chatId)).resolves.toMatchObject([{ id: 7, isClosed: true }])
   })
 
+  test('one is asked about by its id, and a deleted one is not a topic', async () => {
+    const { respondWith, telegram, chatId } = await setupForum()
+    respondWith('messages.getForumTopicsByID', ({ topics }) =>
+      page(topics.map((id) => (id === 7 ? forumTopic(id) : { _: 'forumTopicDeleted', id }))),
+    )
+    await expect(telegram.getTopic(chatId, 7)).resolves.toEqual({
+      id: 7,
+      lastMessageId: 1007,
+      title: 'Гілка 7',
+      isClosed: false,
+      createdAt: 7000,
+    })
+    await expect(telegram.getTopic(chatId, 8)).resolves.toBeNull()
+  })
+
   test('a new one is known by the message that opens it', async () => {
     const { respondWith, telegram, chatId } = await setupForum()
     respondWith('messages.createForumTopic', ({ title }) => ({

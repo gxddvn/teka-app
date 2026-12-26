@@ -5,6 +5,7 @@ import type {
   FolderResult,
   TopicContents,
   TopicListResult,
+  UnfinishedUpload,
   WorkState,
 } from '../core/types'
 
@@ -40,8 +41,14 @@ export interface IpcContract {
   'chat:topics': { args: [chatId: number]; result: TopicListResult }
   'work:state': { args: []; result: WorkState }
   /** Unpacks the archives of the open folder and makes the plan; steps come as `work:changed`. */
-  'work:prepare': { args: []; result: void }
+  'work:prepare': { args: [chatId: number]; result: void }
   /** Leaves the plan or the report, or stops the preparation. */
+  /** The same preparation once more, after there was no space for it. */
+  'work:prepare-again': { args: []; result: void }
+  /** Goes on with the unfinished upload of the open folder. */
+  'work:go-on': { args: []; result: void }
+  /** What an earlier launch has not finished in the open folder. */
+  'work:unfinished': { args: []; result: UnfinishedUpload | null }
   'work:cancel': { args: []; result: void }
   /** Sends the plan that is on the screen. */
   'work:begin': { args: [chatId: number]; result: void }
@@ -90,7 +97,10 @@ export interface TekaApi<TFile = unknown> {
   workState(): Promise<WorkState>
   /** Every change after the subscription. Returns the function that ends it. */
   onWorkState(listener: (state: WorkState) => void): () => void
-  prepare(): Promise<void>
+  prepare(chatId: number): Promise<void>
+  prepareAgain(): Promise<void>
+  goOn(): Promise<void>
+  unfinishedUpload(): Promise<UnfinishedUpload | null>
   cancelWork(): Promise<void>
   beginUpload(chatId: number): Promise<void>
   pauseUpload(): Promise<void>

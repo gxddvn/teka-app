@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { filesOf } from './plan'
 import { sourceId, type KnownTitles, type SourceId } from './sources'
 import { inTransaction } from './state-db'
 import type {
@@ -10,6 +11,7 @@ import type {
   SourceOutcome,
   StayReason,
   TopicFile,
+  UnfinishedUpload,
 } from './types'
 
 export type MessageStatus =
@@ -62,15 +64,6 @@ export interface KnownSource extends SourceId {
   outcome: StayReason | null
   topics: KnownTopic[]
   files: KnownFile[]
-}
-
-/** An upload that is not finished, for the owner. */
-export interface UnfinishedUpload {
-  chatId: number
-  /** Null when Telegram had no time to tell it. */
-  chatTitle: string | null
-  fileCount: number
-  sentFiles: number
 }
 
 /**
@@ -391,6 +384,43 @@ export class UploadRecord {
     if (!entry || entry.chatTopicId === chatTopicId) return
     this.db.prepare('update topic set chat_topic_id = ? where id = ?').run(chatTopicId, entry.id)
     entry.chatTopicId = chatTopicId
+  }
+
+  /** The topic in the group that got files of this one before; null when none did. */
+  topicOf(topic: PlannedTopic): number | null {
+    return this.topics.get(topic)?.chatTopicId ?? null
+  }
+
+  /**
+   * The topic was deleted in Telegram together with everything in it, so nothing of it is sent.
+   * The numbers are new: Telegram remembers the old ones, though the messages are gone.
+   */
+  forgetTopic(topic: PlannedTopic): void {
+    const entry = this.topics.get(topic)
+    if (!entry || entry.chatTopicId === null) return
+    const { chatTopicId } = entry
+    const files = filesOf(topic).flatMap((file) => this.files.get(file) ?? [])
+    inTransaction(this.db, () => {
+      this.db.prepare('update topic set chat_topic_id = null where id = ?').run(entry.id)
+      // Earlier versions of changed files were there too.
+      this.db.prepare('delete from file where topic_id = ? and not is_planned').run(entry.id)
+      this.db
+        .prepare('delete from caption where upload_id = ? and chat_topic_id = ?')
+        .run(this.uploadId, chatTopicId)
+      const reset = this.db.prepare(
+        `update message set status = 'waiting', random_id = ?, after_id = null, message_id = null
+         where file_id = ? and part = ?`,
+      )
+      for (const file of files) {
+        for (const part of Object.keys(file.states) as MessagePart[]) {
+          const state = waitingState()
+          reset.run(String(state.randomId), file.id, part)
+          file.states[part] = state
+        }
+      }
+    })
+    entry.chatTopicId = null
+    this.captions.delete(chatTopicId)
   }
 
   slotOf(file: TopicFile, part: MessagePart): MessageSlot {

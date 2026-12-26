@@ -21,6 +21,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'cancelWork',
     'changeAppKey',
     'chooseFolder',
+    'goOn',
     'lastFolder',
     'listChats',
     'listTopics',
@@ -29,6 +30,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'openDroppedFolder',
     'pauseUpload',
     'prepare',
+    'prepareAgain',
     'resumeUpload',
     'retryUpload',
     'saveAppKey',
@@ -38,6 +40,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'signIn',
     'signOut',
     'topicFiles',
+    'unfinishedUpload',
     'workState',
   ])
 })
@@ -60,7 +63,10 @@ test('every action calls its own channel', async () => {
   await api.selectedChat()
   await api.listTopics(-100)
   await api.workState()
-  await api.prepare()
+  await api.prepare(-100)
+  await api.prepareAgain()
+  await api.goOn()
+  await api.unfinishedUpload()
   await api.cancelWork()
   await api.beginUpload(-100)
   await api.pauseUpload()
@@ -84,7 +90,10 @@ test('every action calls its own channel', async () => {
     ['chat:selected'],
     ['chat:topics', -100],
     ['work:state'],
-    ['work:prepare'],
+    ['work:prepare', -100],
+    ['work:prepare-again'],
+    ['work:go-on'],
+    ['work:unfinished'],
     ['work:cancel'],
     ['work:begin', -100],
     ['work:pause'],

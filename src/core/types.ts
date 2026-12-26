@@ -320,6 +320,8 @@ export interface PlanSummary {
   sources: SourceSummary[]
   fileCount: number
   size: number
+  /** How many of these files an earlier upload has already sent. */
+  sentFiles: number
   skipped: SkippedSummary[]
   warnings: ScanWarning[]
   /** Something in the root cannot be sent and stays there, whatever happens to the rest. */
@@ -331,6 +333,15 @@ export interface PlanSummary {
 export interface TopicContents {
   files: { folder: string[]; name: string; size: number }[]
   total: number
+}
+
+/** An upload that was not finished in an earlier launch. */
+export interface UnfinishedUpload {
+  chatId: number
+  /** Null when Telegram had no time to tell it. */
+  chatTitle: string | null
+  fileCount: number
+  sentFiles: number
 }
 
 export interface PrepareProgress {

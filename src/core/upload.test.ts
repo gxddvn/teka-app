@@ -400,6 +400,60 @@ describe('problems with topics', () => {
   })
 })
 
+describe('a topic that has got some of its files before', () => {
+  async function halfSent() {
+    const world = await setup({ 'А/1.txt': '1', 'А/2.txt': '2' })
+    const { upload, telegram, chat } = world
+    await upload({
+      onMessage: () => {
+        if (telegram.messagesIn(chat.id, 'А').length === 1) {
+          telegram.failNext('send', new TelegramRefusal('MEDIA_INVALID'))
+        }
+      },
+    })
+    expect(telegram.messagesIn(chat.id, 'А')).toHaveLength(1)
+    return { ...world, topicId: telegram.topicsOf(chat.id).at(-1)?.id ?? 0 }
+  }
+
+  test('gets the rest even under another name', async () => {
+    const { retry, telegram, chat, topic, topicId } = await halfSent()
+    telegram.renameTopic(chat.id, topicId, 'Дача 2019')
+    telegram.addTopic(chat.id, { title: 'А' })
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+    expect(topic('Дача 2019')).toEqual(['1.txt', '2.txt'])
+    expect(topic('А')).toEqual([])
+  })
+
+  test('is filled from the start after it was deleted', async () => {
+    const { retry, telegram, chat, topic, topicId, inRoot, progress } = await halfSent()
+    telegram.deleteTopic(chat.id, topicId)
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+    expect(topic('А')).toEqual(['1.txt', '2.txt'])
+    expect(progress.at(-1)?.done).toEqual({ files: 2, bytes: 2 })
+    await expect(inRoot()).resolves.toEqual([])
+  })
+
+  test('is looked at even when all its files were sent: they may be gone with it', async () => {
+    const { upload, telegram, chat, topic, root, inRoot } = await setup({ 'А/Б/1.jpg': '1' })
+    await upload({ finishSource: () => Promise.resolve({ moved: false, reason: 'move-failed' }) })
+    telegram.deleteTopic(chat.id, telegram.topicsOf(chat.id).at(-1)?.id ?? 0)
+    await expect(readFile(join(root, 'А/Б/1.jpg'))).resolves.toBeTruthy()
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(topic('А')).toEqual(['📁 Б', 'preview.jpg', '1.jpg'])
+    await expect(inRoot()).resolves.toEqual([])
+  })
+
+  test('loses the rest when it was closed', async () => {
+    const { retry, telegram, chat, topicId, inRoot } = await halfSent()
+    telegram.closeTopic(chat.id, topicId)
+    await expect(retry()).resolves.toMatchObject({
+      sentFiles: 1,
+      failed: [{ path: ['А', '2.txt'], reason: 'topic-closed' }],
+    })
+    await expect(inRoot()).resolves.toEqual(['А/1.txt', 'А/2.txt'])
+  })
+})
+
 describe('problems with files', () => {
   test('a changed and a missing one are skipped and named', async () => {
     const { upload, root, topic } = await setup({

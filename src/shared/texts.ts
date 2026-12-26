@@ -183,6 +183,16 @@ export const texts = {
     dropFolder: 'Перетягніть сюди папку',
     start: 'Обробити',
     safe: 'Teka розпакує архіви в папку _temp і покаже, що в яку гілку піде. У Telegram на цьому кроці нічого не надсилається.',
+    unfinished: 'Незавершене перенесення',
+    unfinishedIn: (chatTitle: string | null) =>
+      chatTitle === null ? 'З цієї папки у вашу групу' : `З цієї папки у групу «${chatTitle}»`,
+    unfinishedFiles: (sent: number, total: number) =>
+      sent === total
+        ? 'Усе вже в Telegram, лишилося перенести його в _done.'
+        : `Лишилося надіслати ${formatCount(total - sent, FILES)}.${sent > 0 ? ` Ще ${formatNumber(sent)} з тих самих папок і архівів уже в Telegram.` : ''}`,
+    goOn: 'Продовжити',
+    remembers:
+      'Teka памʼятає, що вже надіслано: удруге воно не піде. «Обробити» спершу покаже план, а «Продовжити» одразу надішле решту.',
     problems: {
       ...FOLDER_PROBLEMS,
       'read-only':
@@ -213,6 +223,7 @@ export const texts = {
     title: 'Що куди піде',
     inTopics: (files: number, topics: number, size: number) =>
       `${plural(files, ['файл', 'файли', 'файлів'])} у ${formatCount(topics, ['гілці', 'гілках', 'гілках'])}, ${formatSize(size)}`,
+    alreadySent: (count: number) => `${formatNumber(count)} уже в Telegram, удруге не підуть`,
     sourceLabel: { archive: 'архів', folder: 'папка', loose: 'файли без папки' } satisfies Record<
       SourceKind,
       string
@@ -276,7 +287,7 @@ export const texts = {
     checking: 'Перевіряю групу…',
     pausing: 'Зупиняюся на цьому файлі. Продовжу, коли натиснете «Продовжити».',
     order:
-      'Teka йде знизу вгору, щоб у Telegram гілки стали в цьому самому порядку. Не закривайте її до кінця.',
+      'Teka йде знизу вгору, щоб у Telegram гілки стали в цьому самому порядку. Якщо її закрити, наступного разу вона продовжить з цього місця.',
     waits: {
       flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
       'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
@@ -286,7 +297,7 @@ export const texts = {
     closing: {
       question: 'Перенесення ще триває',
       detail:
-        'Якщо закрити Teka зараз, решта файлів не піде в Telegram. Те, що перенесено не до кінця, лишиться у вашій папці.',
+        'Якщо закрити Teka зараз, решта файлів поки не піде. Teka запамʼятає це місце: відкрийте її знову й натисніть «Продовжити».',
       keep: 'Продовжити перенесення',
       close: 'Закрити і зупинити',
     },
@@ -312,8 +323,8 @@ export const texts = {
     signIn: 'Увійти в Telegram',
     more: 'Перенести ще',
     toStart: 'До початку',
-    resend:
-      'Якщо повернутися до початку й знову натиснути «Обробити», усе з того, що лишилося на місці, надішлеться вдруге.',
+    remembers:
+      'Teka памʼятає, що вже надіслано. Наступного разу з того, що лишилося на місці, піде лише решта.',
     failedTitle: (count: number) => `Не надіслано: ${formatCount(count, FILES)}`,
     withoutPreviewTitle: (count: number) =>
       `Без превʼю: ${formatCount(count, ['фото', 'фото', 'фото'])}`,

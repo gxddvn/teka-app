@@ -109,6 +109,25 @@ export class MtcuteTelegram implements AccountTelegram {
     }, signal)
   }
 
+  async getTopic(
+    chatId: number,
+    topicId: number,
+    { signal }: CallOptions = {},
+  ): Promise<TelegramTopic | null> {
+    const { topics } = await this.ask(
+      async (client) =>
+        client.call({
+          _: 'messages.getForumTopicsByID',
+          peer: await client.resolvePeer(chatId),
+          topics: [topicId],
+        }),
+      signal,
+    )
+    // A deleted topic comes back too, but as another type.
+    const topic = topics.find(({ _, id }) => _ === 'forumTopic' && id === topicId)
+    return topic?._ === 'forumTopic' ? toTopic(topic) : null
+  }
+
   async createTopic(
     chatId: number,
     title: string,

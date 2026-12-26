@@ -107,6 +107,8 @@ export interface Telegram {
   /** Fresh data about one chat; null when the account is not in it any more. */
   getChat(chatId: number, options?: CallOptions): Promise<TelegramChat | null>
   listTopics(chatId: number, options?: CallOptions): Promise<TelegramTopic[]>
+  /** Fresh data about one topic; null when it was deleted. */
+  getTopic(chatId: number, topicId: number, options?: CallOptions): Promise<TelegramTopic | null>
   createTopic(chatId: number, title: string, options?: CallOptions): Promise<TelegramTopic>
   upload(file: FileContent, options?: UploadOptions): Promise<UploadedFile>
   send(message: OutgoingMessage, options?: CallOptions): Promise<{ messageId: number }>

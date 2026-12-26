@@ -2,6 +2,8 @@ import { chmod, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { checkRootFolder } from '../core/root-folder'
+import { prepareFolder } from '../core/prepare'
+import { TempFolder } from '../core/temp-folder'
 import { FloodWaitError, SignedOutError, TelegramRefusal } from '../core/telegram'
 import type { WorkState } from '../core/types'
 import { uploadRules } from '../core/upload-rules'
@@ -16,15 +18,26 @@ const ZIP = buildZip(
   ['Море/2.txt', '1.txt'].map((name) => ({ name, data: name, flags: UTF8_FLAG })),
 )
 
-async function setup(deps: Partial<WorkServiceDeps> = {}) {
+type World = Awaited<ReturnType<typeof makeWorld>>
+
+/** Everything that outlives the app. */
+async function makeWorld() {
   const root = await makeTempDir()
   await writeTree(root, { 'Фото.zip': ZIP, 'Дача/3.txt': '3', '4.txt': '4' })
   const telegram = new FakeTelegram()
-  const chat = telegram.addChat()
+  return {
+    root,
+    telegram,
+    chat: telegram.addChat(),
+    record: memoryRecord(),
+    journal: memoryJournal(),
+  }
+}
+
+async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
+  const { root, telegram, chat, record, journal } = (world ??= await makeWorld())
   const states: WorkState[] = []
   const errors: unknown[] = []
-  const record = memoryRecord()
-  const journal = memoryJournal()
   const work = new WorkService({
     account: {
       use: async (use) => {
@@ -51,11 +64,11 @@ async function setup(deps: Partial<WorkServiceDeps> = {}) {
   const reaches = (step: WorkState['step']) =>
     vi.waitFor(() => expect(work.state().step).toBe(step))
   const prepare = async () => {
-    work.prepare()
+    work.prepare(chat.id)
     await reaches('plan')
   }
   const inTemp = () => listTree(join(root, '_temp'))
-  return { root, telegram, chat, states, errors, record, work, reaches, prepare, inTemp }
+  return { ...world, world, states, errors, work, reaches, prepare, inTemp }
 }
 
 /** Waits for the end of time or for a stop. */
@@ -107,13 +120,13 @@ test('the whole way from a folder to Telegram and back to the start', async () =
 describe('preparation', () => {
   test('without free space says how much is needed and can be repeated', async () => {
     const freeSpace = vi.fn(() => Promise.resolve(1000))
-    const { work, reaches, inTemp } = await setup({ freeSpace })
-    work.prepare()
+    const { work, chat, reaches, inTemp } = await setup({ freeSpace })
+    work.prepare(chat.id)
     await reaches('no-space')
     expect(work.state()).toEqual({ step: 'no-space', need: 500_008_192, free: 1000 })
     await expect(inTemp()).resolves.toEqual([])
     freeSpace.mockResolvedValue(1e12)
-    work.prepare()
+    work.prepareAgain()
     await reaches('plan')
   })
 
@@ -129,8 +142,8 @@ describe('preparation', () => {
   test('can be stopped in the middle', async () => {
     const waiting = Promise.withResolvers<number>()
     const freeSpace = vi.fn(() => waiting.promise)
-    const { work, inTemp, telegram } = await setup({ freeSpace })
-    work.prepare()
+    const { work, chat, inTemp, telegram } = await setup({ freeSpace })
+    work.prepare(chat.id)
     await vi.waitFor(() => expect(freeSpace).toHaveBeenCalled())
     const cancelling = work.cancel()
     waiting.resolve(1e12)
@@ -150,13 +163,13 @@ describe('preparation', () => {
   })
 
   test('says what is wrong with the folder', async () => {
-    const { work, root } = await setup()
+    const { work, chat, root } = await setup()
     await chmod(root, 0o500)
-    work.prepare()
+    work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'read-only' }))
     await chmod(root, 0o700)
     await rm(root, { recursive: true })
-    work.prepare()
+    work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'missing' }))
   })
 
@@ -165,8 +178,8 @@ describe('preparation', () => {
     const journal = () => {
       throw new Error('file is not a database')
     }
-    const { work, inTemp } = await setup({ journal })
-    work.prepare()
+    const { work, chat, inTemp } = await setup({ journal })
+    work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'no-journal' }))
     await expect(inTemp()).rejects.toThrow('ENOENT')
     log.mockRestore()
@@ -174,8 +187,8 @@ describe('preparation', () => {
 
   test('an unforeseen error is not silent', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { work } = await setup({ freeSpace: () => Promise.reject(new Error('boom')) })
-    work.prepare()
+    const { work, chat } = await setup({ freeSpace: () => Promise.reject(new Error('boom')) })
+    work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'failed' }))
     expect(log).toHaveBeenCalledOnce()
     log.mockRestore()
@@ -202,7 +215,7 @@ describe('sending', () => {
     await prepare()
     work.begin(chat.id)
     work.begin(chat.id)
-    work.prepare()
+    work.prepare(chat.id)
     await reaches('finished')
     expect(telegram.messagesIn(chat.id, 'Море')).toHaveLength(1)
   })
@@ -342,6 +355,172 @@ describe('another attempt', () => {
     work.retry()
     await reaches('finished')
     expect(work.state()).toMatchObject({ report: { sentFiles: 4 } })
+    log.mockRestore()
+  })
+})
+
+describe('after a sudden end', () => {
+  /** Sends so many messages, and then nothing more happens in this launch. */
+  async function interrupted(messages: number, chosen?: World) {
+    const { world, work, prepare, telegram, chat } = await setup({}, chosen)
+    await prepare()
+    const send = telegram.send.bind(telegram)
+    let count = 0
+    const stuck = Promise.withResolvers<undefined>()
+    telegram.send = (...args) => {
+      if (count === messages) {
+        stuck.resolve(undefined)
+        return new Promise(() => undefined)
+      }
+      count += 1
+      return send(...args)
+    }
+    work.begin(chat.id)
+    await stuck.promise
+    telegram.send = send
+    return world
+  }
+  async function planOf({ root, record }: World) {
+    const temp = new TempFolder(root, record)
+    const freeSpace = () => Promise.resolve(1e12)
+    const folder = { path: root, name: 'Архів' }
+    const result = await prepareFolder(folder, { rules: uploadRules(), temp, freeSpace })
+    if (!result.ok) throw new Error('No space')
+    return result
+  }
+  const everything = ({ telegram, chat }: World) =>
+    telegram
+      .topicsOf(chat.id)
+      .flatMap(({ title }) => telegram.messagesIn(chat.id, title).map(({ name }) => name))
+      .sort()
+
+  test('the next launch tells what is left and goes on without a question', async () => {
+    // Two sources have left the folder, and the archive stopped in the middle.
+    const world = await interrupted(3)
+    const { work, states, reaches } = await setup({}, world)
+    await expect(work.unfinished()).resolves.toEqual({
+      chatId: world.chat.id,
+      chatTitle: 'Архів',
+      fileCount: 2,
+      sentFiles: 1,
+    })
+    work.goOn()
+    await expect(work.unfinished()).resolves.toBeNull()
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 2, failed: [], stoppedBy: null } })
+    expect(states.find(({ step }) => step === 'moving')).toMatchObject({
+      progress: { fileCount: 2, done: { files: 1 } },
+    })
+    expect(everything(world)).toEqual(['1.txt', '2.txt', '3.txt', '4.txt'])
+    await expect(readdir(world.root)).resolves.toEqual(['_done', '_temp'])
+    await work.cancel()
+    await expect(work.unfinished()).resolves.toBeNull()
+  })
+
+  test('nothing unfinished means nothing to go on with', async () => {
+    const { work, reaches, chat, prepare } = await setup()
+    await expect(work.unfinished()).resolves.toBeNull()
+    work.goOn()
+    await vi.waitFor(() => expect(work.isIdle()).toBe(true))
+    expect(work.state()).toEqual({ step: 'idle', problem: null })
+    await prepare()
+    work.begin(chat.id)
+    await reaches('finished')
+    await work.cancel()
+    await expect(work.unfinished()).resolves.toBeNull()
+  })
+
+  test('new files are shown before anything is sent', async () => {
+    const world = await interrupted(3)
+    await writeTree(world.root, { 'Дача/нове.txt': 'нове' })
+    const { work, reaches } = await setup({}, world)
+    work.goOn()
+    await reaches('plan')
+    expect(work.state()).toMatchObject({ plan: { fileCount: 3, sentFiles: 1 } })
+    expect(everything(world)).toHaveLength(3)
+    work.begin(world.chat.id)
+    await reaches('finished')
+    expect(everything(world)).toHaveLength(5)
+  })
+
+  test('the usual way does not send anything twice either', async () => {
+    const world = await interrupted(3)
+    const { work, prepare, reaches } = await setup({}, world)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 2, sentFiles: 1 } })
+    work.begin(world.chat.id)
+    await reaches('finished')
+    expect(everything(world)).toHaveLength(4)
+  })
+
+  test('another group gets everything', async () => {
+    const world = await interrupted(3)
+    const other = world.telegram.addChat({ title: 'Інша' })
+    const { work, prepare, reaches } = await setup({}, world)
+    await prepare()
+    work.begin(other.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 2 } })
+    expect(everything({ ...world, chat: other })).toHaveLength(2)
+  })
+
+  test('between the last message and the move only the move is left', async () => {
+    const world = await makeWorld()
+    await chmod(world.root, 0o700)
+    const first = await setup({}, world)
+    await first.prepare()
+    // The folder cannot be changed, as if the app was gone before the first move.
+    await chmod(world.root, 0o500)
+    first.work.begin(world.chat.id)
+    await first.reaches('finished')
+    await chmod(world.root, 0o700)
+    const { work, reaches, telegram } = await setup({}, world)
+    await expect(work.unfinished()).resolves.toBeNull()
+    const sent = telegram.calls.filter((method) => method === 'send').length
+    await first.work.stop()
+    work.prepare(world.chat.id)
+    await reaches('plan')
+    expect(work.state()).toMatchObject({ plan: { fileCount: 4, sentFiles: 4 } })
+    work.begin(world.chat.id)
+    await reaches('finished')
+    expect(telegram.calls.filter((method) => method === 'send')).toHaveLength(sent)
+    await expect(readdir(world.root)).resolves.toEqual(['_done', '_temp'])
+  })
+
+  test('a source that left the folder before that was written down is not unfinished', async () => {
+    const world = await interrupted(3)
+    // The last file of the archive has arrived, and the archive is in `_done` already.
+    const { root, chat, journal } = world
+    const { plan } = await planOf(world)
+    const record = journal.begin(root, chat.id, plan.sources)
+    for (const file of record.files.keys()) record.slotOf(file, 'main').confirm(null)
+    const { work } = await setup({}, world)
+    await expect(work.unfinished()).resolves.toMatchObject({ fileCount: 2, sentFiles: 2 })
+    await rm(join(root, 'Фото.zip'))
+    await expect(work.unfinished()).resolves.toBeNull()
+  })
+
+  test('files that the owner took away do not stay unfinished forever', async () => {
+    const world = await interrupted(0)
+    for (const name of ['Фото.zip', 'Дача', '4.txt'])
+      await rm(join(world.root, name), { recursive: true })
+    const { work, reaches } = await setup({}, world)
+    await expect(work.unfinished()).resolves.toMatchObject({ fileCount: 4, sentFiles: 0 })
+    work.goOn()
+    await reaches('plan')
+    expect(work.state()).toMatchObject({ plan: { fileCount: 0 } })
+    await work.cancel()
+    await expect(work.unfinished()).resolves.toBeNull()
+  })
+
+  test('an unreadable journal is not a reason to hide the window', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { work } = await setup({
+      journal: () => {
+        throw new Error('file is not a database')
+      },
+    })
+    await expect(work.unfinished()).resolves.toBeNull()
     log.mockRestore()
   })
 })

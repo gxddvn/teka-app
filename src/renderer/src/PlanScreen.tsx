@@ -34,6 +34,7 @@ export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenPro
         <>
           <strong className="number">{formatNumber(plan.fileCount)}</strong>
           <p>{texts.plan.inTopics(plan.fileCount, topics.length, plan.size)}</p>
+          {plan.sentFiles > 0 && <p>{texts.plan.alreadySent(plan.sentFiles)}</p>}
         </>
       }
     >

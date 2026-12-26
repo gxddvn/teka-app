@@ -120,6 +120,18 @@ export class FakeTelegram implements Telegram {
     if (topic) topic.isClosed = true
   }
 
+  renameTopic(chatId: number, topicId: number, title: string): void {
+    const topic = this.state(chatId).topics.find(({ id }) => id === topicId)
+    if (topic) topic.title = title
+  }
+
+  /** Somebody deletes the topic with everything in it. */
+  deleteTopic(chatId: number, topicId: number): void {
+    const state = this.state(chatId)
+    state.topics = state.topics.filter(({ id }) => id !== topicId)
+    state.messages = state.messages.filter((message) => message.topicId !== topicId)
+  }
+
   topicsOf(chatId: number): readonly TelegramTopic[] {
     return this.state(chatId).topics
   }
@@ -171,6 +183,13 @@ export class FakeTelegram implements Telegram {
       topics.push(...page)
       if (page.length < TOPICS_PER_PAGE) return topics
     }
+  }
+
+  getTopic(chatId: number, topicId: number, options?: CallOptions): Promise<TelegramTopic | null> {
+    return this.answer('getTopic', options, () => {
+      const topic = this.state(chatId).topics.find(({ id }) => id === topicId)
+      return topic ? { ...topic } : null
+    })
   }
 
   createTopic(chatId: number, title: string, options?: CallOptions): Promise<TelegramTopic> {
