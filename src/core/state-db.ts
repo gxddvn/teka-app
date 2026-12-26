@@ -65,6 +65,14 @@ export const MIGRATIONS: readonly string[] = [
 
   -- The last caption in every topic of the group: files that come next stand under it.
   create table caption (
+  -- Messages in the groups that belong to files. They outlive the files: no other file that looks
+  -- the same may ever be taken for one of these.
+  create table arrived (
+    chat_id integer not null,
+    message_id integer not null,
+    primary key (chat_id, message_id)
+  ) strict, without rowid;
+
     upload_id integer not null references upload on delete cascade,
     chat_topic_id integer not null,
     text text not null,

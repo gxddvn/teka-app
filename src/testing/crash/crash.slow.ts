@@ -22,6 +22,8 @@ const FILES = {
   'Фото.zip': zip,
   'Дача/3.txt': 'дача',
   'Дача/Сад/4.jpg': 'сад',
+  // The same name and size as the next one: only their ids in Telegram tell them apart.
+  'Дача/5.txt': 'ще дім',
   'Дача/Сад/5.txt': 'ще сад',
   '6.txt': 'корінь',
   '7.txt': 'і ще',
@@ -116,7 +118,7 @@ afterAll(() => rm(worlds, { recursive: true }))
 test('without a crash everything is sent and moved, and there are enough steps to die at', () => {
   const { count, steps, inTelegram, before, after } = calm
   expect(count).toBe(steps.length)
-  expect(inTelegram.map(({ messages }) => messages.length)).toEqual([0, 5, 2, 3, 1])
+  expect(inTelegram.map(({ messages }) => messages.length)).toEqual([0, 6, 2, 3, 1])
   expect([...after.keys()]).toEqual(
     Object.keys(FILES)
       .map((path) => `_done/${path}`)

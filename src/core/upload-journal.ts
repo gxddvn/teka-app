@@ -106,7 +106,7 @@ export class UploadJournal {
         )
         .run(uploadId)
 
-      const record = new UploadRecord(this.db, uploadId, root)
+      const record = new UploadRecord(this.db, uploadId, root, chatId)
       for (const source of sources) this.planSource(uploadId, source, known, record)
       this.dropUntouched(uploadId)
       for (const row of this.db.prepare('select * from caption where upload_id = ?').all(uploadId))
@@ -399,20 +399,15 @@ export class UploadRecord {
     const entry = this.topics.get(topic)
     if (!entry || entry.chatTopicId === chatTopicId) return
     this.db.prepare('update topic set chat_topic_id = ? where id = ?').run(chatTopicId, entry.id)
+    private readonly chatId: number,
     entry.chatTopicId = chatTopicId
   }
 
-  /** The message in the group belongs to a file that is known to have arrived. */
+  /** The message in the group belongs to a file that is known to have arrived, from any folder. */
   isTaken(messageId: number): boolean {
     const row = this.db
-      .prepare(
-        `select 1 from message
-           join file on file.id = file_id
-           join topic on topic.id = topic_id
-           join source on source.id = source_id
-         where upload_id = ? and message_id = ?`,
-      )
-      .get(this.uploadId, messageId)
+      .prepare('select 1 from arrived where chat_id = ? and message_id = ?')
+      .get(this.chatId, messageId)
     return row !== undefined
   }
 
@@ -477,7 +472,14 @@ export class UploadRecord {
         const number = status === 'failed' ? newRandomId() : randomId
         return set({ status: 'sending', randomId: number, afterId })
       },
-      confirm: (messageId) => void set({ ...now(), status: 'done' }, messageId),
+      confirm: (messageId) =>
+        inTransaction(this.db, () => {
+          set({ ...now(), status: 'done' }, messageId)
+          if (messageId === null) return
+          this.db
+            .prepare('insert or ignore into arrived (chat_id, message_id) values (?, ?)')
+            .run(this.chatId, messageId)
+        }),
       refuse: () => void set({ ...now(), status: 'failed' }),
     }
   }
