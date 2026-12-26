@@ -23,6 +23,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "test:crash": "vitest run --config vitest.crash.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

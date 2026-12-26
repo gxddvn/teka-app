@@ -36,6 +36,23 @@ export interface FakeOptions {
   /** Makes every call take this long, so progress can be seen in the window. */
   latencyMs?: number
   bytesPerSecond?: number
+  /** Called after every change on the server, before anybody gets the answer. */
+  onChange?: () => void
+  /** Takes the same message as often as it comes. */
+  forgetsNumbers?: boolean
+  /** Does not show what is in a topic. */
+  hidesHistory?: boolean
+}
+
+/** Everything the server knows, ready for a file. */
+export interface FakeState {
+  nextId: number
+  usedRandomIds: string[]
+  chats: {
+    chat: TelegramChat
+    topics: TelegramTopic[]
+    messages: (Omit<FakeMessage, 'randomId'> & { randomId: string })[]
+  }[]
 }
 
 const PART_SIZE = 512 * 1024
@@ -91,6 +108,7 @@ export class FakeTelegram implements Telegram {
         ]
       : []
     this.chats.set(full.id, { chat: full, topics, messages: [] })
+    this.options.onChange?.()
     return full
   }
 
@@ -115,6 +133,7 @@ export class FakeTelegram implements Telegram {
       ...topic,
     }
     this.state(chatId).topics.push(full)
+    this.options.onChange?.()
     return full
   }
 
@@ -177,6 +196,31 @@ export class FakeTelegram implements Telegram {
   /** The server slows down the next upload, which then goes on by itself. */
   slowDownNextUpload(seconds: number): void {
     this.uploadWait = seconds
+  }
+
+  snapshot(): FakeState {
+    return {
+      nextId: this.nextId,
+      usedRandomIds: [...this.usedRandomIds].map(String),
+      chats: [...this.chats.values()].map(({ chat, topics, messages }) => ({
+        chat,
+        topics,
+        messages: messages.map((message) => ({ ...message, randomId: String(message.randomId) })),
+      })),
+    }
+  }
+
+  /** Only for a server without chats. */
+  restore({ nextId, usedRandomIds, chats }: FakeState): void {
+    this.nextId = nextId
+    for (const id of usedRandomIds) this.usedRandomIds.add(BigInt(id))
+    for (const { chat, topics, messages } of chats) {
+      this.chats.set(chat.id, {
+        chat,
+        topics,
+        messages: messages.map((message) => ({ ...message, randomId: BigInt(message.randomId) })),
+      })
+    }
   }
 
   // --- Telegram ---
@@ -256,7 +300,9 @@ export class FakeTelegram implements Telegram {
       if (!chat.canSendFiles) throw new TelegramRefusal('CHAT_WRITE_FORBIDDEN')
       if (!topic) throw new TelegramRefusal('TOPIC_DELETED')
       if (topic.isClosed) throw new TelegramRefusal('TOPIC_CLOSED')
-      if (this.usedRandomIds.has(message.randomId)) throw new DuplicateMessageError()
+      if (this.usedRandomIds.has(message.randomId) && !this.options.forgetsNumbers) {
+        throw new DuplicateMessageError()
+      }
       const { content } = message
       if (content.kind === 'text' && content.text.length > MAX_TEXT_LENGTH) {
         throw new TelegramRefusal('MESSAGE_TOO_LONG')
@@ -277,6 +323,7 @@ export class FakeTelegram implements Telegram {
               sha256: String(content.file.handle),
             }),
       })
+      this.options.onChange?.()
       return { messageId: id }
     })
   }
@@ -287,12 +334,13 @@ export class FakeTelegram implements Telegram {
     messageId: number,
     options?: CallOptions,
   ): Promise<TopicMessage[]> {
-    return this.answer('messagesAfter', options, () =>
-      this.state(chatId)
+    return this.answer('messagesAfter', options, () => {
+      if (this.options.hidesHistory) throw new TelegramRefusal('CHAT_ADMIN_REQUIRED')
+      return this.state(chatId)
         .messages.filter((message) => message.topicId === topicId && message.id > messageId)
         .slice(0, MESSAGES_PER_PAGE)
-        .map(toTopicMessage),
-    )
+        .map(toTopicMessage)
+    })
   }
 
   private async answer<T>(

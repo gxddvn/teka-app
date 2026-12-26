@@ -1,8 +1,10 @@
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { FloodWaitError } from '../core/telegram'
 import { FakeAccount } from '../testing/fake-account'
-import { FakeTelegram } from '../testing/fake-telegram'
+import type { FakeTelegram } from '../testing/fake-telegram'
+import { openTelegramOnDisk } from '../testing/telegram-on-disk'
 import type { Connect } from './telegram/connection'
 
 /** How long the made-up phone takes to scan the code. */
@@ -20,26 +22,17 @@ export interface Demo {
  * Keeps its data apart from the real app and does not touch the Keychain.
  */
 export function startDemo(): Demo {
-  app.setPath('userData', join(app.getPath('temp'), 'teka-demo'))
+  const dataFolder = join(app.getPath('temp'), 'teka-demo')
+  app.setPath('userData', dataFolder)
   app.commandLine.appendSwitch('use-mock-keychain')
 
-  const telegram = new FakeTelegram({ latencyMs: 300, bytesPerSecond: 3_000_000 })
-  telegram.addChat({ id: -1001, title: 'Сімейний архів' })
-  telegram.addTopic(-1001, { title: 'Відео' })
-  telegram.addTopic(-1001, { title: 'Фото' })
-  telegram.addTopic(-1001, { title: 'Фото' })
-  telegram.addTopic(-1001, { title: 'Документи', isClosed: true })
-  telegram.addChat({ id: -1002, title: 'Сусіди', hasTopics: false })
-  telegram.addChat({
-    id: -1003,
-    title: 'Новини району',
-    kind: 'channel',
-    isMine: false,
-    hasTopics: false,
+  mkdirSync(dataFolder, { recursive: true })
+  // Like the real one, it remembers what was sent, so an upload can go on after a restart.
+  const { telegram, isNew } = openTelegramOnDisk(join(dataFolder, 'telegram.json'), {
+    latencyMs: 300,
+    bytesPerSecond: 3_000_000,
   })
-  telegram.addChat({ id: -1004, title: 'Дача', kind: 'basic-group', hasTopics: false })
-  telegram.addChat({ id: -1005, title: 'Робота', isMine: false, canManageTopics: false })
-  telegram.addChat({ id: -1006, title: 'Клуб мандрівників', isMine: false })
+  if (isNew) addChats(telegram)
 
   // From time to time the server asks to wait, as the real one does.
   const send = telegram.send.bind(telegram)
@@ -63,7 +56,7 @@ export function startDemo(): Demo {
       return free
     },
     connect: async (key, session) => {
-      // The fake server forgets everything between launches, but the saved session must work.
+      // The fake server forgets the devices between launches, but the saved session must work.
       if (session !== null) account.devices.add(session)
       const connection = await account.connect(key, session)
       return {
@@ -79,4 +72,23 @@ export function startDemo(): Demo {
       }
     },
   }
+}
+
+function addChats(telegram: FakeTelegram): void {
+  telegram.addChat({ id: -1001, title: 'Сімейний архів' })
+  telegram.addTopic(-1001, { title: 'Відео' })
+  telegram.addTopic(-1001, { title: 'Фото' })
+  telegram.addTopic(-1001, { title: 'Фото' })
+  telegram.addTopic(-1001, { title: 'Документи', isClosed: true })
+  telegram.addChat({ id: -1002, title: 'Сусіди', hasTopics: false })
+  telegram.addChat({
+    id: -1003,
+    title: 'Новини району',
+    kind: 'channel',
+    isMine: false,
+    hasTopics: false,
+  })
+  telegram.addChat({ id: -1004, title: 'Дача', kind: 'basic-group', hasTopics: false })
+  telegram.addChat({ id: -1005, title: 'Робота', isMine: false, canManageTopics: false })
+  telegram.addChat({ id: -1006, title: 'Клуб мандрівників', isMine: false })
 }

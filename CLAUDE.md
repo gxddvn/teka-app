@@ -50,11 +50,13 @@
 |---|---|
 | `pnpm install` | ставить пакети; сам Electron завантажується при першому `pnpm dev` |
 | `pnpm dev` | відкриває вікно Teka, зміни у вікні видно одразу |
-| `pnpm dev:demo` | те саме з вигаданим Telegram: окремі дані, без акаунта й мережі, пароль `1234` |
+| `pnpm dev:demo` | те саме з вигаданим Telegram: окремі дані, без акаунта й мережі, пароль `1234`; надіслане пам'ятає між запусками |
 | `pnpm check` | усі перевірки паралельно: формат, ESLint, типи, тести |
 | `pnpm format` | форматує код |
 | `pnpm lint` · `pnpm typecheck` · `pnpm test` | кожна перевірка окремо |
+| `pnpm test:crash` | вбиває апку на кожному кроці й перевіряє, що нічого не зникло і не подвоїлося; пів хвилини |
 | `pnpm build` | збирає код у `out/` |
+| `pnpm probe` | проба TEKA-025 у **справжньому** Telegram, лише зі згоди власника й коли Teka закрита |
 | `pnpm app` | збирає `release/mac-arm64/Teka.app`; потрібен Xcode 26+, бо іконка у форматі Icon Composer (`build/Teka.icon`) |
 
 Telegram: `src/core/telegram.ts` — межа, `src/main/telegram` — `mtcute`, `src/testing` — фейк для тестів і `dev:demo`.
