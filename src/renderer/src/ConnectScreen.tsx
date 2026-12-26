@@ -57,6 +57,11 @@ export function ConnectScreen({ state, account }: ConnectScreenProps) {
             ))}
           </ol>
           <Cancel account={account} />
+          {texts.account.signIn.trust.map((line) => (
+            <p key={line} className="quiet">
+              {line}
+            </p>
+          ))}
         </Connect>
       )
     case 'password':

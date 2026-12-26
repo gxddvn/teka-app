@@ -71,6 +71,7 @@ describe('the sign-in', () => {
     expect(askSignIn).toHaveBeenCalledOnce()
     main.changeAccount({ step: 'qr', code: { size: 21, path: 'M4 4h1v1h-1z' } })
     const image = screen.getByRole('img', { name: signIn.qrLabel })
+    expect(screen.getByText(/Свого сервера в неї немає/)).toBeTruthy()
     expect(image.getAttribute('viewBox')).toBe('0 0 21 21')
     expect(image.querySelector('path')?.getAttribute('d')).toBe('M4 4h1v1h-1z')
     main.changeAccount(SIGNED_IN)
