@@ -1,5 +1,5 @@
-import { lstat, mkdir, rename } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { lstat, mkdir, open, rename } from 'node:fs/promises'
+import { basename, dirname, extname, join } from 'node:path'
 import { isSameStamp, readStamp } from './local-files'
 import { DONE_FOLDER } from './names'
 import { filesOf } from './plan'
@@ -107,6 +107,10 @@ export class DoneFolder {
   private async move(from: string): Promise<void> {
     await mkdir(this.path, { recursive: true })
     await rename(from, await this.freePlace(from))
+    // The journal forgets the source right after this. If the power went off and took the move
+    // back, everything would be sent again.
+    await flushFolder(this.path)
+    await flushFolder(dirname(from))
   }
 
   private async freePlace(from: string): Promise<string> {
@@ -125,6 +129,16 @@ export class DoneFolder {
 
 function stays(reason: Extract<SourceOutcome, { moved: false }>['reason']): SourceOutcome {
   return { moved: false, reason }
+}
+
+/** Not every disk can do that, and the move itself has succeeded. */
+async function flushFolder(path: string): Promise<void> {
+  try {
+    const folder = await open(path)
+    await folder.sync().finally(() => folder.close())
+  } catch {
+    // Without it only a loss of power in this very second is dangerous.
+  }
 }
 
 async function isUnchanged(file: { diskPath: string } & FileStamp): Promise<boolean> {
