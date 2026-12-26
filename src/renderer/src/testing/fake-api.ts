@@ -8,6 +8,8 @@ export const EMPTY_PLAN: PlanSummary = {
   fileCount: 0,
   size: 0,
   sentFiles: 0,
+  changed: [],
+  missing: [],
   skipped: [],
   warnings: [],
   leavesBehind: false,

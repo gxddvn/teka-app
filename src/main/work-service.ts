@@ -2,7 +2,7 @@ import { DoneFolder } from '../core/done-folder'
 import { plannedTopics } from '../core/plan'
 import { summarizePlan, summarizeSources, topicContents } from '../core/plan-summary'
 import { prepareFolder, ReadOnlyFolderError, type PrepareDeps } from '../core/prepare'
-import { comparePlan, isGone } from '../core/resume'
+import { comparePlan, findMissing, isGone } from '../core/resume'
 import { checkRootFolder } from '../core/root-folder'
 import { SignedOutError } from '../core/telegram'
 import { clearUnpacked, TempFolder, type UnpackRecord } from '../core/temp-folder'
@@ -53,6 +53,9 @@ interface Prepared {
   chatId: number
   /** Something in the plan is new to the owner. */
   hasNews: boolean
+  /** How the folder differs from what an earlier upload has left. */
+  changed: string[][]
+  missing: string[][]
   plan: UploadPlan
   warnings: ScanWarning[]
   rules: UploadRules
@@ -248,12 +251,15 @@ export class WorkService {
       if (!result.ok) return this.set({ step: 'no-space', need: result.need, free: result.free })
 
       const { plan, warnings } = result
-      const { sent, hasNews } = comparePlan(known, plan.sources)
+      const { sent, hasNews, changed } = comparePlan(known, plan.sources)
+      const missing = await findMissing(root, known, plan)
       // Nothing is left to finish: the owner took away what had not been sent.
       if (plan.sources.length === 0) this.deps.journal().begin(root, chatId, [])
       const done = new DoneFolder(root)
-      this.prepared = { root, chatId, hasNews, plan, warnings, rules, temp, done }
-      this.set({ step: 'plan', plan: summarizePlan(plan, warnings, rules, sent) })
+      const news = { hasNews, changed, missing }
+      this.prepared = { root, chatId, ...news, plan, warnings, rules, temp, done }
+      const summary = summarizePlan(plan, warnings, rules, { sent, changed, missing })
+      this.set({ step: 'plan', plan: summary })
     } catch (error) {
       if (signal.aborted) return
       this.clean()
@@ -332,7 +338,9 @@ export class WorkService {
     if (this.current.step !== 'moving') return
     const progress = { ...this.current.progress, current: null, wait: null }
     pace.finish(progress, report)
-    const plan = summarizePlan(job.plan, prepared.warnings, prepared.rules, job.sent)
+    const { warnings, rules, changed, missing } = prepared
+    const news = { sent: job.sent, changed, missing }
+    const plan = summarizePlan(job.plan, warnings, rules, news)
     this.set({ step: 'finished', plan, progress, report })
   }
 

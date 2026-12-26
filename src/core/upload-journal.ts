@@ -316,11 +316,17 @@ export class UploadJournal {
 export class KnownUpload {
   private readonly bySource: Map<string, KnownSource>
   private readonly byFile = new Map<string, KnownFile>()
+  private readonly byPlace = new Map<string, KnownFile[]>()
 
   constructor(readonly sources: readonly KnownSource[]) {
     this.bySource = new Map(sources.map((source) => [sourceKey(source), source]))
     for (const source of sources) {
-      for (const file of source.files) this.byFile.set(fileKey(source, file), file)
+      for (const file of source.files) {
+        this.byFile.set(fileKey(source, file), file)
+        const versions = this.byPlace.get(placeKey(source, file.place))
+        if (versions) versions.push(file)
+        else this.byPlace.set(placeKey(source, file.place), [file])
+      }
     }
   }
 
@@ -330,6 +336,15 @@ export class KnownUpload {
   /** The same file as it was then; undefined for a new or a changed one. */
   find(source: SourceId, file: Pick<TopicFile, 'place' | 'crc32' | keyof FileStamp>) {
     return this.byFile.get(fileKey(source, file))
+  }
+
+  /** Everything that has ever been known under this name. */
+  versions(source: SourceId, place: string): readonly KnownFile[] {
+    return this.byPlace.get(placeKey(source, place)) ?? []
+  }
+
+  isSame(a: SourceId, b: SourceId): boolean {
+    return sourceKey(a) === sourceKey(b)
   }
 }
 
@@ -561,6 +576,10 @@ export function newRandomId(): bigint {
 
 function sourceKey({ kind, name }: SourceId): string {
   return `${kind}/${name}`
+}
+
+function placeKey(source: SourceId, place: string): string {
+  return JSON.stringify([sourceKey(source), place])
 }
 
 /** The content of a file from a ZIP is known by its checksum, of any other one by its date. */

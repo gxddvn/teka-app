@@ -245,6 +245,10 @@ export const texts = {
       'Гілка закрита, тому її файли не підуть. Відкрийте її в Telegram і натисніть «Перевірити ще раз».',
     twinTopics: 'У групі кілька гілок із такою назвою. Допишемо в найстарішу з відкритих.',
     more: (count: number) => `і ще ${formatCount(count, ['рядок', 'рядки', 'рядків'])}`,
+    missingTitle: (count: number) => `Зникло з папки: ${formatNumber(count)}`,
+    missing: 'Минулого разу це було в плані, а тепер його немає на місці. У Telegram не піде.',
+    changedTitle: (count: number) => `Змінилося після відправки: ${formatCount(count, FILES)}`,
+    changed: 'Це вже інша версія, тому вона йде окремо. Стара лишається в гілці.',
     skippedTitle: (count: number) => `Не підуть у Telegram: ${formatCount(count, FILES)}`,
     warningsTitle: (count: number) =>
       formatCount(count, ['попередження', 'попередження', 'попереджень']),

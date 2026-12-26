@@ -16,7 +16,11 @@ export function summarizePlan(
   plan: UploadPlan,
   warnings: ScanWarning[],
   rules: UploadRules,
-  sent: ReadonlySet<TopicFile> = new Set(),
+  {
+    sent = new Set(),
+    changed = [],
+    missing = [],
+  }: { sent?: ReadonlySet<TopicFile>; changed?: string[][]; missing?: string[][] } = {},
 ): PlanSummary {
   const topics = plannedTopics(plan)
   return {
@@ -24,6 +28,8 @@ export function summarizePlan(
     fileCount: topics.reduce((sum, topic) => sum + topic.fileCount, 0),
     size: topics.reduce((sum, topic) => sum + topic.size, 0),
     sentFiles: topics.flatMap(filesOf).filter((file) => sent.has(file)).length,
+    changed,
+    missing,
     skipped: plan.skipped.map(({ topic, file, reason }) => ({
       path: [topic, ...file.folder, file.name],
       size: file.size,

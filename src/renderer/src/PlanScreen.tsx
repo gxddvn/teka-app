@@ -81,7 +81,7 @@ export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenPro
 }
 
 function EmptyPlan({ plan, onBack }: { plan: PlanSummary; onBack: () => void }) {
-  const hasReasons = plan.skipped.length + plan.warnings.length > 0
+  const hasReasons = plan.missing.length + plan.skipped.length + plan.warnings.length > 0
   return (
     <Glass calm inside={<Icon name="folder" />}>
       <h1>{texts.plan.emptyTitle}</h1>

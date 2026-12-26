@@ -322,6 +322,10 @@ export interface PlanSummary {
   size: number
   /** How many of these files an earlier upload has already sent. */
   sentFiles: number
+  /** Files that have changed since an earlier upload has sent them. They go once more. */
+  changed: string[][]
+  /** What an earlier plan had and what is not on the disk any more, not sent. */
+  missing: string[][]
   skipped: SkippedSummary[]
   warnings: ScanWarning[]
   /** Something in the root cannot be sent and stays there, whatever happens to the rest. */

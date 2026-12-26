@@ -76,6 +76,21 @@ test('says how much of the plan is in Telegram already', async () => {
   )
 })
 
+test('says what is not as it was the last time', async () => {
+  const plan = {
+    ...PLAN,
+    changed: [['Відео', 'а.mov']],
+    missing: [['Дача.zip'], ['Відео', 'б.mov']],
+  }
+  setup({ plan })
+  const missing = (await screen.findByText('Зникло з папки: 2')).closest('details')
+  expect(missing?.open).toBe(true)
+  expect(plain(missing)).toContain('Відео / б.mov')
+  expect(plain(missing)).toContain(texts.plan.missing)
+  const changed = screen.getByText('Змінилося після відправки: 1 файл').closest('details')
+  expect(plain(changed)).toContain('Відео / а.mov')
+})
+
 test('a topic opens down to its files and closes again', async () => {
   const topicFiles = vi.fn(() =>
     Promise.resolve({

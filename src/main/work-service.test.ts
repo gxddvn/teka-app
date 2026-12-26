@@ -14,9 +14,8 @@ import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { WorkService, type WorkServiceDeps } from './work-service'
 
-const ZIP = buildZip(
-  ['Море/2.txt', '1.txt'].map((name) => ({ name, data: name, flags: UTF8_FLAG })),
-)
+const utf8 = (entry: { name: string; data: string }) => ({ ...entry, flags: UTF8_FLAG })
+const ZIP = buildZip(['Море/2.txt', '1.txt'].map((name) => utf8({ name, data: name })))
 
 type World = Awaited<ReturnType<typeof makeWorld>>
 
@@ -511,6 +510,92 @@ describe('after a sudden end', () => {
     expect(work.state()).toMatchObject({ plan: { fileCount: 0 } })
     await work.cancel()
     await expect(work.unfinished()).resolves.toBeNull()
+  })
+
+  test('a changed file goes again, a missing one is reported, a new one joins the plan', async () => {
+    const world = await makeWorld()
+    await rm(join(world.root, 'Фото.zip'))
+    await writeTree(world.root, { 'Дача/а.txt': 'а', 'Дача/б.txt': 'б', '5.txt': '5' })
+    // «3.txt», «а.txt» and «б.txt» stand in this order; the root files go first.
+    await interrupted(4, world)
+    await writeTree(world.root, { 'Дача/3.txt': 'інше', 'Дача/нове.txt': 'н' })
+    await rm(join(world.root, 'Дача/б.txt'))
+
+    const { work, reaches, telegram, chat } = await setup({}, world)
+    work.goOn()
+    await reaches('plan')
+    const expected = {
+      fileCount: 3,
+      sentFiles: 1,
+      changed: [['Дача', '3.txt']],
+      missing: [['Дача', 'б.txt']],
+    }
+    expect(work.state()).toMatchObject({ plan: expected })
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({
+      plan: { ...expected, sentFiles: 3 },
+      report: { sentFiles: 3, failed: [] },
+      progress: { sources: [{ moved: true }] },
+    })
+    expect(telegram.messagesIn(chat.id, 'Дача').map(({ name }) => name)).toEqual([
+      '3.txt',
+      'а.txt',
+      '3.txt',
+      'нове.txt',
+    ])
+    await expect(readdir(world.root)).resolves.toEqual(['_done', '_temp'])
+  })
+
+  test('an archive that has vanished is named once, not file by file', async () => {
+    const world = await interrupted(2)
+    await rm(join(world.root, 'Фото.zip'))
+    await writeTree(world.root, { 'Нова/1.txt': '1' })
+    const { work, prepare } = await setup({}, world)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 1, missing: [['Фото.zip']] } })
+  })
+
+  test('another archive under the same name: only the difference goes', async () => {
+    const world = await interrupted(3)
+    const entries = ['Море/2.txt', 'Море/4.txt'].map((name) => ({ name, data: name }))
+    const zip = buildZip([...entries, { name: '1.txt', data: 'інше' }].map(utf8))
+    await writeTree(world.root, { 'Фото.zip': zip })
+    const { work, reaches, telegram, chat } = await setup({}, world)
+    work.goOn()
+    await reaches('plan')
+    expect(work.state()).toMatchObject({
+      plan: { fileCount: 3, sentFiles: 1, changed: [], missing: [] },
+    })
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(telegram.messagesIn(chat.id, 'Море').map(({ name }) => name)).toEqual(['2.txt', '4.txt'])
+    expect(telegram.messagesIn(chat.id, 'Фото').map(({ name }) => name)).toEqual(['1.txt'])
+  })
+
+  test('a folder with new files does not leave until they are sent', async () => {
+    const world = await makeWorld()
+    await rm(join(world.root, 'Фото.zip'))
+    const first = await setup({}, world)
+    await first.prepare()
+    await writeTree(world.root, { 'Дача/нове.txt': 'н' })
+    first.work.begin(world.chat.id)
+    await first.reaches('finished')
+    expect(first.work.state()).toMatchObject({
+      progress: { sources: [{ moved: false, reason: 'changed' }, { moved: true }] },
+    })
+    await first.work.cancel()
+
+    const { work, prepare, reaches, telegram, chat } = await setup({}, world)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 2, sentFiles: 1 } })
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(telegram.messagesIn(chat.id, 'Дача').map(({ name }) => name)).toEqual([
+      '3.txt',
+      'нове.txt',
+    ])
+    await expect(readdir(world.root)).resolves.toEqual(['_done', '_temp'])
   })
 
   test('an unreadable journal is not a reason to hide the window', async () => {

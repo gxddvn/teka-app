@@ -7,11 +7,25 @@ interface PlanIssuesProps {
   isOpen?: boolean
 }
 
-/** What cannot go to Telegram at all, and why. */
+/** What cannot go to Telegram at all, and why; what is not as it was the last time. */
 export function PlanIssues({ plan, isOpen = false }: PlanIssuesProps) {
-  const { skipped, warnings, maxFileSize } = plan
+  const { changed, missing, skipped, warnings, maxFileSize } = plan
   return (
     <>
+      {missing.length > 0 && (
+        <IssueList
+          title={texts.plan.missingTitle(missing.length)}
+          items={missing.map((path) => ({ path, note: texts.plan.missing }))}
+          isOpen
+        />
+      )}
+      {changed.length > 0 && (
+        <IssueList
+          title={texts.plan.changedTitle(changed.length)}
+          items={changed.map((path) => ({ path, note: texts.plan.changed }))}
+          isOpen={isOpen}
+        />
+      )}
       {skipped.length > 0 && (
         <IssueList
           title={texts.plan.skippedTitle(skipped.length)}
