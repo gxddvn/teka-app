@@ -14,12 +14,16 @@ export function cleanTitle(name: string): string {
   )
 }
 
-/** Cuts a long title on a whole visible character, so an emoji or «й» never breaks in half. */
 export function shortenTitle(title: string, suffix = ''): string {
-  if (title.length + suffix.length <= MAX_TITLE_LENGTH) return title + suffix
-  const room = MAX_TITLE_LENGTH - suffix.length - 1
+  return shortenText(title, MAX_TITLE_LENGTH, suffix)
+}
+
+/** Cuts a long text on a whole visible character, so an emoji or «й» never breaks in half. */
+export function shortenText(text: string, maxLength: number, suffix = ''): string {
+  if (text.length + suffix.length <= maxLength) return text + suffix
+  const room = maxLength - suffix.length - 1
   let short = ''
-  for (const { segment } of graphemes.segment(title)) {
+  for (const { segment } of graphemes.segment(text)) {
     if (short.length + segment.length > room) break
     short += segment
   }

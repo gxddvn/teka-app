@@ -13,6 +13,24 @@ test('opens a folder and gives its name in composed Unicode', async () => {
     ok: true,
     path,
     name: 'Мій архів'.normalize('NFC'),
+    contents: { archives: 0, folders: 0, files: 0 },
+  })
+})
+
+test('counts what waits in the folder, without the own folders of the app', async () => {
+  const root = await makeTempDir()
+  await writeTree(root, {
+    'Фото/а.zip': 'x',
+    'Порожня/': '',
+    'а.ZIP': 'x',
+    'б.zip': 'x',
+    'лист.txt': 'x',
+    '.DS_Store': 'x',
+    '_temp/': '',
+    '_done/старе.zip': 'x',
+  })
+  await expect(checkRootFolder(root)).resolves.toMatchObject({
+    contents: { archives: 2, folders: 2, files: 1 },
   })
 })
 

@@ -1,6 +1,6 @@
 import { texts } from '../../shared/texts'
 
-interface Issue {
+export interface Issue {
   path: string[]
   note: string
   size?: number
@@ -9,22 +9,28 @@ interface Issue {
 /** Thousands of rows would slow the window down, and nobody reads that far. */
 const MAX_ROWS = 200
 
-export function IssueList({ title, items }: { title: string; items: Issue[] }) {
+interface IssueListProps {
+  title: string
+  items: Issue[]
+  isOpen?: boolean
+}
+
+export function IssueList({ title, items, isOpen = false }: IssueListProps) {
   return (
-    <details className="issues">
+    <details className="pane issues" open={isOpen}>
       <summary>{title}</summary>
       <ul>
         {items.slice(0, MAX_ROWS).map(({ path, note, size }, index) => (
           <li key={index}>
-            <span className="issue-path">
+            <span className="wrap">
               {path.join(' / ')}
-              {size !== undefined && <span className="muted"> · {texts.size(size)}</span>}
+              {size !== undefined && ` · ${texts.size(size)}`}
             </span>
-            <span className="muted">{note}</span>
+            <span className="quiet">{note}</span>
           </li>
         ))}
         {items.length > MAX_ROWS && (
-          <li className="muted">{texts.plan.more(items.length - MAX_ROWS)}</li>
+          <li className="quiet">{texts.plan.more(items.length - MAX_ROWS)}</li>
         )}
       </ul>
     </details>

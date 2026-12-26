@@ -6,6 +6,7 @@ import { defineConfig } from 'eslint/config'
 import tseslint from 'typescript-eslint'
 
 const NETWORK_MODULES = ['http', 'https', 'http2', 'net', 'tls', 'dgram', 'dns', 'undici']
+const TELEGRAM_LIBRARY = ['@mtcute/*', '@fuman/*']
 
 export default defineConfig(
   { ignores: ['out/', 'dist/', 'release/', 'coverage/'] },
@@ -45,6 +46,10 @@ export default defineConfig(
               group: ['**/main/**', '**/preload/**'],
               message: 'The window talks to main only through src/shared.',
             },
+            {
+              group: TELEGRAM_LIBRARY,
+              message: 'Only src/main talks to Telegram.',
+            },
           ],
         },
       ],
@@ -69,6 +74,10 @@ export default defineConfig(
             {
               group: NETWORK_MODULES.flatMap((name) => [name, `node:${name}`]),
               message: 'src/core and src/shared must not use the network.',
+            },
+            {
+              group: TELEGRAM_LIBRARY,
+              message: 'The logic knows only src/core/telegram.ts, not the library behind it.',
             },
           ],
         },

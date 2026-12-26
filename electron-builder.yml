@@ -1,0 +1,42 @@
+# `pnpm app` makes release/mac-arm64/Teka.app. Needs Xcode 26 or newer: it compiles the icon.
+appId: io.github.gxddvn.teka
+productName: Teka
+copyright: Copyright © 2026 gxddvn
+
+directories:
+  output: release
+
+files:
+  - out/**
+  - package.json
+  # mtcute loads the script of better-sqlite3, but the app never opens a database with it.
+  - '!node_modules/better-sqlite3/{deps,src}/**'
+# Nothing here is compiled for Electron, see `allowBuilds` in pnpm-workspace.yaml.
+npmRebuild: false
+
+mac:
+  icon: build/Teka.icon
+  category: public.app-category.utilities
+  target:
+    - target: dir
+      arch: arm64
+  electronLanguages: [uk, en]
+  # Signed without an Apple certificate: opens on this Mac. The hardened runtime needs a real one.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    # macOS shows these when it asks whether the app may open the folder of the owner.
+    NSDesktopFolderUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
+    NSDocumentsFolderUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
+    NSDownloadsFolderUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
+    NSRemovableVolumesUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
+    NSNetworkVolumesUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
+
+# The app holds a Telegram session, so nobody may run their own code inside it.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true

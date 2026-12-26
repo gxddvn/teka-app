@@ -1,47 +1,137 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import type { AccountState } from '../../core/types'
 import { texts } from '../../shared/texts'
-import { DropZone } from './DropZone'
+import { ChatPicker } from './ChatPicker'
+import { ConnectScreen } from './ConnectScreen'
+import { ErrorNote } from './ErrorNote'
+import { FinishedScreen } from './FinishedScreen'
+import { Glass } from './Glass'
+import { HomeScreen } from './HomeScreen'
+import { Icon } from './Icon'
+import { MovingScreen } from './MovingScreen'
 import { PlanScreen } from './PlanScreen'
-import { useFolder, type FolderError } from './use-folder'
+import { NoSpaceScreen, PreparingScreen } from './PreparingScreen'
+import { useAccount, type Account } from './use-account'
+import { useChat } from './use-chat'
+import { useFolder, type FolderState } from './use-folder'
+import { useWork, type Work } from './use-work'
 
+/** Chooses the screen: first a working account, then one step of the work after another. */
 export function App() {
-  const { loading, folder, error, choose, drop } = useFolder()
+  const account = useAccount()
+  const work = useWork()
+  const folder = useFolder(work.state?.step === 'idle')
+  /** The owner asked to sign in from the report, which otherwise stays on the screen. */
+  const [isSigningIn, setSigningIn] = useState(false)
 
-  return (
-    <DropZone onDrop={drop}>
-      {error && <ErrorBanner error={error} />}
-      {folder && <PlanScreen folder={folder} onChooseAnother={choose} />}
-      {!folder && !loading && (
-        <main className="center">
-          <h1>{texts.folder.emptyTitle}</h1>
-          <p>{texts.folder.emptyHint}</p>
-          <button type="button" className="primary" onClick={choose}>
-            {texts.folder.choose}
-          </button>
-        </main>
-      )}
-      <Version />
-    </DropZone>
-  )
-}
-
-function ErrorBanner({ error }: { error: FolderError }) {
-  return (
-    <div className="banner" role="alert">
-      <p>{error.message}</p>
-      {error.path && <p className="path">{error.path}</p>}
-    </div>
-  )
-}
-
-function Version() {
-  const [version, setVersion] = useState<string | null>(null)
-  useEffect(() => {
-    // Only a small label: without it the app works the same.
-    window.teka.appInfo().then(
-      (info) => setVersion(info.version),
-      () => undefined,
+  const { state } = account
+  if (!state || !work.state) {
+    return (
+      <Glass calm inside={<Icon name="plane" />}>
+        <ErrorNote error={account.error ?? work.error} />
+      </Glass>
     )
-  }, [])
-  return <footer className="version">{version && texts.version(version)}</footer>
+  }
+
+  // These two do not depend on the account: it may even be signed out in the middle.
+  if (work.state.step === 'moving') {
+    const { pause, resume } = work
+    return <MovingScreen state={work.state} error={work.error} onPause={pause} onResume={resume} />
+  }
+  const isSignedIn = state.step === 'signed-in'
+  if (work.state.step === 'finished' && (isSignedIn || !isSigningIn)) {
+    return (
+      <FinishedScreen
+        state={work.state}
+        error={work.error}
+        isSignedIn={isSignedIn}
+        onSignIn={() => setSigningIn(true)}
+        onRetry={() => {
+          setSigningIn(false)
+          work.retry()
+        }}
+        onClose={work.cancel}
+      />
+    )
+  }
+
+  if (state.step === 'signed-in') {
+    return <Workspace account={account} name={state.name} folder={folder} work={work} />
+  }
+  if (isResuming(state) && work.state.step === 'idle') {
+    return (
+      <HomeScreen
+        folder={folder}
+        telegram={null}
+        problem={work.state.problem}
+        error={account.error ?? work.error}
+        onPickChat={() => undefined}
+        onSignOut={() => undefined}
+        onStart={() => undefined}
+      />
+    )
+  }
+  return <ConnectScreen state={state} account={account} />
+}
+
+interface WorkspaceProps {
+  account: Account
+  name: string
+  folder: FolderState
+  work: Work
+}
+
+/** Everything that needs a working account. Remembers the chosen group from step to step. */
+function Workspace({ account, name, folder, work }: WorkspaceProps) {
+  const chosen = useChat()
+  const [isPicking, setPicking] = useState(false)
+
+  switch (work.state?.step) {
+    case 'preparing':
+      return <PreparingScreen state={work.state} onCancel={work.cancel} />
+    case 'no-space':
+      return <NoSpaceScreen state={work.state} onCheckAgain={work.prepare} onBack={work.cancel} />
+    case 'plan':
+      return (
+        <PlanScreen
+          plan={work.state.plan}
+          chat={chosen.ready}
+          error={work.error ?? findChatTrouble(chosen)}
+          onStart={work.begin}
+          onBack={work.cancel}
+        />
+      )
+    case 'idle':
+      return isPicking ? (
+        <ChatPicker
+          onPick={(chatId) => {
+            chosen.select(chatId)
+            setPicking(false)
+          }}
+          onBack={() => setPicking(false)}
+        />
+      ) : (
+        <HomeScreen
+          folder={folder}
+          telegram={{ chosen, accountName: name }}
+          problem={work.state.problem}
+          error={account.error ?? work.error}
+          onPickChat={() => setPicking(true)}
+          onSignOut={account.signOut}
+          onStart={work.prepare}
+        />
+      )
+    default:
+      return null
+  }
+}
+
+/** Why the plan cannot be sent to the group, although it could a moment ago. */
+function findChatTrouble({ error, obstacle }: ReturnType<typeof useChat>): string | null {
+  return error ?? (obstacle && texts.chat.obstacles[obstacle])
+}
+
+/** The saved session is on its way: no reason to ask the owner to sign in. */
+function isResuming(state: AccountState): boolean {
+  return state.step === 'connecting' && !state.signingIn
 }

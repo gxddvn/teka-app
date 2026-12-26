@@ -1,5 +1,7 @@
 /** Domain types shared by the logic, main and the window. No runtime code and no Node imports. */
 
+import type { TelegramChat, TelegramTopic } from './telegram'
+
 export type FolderProblem = 'not-a-folder' | 'missing' | 'no-access'
 
 export interface OpenFolder {
@@ -7,8 +9,146 @@ export interface OpenFolder {
   name: string
 }
 
+/** What waits in the root, counted without looking inside. */
+export interface FolderContents {
+  archives: number
+  folders: number
+  files: number
+}
+
 export type FolderResult =
-  ({ ok: true } & OpenFolder) | { ok: false; path: string; problem: FolderProblem }
+  | ({ ok: true; contents: FolderContents } & OpenFolder)
+  | { ok: false; path: string; problem: FolderProblem }
+
+export type AppKeyProblem =
+  | 'bad-id'
+  | 'bad-hash'
+  /** The Mac cannot encrypt now, so the key was not saved. */
+  | 'no-encryption'
+  /** There is a saved key, but it cannot be decrypted. */
+  | 'unreadable'
+  /** Telegram does not know this key. */
+  | 'rejected'
+
+export type SignInProblem =
+  /** The session was ended from another device or by Telegram. */
+  | 'ended'
+  /** Too many attempts, Telegram asks to wait. */
+  | 'too-many'
+  | 'failed'
+
+/** A QR code as an SVG path on a `size` × `size` grid, one unit per module. */
+export interface QrCode {
+  size: number
+  path: string
+}
+
+/** What the owner has to do to reach Telegram. Never carries the key itself. */
+export type AccountState =
+  /** The app key is needed; `problem` tells what is wrong with the last one. */
+  | { step: 'key'; problem: AppKeyProblem | null }
+  | { step: 'signed-out'; problem: SignInProblem | null }
+  /** Waiting for the server: with a saved session, or for the first QR code. */
+  | { step: 'connecting'; signingIn: boolean }
+  | { step: 'qr'; code: QrCode }
+  /** The second password of two-step verification. `checking` is on after it was sent. */
+  | { step: 'password'; hint: string | null; wrong: boolean; checking: boolean }
+  | { step: 'signed-in'; name: string; isPremium: boolean }
+
+/** Why a request to Telegram did not work, for the owner. */
+export type TelegramProblem =
+  /** No answer from the server. */
+  | 'no-connection'
+  | 'signed-out'
+  /** Telegram asks to slow down. */
+  | 'too-many'
+  | 'failed'
+
+export type ChatListResult =
+  { ok: true; chats: TelegramChat[] } | { ok: false; problem: TelegramProblem }
+
+/** `chat` is null when nothing is chosen yet. */
+export type ChatResult =
+  | { ok: true; chat: TelegramChat | null }
+  /** `chat-gone`: the account is not in the chosen chat any more. */
+  | { ok: false; problem: TelegramProblem | 'chat-gone' }
+
+export type TopicListResult =
+  { ok: true; topics: TelegramTopic[] } | { ok: false; problem: TelegramProblem }
+
+/** Why files cannot go to the chosen chat. */
+export type ChatObstacle =
+  /** Somebody else owns the group. */
+  | 'not-mine'
+  | 'channel'
+  | 'basic-group'
+  /** A supergroup with topics switched off. */
+  | 'topics-off'
+  | 'no-topic-rights'
+  | 'no-file-rights'
+
+/** Why the bytes of a file cannot be sent. */
+export type FileProblem =
+  /** The size or the date is not the same as in the plan. */
+  'changed' | 'missing' | 'no-access' | 'unreadable'
+
+export type UploadIssueReason = FileProblem | 'topic-closed' | 'topic-gone' | 'refused'
+
+/** A file that did not get to Telegram. */
+export interface UploadIssue {
+  path: string[]
+  reason: UploadIssueReason
+}
+
+/** What the app waits for. `until` is a time as in `Date.now()`; null when nobody knows it. */
+export interface UploadWait {
+  reason: 'flood' | 'no-connection'
+  until: number | null
+}
+
+/** Files and bytes that are dealt with: sent or found impossible to send. */
+export interface Amount {
+  files: number
+  bytes: number
+}
+
+export interface UploadProgress {
+  fileCount: number
+  size: number
+  done: Amount
+  /** The same for every topic; the place in the list is the `id` of the topic. */
+  topics: Amount[]
+  /** What became of every source; null while it is not finished. */
+  sources: (SourceOutcome | null)[]
+  current: { topicId: number; folder: string[]; name: string } | null
+  wait: UploadWait | null
+}
+
+export type StayReason =
+  /** Something in it is not in Telegram. */
+  | 'not-all-sent'
+  /** It is not the same as it was when the plan was made. */
+  | 'changed'
+  /** The disk did not let move it. */
+  | 'move-failed'
+
+/** Whether the source has left for the folder of finished ones. */
+export type SourceOutcome = { moved: true } | { moved: false; reason: StayReason }
+
+/** Why the upload ended before the end of the plan. */
+export type UploadStop = ChatObstacle | 'chat-gone' | 'signed-out' | 'refused'
+
+export interface UploadReport {
+  /** Together with the files of earlier attempts. */
+  sentFiles: number
+  failed: UploadIssue[]
+  /** Photos that went only as a file, because no small picture could be made. */
+  withoutPreview: string[][]
+  /** Folders whose caption was refused: their files stand under the caption before. */
+  withoutCaption: string[][]
+  /** Null when every file of the plan had its turn. */
+  stoppedBy: UploadStop | null
+}
 
 export type WarningReason =
   /** No permission to read. */
@@ -29,6 +169,8 @@ export type WarningReason =
   | 'zip-unsafe-path'
   /** Packed with a method the app cannot unpack. */
   | 'zip-unsupported'
+  /** Unpacks to a size that no honest archive has. */
+  | 'zip-suspicious'
 
 export interface ScanWarning {
   /** Names from the root folder down to the item. */
@@ -36,13 +178,16 @@ export interface ScanWarning {
   reason: WarningReason
 }
 
-export interface ScannedFile {
+export interface FileStamp {
+  size: number
+  modifiedAt: number
+}
+
+export interface ScannedFile extends FileStamp {
   /** Names from the root folder down to the file, in composed Unicode. */
   path: string[]
   /** Exact path on disk, for reading. */
   diskPath: string
-  size: number
-  modifiedAt: number
 }
 
 export interface ScanResult {
@@ -53,12 +198,11 @@ export interface ScanResult {
   warnings: ScanWarning[]
 }
 
-export interface ArchivedFile {
+export interface ArchivedFile extends FileStamp {
   /** Names from the top of the archive down to the file, in composed Unicode. */
   path: string[]
-  /** Size after unpacking. */
-  size: number
-  modifiedAt: number
+  /** Tells apart two files with the same path, which a ZIP may have. */
+  crc32: number
 }
 
 export interface ArchiveListing {
@@ -68,19 +212,19 @@ export interface ArchiveListing {
   warnings: ScanWarning[]
 }
 
-/** Where the bytes of a file are. */
-export type FileSource =
-  | { kind: 'disk'; diskPath: string }
-  /** `path` is the file inside the ZIP, as in `ArchivedFile`. */
-  | { kind: 'archive'; archivePath: string; path: string[] }
+/** A ZIP from the root whose files already lie on the disk. */
+export interface UnpackedArchive extends FileStamp {
+  name: string
+  diskPath: string
+  /** Paths are relative to the archive. */
+  files: ScannedFile[]
+}
 
-export interface TopicFile {
+export interface TopicFile extends FileStamp {
   /** Folders between the topic and the file; empty when the file lies directly in the topic folder. */
   folder: string[]
   name: string
-  size: number
-  modifiedAt: number
-  source: FileSource
+  diskPath: string
 }
 
 export interface Topic {
@@ -88,11 +232,16 @@ export interface Topic {
   files: TopicFile[]
 }
 
-/** A ZIP from the root together with the list of its files. */
-export interface RootArchive {
+/** `loose` stands for the files that lie in the root without a folder. */
+export type SourceKind = 'archive' | 'folder' | 'loose'
+
+/** A part of the root that is sent and then leaves the root on its own. */
+export interface Source extends FileStamp {
+  kind: SourceKind
   name: string
+  /** The ZIP or the folder itself; the root for loose files. */
   diskPath: string
-  files: ArchivedFile[]
+  topics: Topic[]
 }
 
 /** One step of the upload. The order of steps is the order of messages in the topic. */
@@ -112,33 +261,40 @@ export interface SkippedFile {
 }
 
 export interface PlannedTopic {
+  /** The place of the topic in the whole plan. */
+  id: number
   title: string
   messages: PlannedMessage[]
   /** What will be sent; skipped files are not counted. */
   fileCount: number
   size: number
-  /** How many messages appear in Telegram: a photo makes two, a caption makes one. */
-  messageCount: number
+}
+
+export interface PlannedSource extends Omit<Source, 'topics'> {
+  topics: PlannedTopic[]
+  /** Something in it cannot get to Telegram, so it has to stay where it is. */
+  hasGaps: boolean
 }
 
 export interface UploadPlan {
-  /** Only topics that get at least one file. */
-  topics: PlannedTopic[]
+  /** In the order in which the topics have to stand in Telegram, from the top down. */
+  sources: PlannedSource[]
   skipped: SkippedFile[]
 }
 
-export interface FolderSummary {
-  /** Empty for files that lie directly in the topic folder. */
-  path: string[]
+export interface TopicSummary {
+  id: number
+  title: string
   fileCount: number
   size: number
 }
 
-export interface TopicSummary {
-  title: string
-  fileCount: number
-  size: number
-  folders: FolderSummary[]
+export interface SourceSummary {
+  kind: SourceKind
+  name: string
+  topics: TopicSummary[]
+  /** It will stay in the root: something in it cannot get to Telegram. */
+  hasGaps: boolean
 }
 
 export interface SkippedSummary {
@@ -147,16 +303,44 @@ export interface SkippedSummary {
   reason: SkipReason
 }
 
-/** What the window needs to show a plan: totals and folders, not thousands of files. */
+/** What the window needs to show a plan: totals and topics, not thousands of files. */
 export interface PlanSummary {
-  topics: TopicSummary[]
+  sources: SourceSummary[]
   fileCount: number
   size: number
-  messageCount: number
   skipped: SkippedSummary[]
   warnings: ScanWarning[]
+  /** Something in the root cannot be sent and stays there, whatever happens to the rest. */
+  leavesBehind: boolean
   maxFileSize: number
 }
 
-export type PlanResult =
-  { ok: true; plan: PlanSummary } | { ok: false; path: string; problem: FolderProblem }
+/** Files of one topic, for a look inside. `total` may be more than there are in the list. */
+export interface TopicContents {
+  files: { folder: string[]; name: string; size: number }[]
+  total: number
+}
+
+export interface PrepareProgress {
+  /** The ZIP that is being unpacked; null while the folder is being looked through. */
+  archive: string | null
+  size: number
+  bytesDone: number
+}
+
+export type WorkProblem =
+  | FolderProblem
+  /** The app's own folders cannot be made in the root. */
+  | 'read-only'
+  | 'failed'
+
+/** Where the owner is on the way from a folder to Telegram. */
+export type WorkState =
+  | { step: 'idle'; problem: WorkProblem | null }
+  | { step: 'preparing'; progress: PrepareProgress }
+  /** Nothing was unpacked: `need` bytes have to be free, and only `free` are. */
+  | { step: 'no-space'; need: number; free: number }
+  | { step: 'plan'; plan: PlanSummary }
+  | { step: 'moving'; sources: SourceSummary[]; progress: UploadProgress; isPaused: boolean }
+  /** `report` is null when the upload broke down for an unknown reason. */
+  | { step: 'finished'; plan: PlanSummary; progress: UploadProgress; report: UploadReport | null }

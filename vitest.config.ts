@@ -8,7 +8,7 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['src/{core,main,preload,shared}/**/*.test.ts'],
+          include: ['src/{core,main,preload,shared,testing}/**/*.test.ts'],
         },
       },
       {

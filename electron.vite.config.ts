@@ -72,6 +72,10 @@ export default defineConfig({
   renderer: {
     root: resolve('src/renderer'),
     plugins: [react(), contentSecurityPolicy()],
-    build: { rollupOptions: { input: resolve('src/renderer/index.html') } },
+    build: {
+      rollupOptions: { input: resolve('src/renderer/index.html') },
+      // Small pieces of the font would turn into `data:` links, and the policy above refuses them.
+      assetsInlineLimit: 0,
+    },
   },
 })

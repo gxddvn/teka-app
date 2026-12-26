@@ -1,7 +1,60 @@
-import type { FolderProblem, SkipReason, WarningReason } from '../core/types'
-import { formatCount, formatSize } from './format'
+import type {
+  AppKeyProblem,
+  ChatObstacle,
+  FolderContents,
+  FolderProblem,
+  SignInProblem,
+  SkipReason,
+  SourceKind,
+  StayReason,
+  TelegramProblem,
+  UploadIssueReason,
+  UploadStop,
+  UploadWait,
+  WarningReason,
+  WorkProblem,
+} from '../core/types'
+import type { TopicTarget } from '../core/topic-match'
+import {
+  formatCount,
+  formatDuration,
+  formatNumber,
+  formatSize,
+  plural,
+  type PluralForms,
+} from './format'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
+
+/** `button` is what the owner presses after the group is fixed. */
+function chatObstacles(button: string): Record<ChatObstacle, string> {
+  const switchTopicsOn = `Увімкніть їх у Telegram: відкрийте групу → «Змінити» → «Теми». Потім натисніть «${button}».`
+  return {
+    channel: 'Це канал, а не група. У каналах не можна створювати гілки. Виберіть групу.',
+    'not-mine': 'Цю групу створили не ви. Teka заливає лише у ваші власні групи, виберіть іншу.',
+    'basic-group': `Це звичайна група, гілок у ній ще немає. ${switchTopicsOn}`,
+    'topics-off': `У цій групі вимкнено теми, тому гілок у ній немає. ${switchTopicsOn}`,
+    'no-topic-rights':
+      'У вас немає права керувати темами в цій групі. Попросіть її власника зробити вас адміністратором із правом «Керування темами».',
+    'no-file-rights':
+      'У цій групі вам не дозволено надсилати файли. Попросіть адміністратора дозволити повідомлення, фото, відео й файли.',
+  }
+}
+
+const FOLDER_PROBLEMS: Record<FolderProblem, string> = {
+  'not-a-folder': 'Це файл, а потрібна папка. Перетягніть папку або виберіть її кнопкою.',
+  missing: 'Такої папки вже немає. Можливо, її перейменували, перенесли або видалили.',
+  'no-access':
+    'Немає доступу до папки. Дозвольте його в «Системні параметри → Приватність і безпека → Файли та папки».',
+}
+
+const FILES: PluralForms = ['файл', 'файли', 'файлів']
+
+/** «2 архіви, 1 папка й 5 файлів». */
+function joinWords(parts: string[]): string {
+  const last = parts.at(-1) ?? ''
+  return parts.length < 2 ? last : `${parts.slice(0, -1).join(', ')} й ${last}`
+}
 
 /** Every text the owner sees lives here. */
 export const texts = {
@@ -9,37 +62,177 @@ export const texts = {
   version: (version: string) => `Teka ${version}`,
   folder: {
     choose: 'Вибрати папку',
-    chooseAnother: 'Вибрати іншу',
-    emptyTitle: 'Виберіть папку з файлами',
-    emptyHint: 'Або перетягніть її сюди. Teka покаже, які гілки вийдуть у Telegram.',
     dropHere: 'Відпустіть, щоб відкрити папку',
     dropOnlyOne: 'Перетягніть лише одну папку.',
     dialogMessage: 'Виберіть папку, з якої Teka зробить гілки',
     dialogButton: 'Вибрати',
+    problems: FOLDER_PROBLEMS,
+  },
+  account: {
+    connecting: 'Зʼєднуюся з Telegram…',
+    cancel: 'Скасувати',
+    signedInAs: (name: string) => `Telegram: ${name}`,
+    signOut: 'Вийти',
+    signOutFailed:
+      'Telegram не підтвердив вихід, тож ви досі в акаунті. Перевірте інтернет і спробуйте ще раз.',
+    signIn: {
+      title: 'Увійдіть у Telegram',
+      hint: 'Teka покаже QR-код, а ви скануєте його телефоном, як у Telegram Desktop.',
+      start: 'Показати QR-код',
+      scanTitle: 'Скануйте код телефоном',
+      qrLabel: 'QR-код для входу в Telegram',
+      scanSteps: [
+        'Відкрийте Telegram на телефоні.',
+        'Налаштування → Пристрої → Підключити пристрій.',
+        'Наведіть камеру на цей код. Він сам оновлюється кожні пів хвилини.',
+      ],
+      trust: [
+        'Teka — неофіційна програма, працює через Telegram API. Свого сервера в неї немає: вхід зберігається зашифрованим лише на цьому Mac, пароль не зберігається.',
+        'Завершити вхід можна кнопкою «Вийти» або в Telegram: Налаштування → Пристрої.',
+        'Заливайте лише у свої групи: за спам Telegram може обмежити або заблокувати акаунт.',
+      ],
+      problems: {
+        ended: 'Вхід на цьому Mac завершено з іншого пристрою. Увійдіть ще раз.',
+        'too-many': 'Забагато спроб, Telegram просить зачекати. Спробуйте за кілька хвилин.',
+        failed: 'Не вдалося увійти. Перевірте інтернет і спробуйте ще раз.',
+      } satisfies Record<SignInProblem, string>,
+    },
+    password: {
+      title: 'Введіть пароль Telegram',
+      why: 'У вас увімкнено двоетапну перевірку. Пароль піде лише в Telegram, Teka його не зберігає.',
+      label: 'Пароль',
+      hint: (hint: string) => `Підказка: ${hint}`,
+      send: 'Увійти',
+      checking: 'Перевіряю…',
+      wrong: 'Пароль не підійшов. Спробуйте ще раз.',
+    },
+    key: {
+      title: 'Підключіть Telegram',
+      why: 'Щоб заливати файли від вашого імені, апці потрібен власний ключ. Його беруть один раз, це безкоштовно.',
+      open: 'Відкрити my.telegram.org',
+      steps: [
+        'Відкрийте сайт Telegram і увійдіть за номером телефону. Код прийде в Telegram.',
+        'Створіть застосунок: App title — Teka, Short name — tekaapp, Platform — Desktop. Решту можна не заповнювати.',
+        'Скопіюйте сюди App api_id та App api_hash.',
+      ],
+      id: 'api_id',
+      hash: 'api_hash',
+      save: 'Зберегти ключ',
+      change: 'Змінити ключ',
+      safety:
+        'Ключ зберігається лише на цьому Mac і в зашифрованому вигляді. Нікому його не надсилайте.',
+      problems: {
+        'bad-id': 'api_id — це число, наприклад 1234567. Перевірте, чи скопіювали саме його.',
+        'bad-hash': 'api_hash — це 32 символи: цифри й літери від a до f. Скопіюйте його повністю.',
+        'no-encryption':
+          'Mac не дав зашифрувати ключ, тому його не збережено. Якщо зʼявився запит про Keychain, дозвольте його і спробуйте ще раз.',
+        unreadable: 'Збережений ключ не вдалося розшифрувати. Введіть його ще раз.',
+        rejected: 'Telegram не прийняв цей ключ. Перевірте api_id та api_hash на my.telegram.org.',
+      } satisfies Record<AppKeyProblem, string>,
+    },
+  },
+  chat: {
+    choose: 'Вибрати групу',
+    none: 'Групу ще не вибрано',
+    noneHint: 'Потрібна ваша власна група з увімкненими темами.',
+    fits: 'група з темами',
+    loading: 'Шукаю групу…',
+    pickTitle: 'Куди заливати?',
+    pickHint: 'Тут лише групи, які створили ви. Потрібна та, де увімкнено теми.',
+    search: 'Пошук за назвою',
+    listLabel: 'Ваші групи',
+    listLoading: 'Завантажую список…',
+    empty:
+      'Немає груп, які створили ви. Створіть групу в Telegram, увімкніть у ній теми й відкрийте цей список ще раз.',
+    nothingFound: 'Нічого не знайдено.',
+    back: 'Назад',
+    kinds: {
+      channel: 'канал',
+      'basic-group': 'група',
+      supergroup: 'група',
+      withTopics: 'група з темами',
+    },
     problems: {
-      'not-a-folder': 'Це файл, а потрібна папка. Перетягніть папку або виберіть її кнопкою.',
-      missing: 'Такої папки вже немає. Можливо, її перейменували, перенесли або видалили.',
-      'no-access':
-        'Немає доступу до папки. Дозвольте його в «Системні параметри → Приватність і безпека → Файли та папки».',
-    } satisfies Record<FolderProblem, string>,
+      'no-connection': 'Немає звʼязку з Telegram. Перевірте інтернет і спробуйте ще раз.',
+      'signed-out': 'Вхід у Telegram завершено. Увійдіть ще раз.',
+      'chat-gone': 'Цієї групи вже немає серед ваших чатів. Виберіть іншу.',
+      'too-many': 'Telegram просить зачекати. Спробуйте за хвилину.',
+      failed: 'Telegram не відповів як слід. Спробуйте ще раз.',
+    } satisfies Record<TelegramProblem | 'chat-gone', string>,
+    retry: 'Спробувати ще раз',
+    obstacles: chatObstacles('Перевірити ще раз'),
+    checkAgain: 'Перевірити ще раз',
+  },
+  home: {
+    title: 'Що і куди перенести?',
+    from: 'Звідки',
+    to: 'Куди',
+    noFolder: 'Папку ще не вибрано',
+    noFolderHint: 'Папка, куди ви складаєте архіви й папки. Її можна перетягнути сюди.',
+    change: 'Змінити',
+    waiting: ({ archives, folders, files }: FolderContents) => {
+      const parts = [
+        archives && formatCount(archives, ['архів', 'архіви', 'архівів']),
+        folders && formatCount(folders, ['папка', 'папки', 'папок']),
+        files && formatCount(files, FILES),
+      ].filter(Boolean)
+      const isOne = archives + folders + files === 1
+      return `${joinWords(parts as string[])} ${isOne ? 'чекає' : 'чекають'}`
+    },
+    nothingWaits: 'У папці немає нових архівів, папок чи файлів.',
+    dropFolder: 'Перетягніть сюди папку',
+    start: 'Обробити',
+    safe: 'Teka розпакує архіви в папку _temp і покаже, що в яку гілку піде. У Telegram на цьому кроці нічого не надсилається.',
+    problems: {
+      ...FOLDER_PROBLEMS,
+      'read-only':
+        'Teka не може створити в цій папці свої папки _temp і _done. Перевірте, чи можна в неї записувати й чи не лежить там щось інше з такими назвами.',
+      failed: 'Не вдалося обробити папку. Спробуйте ще раз.',
+    } satisfies Record<WorkProblem, string>,
+  },
+  preparing: {
+    title: 'Обробляю папку',
+    scanning: 'Дивлюся, що в папці…',
+    unpacking: (archive: string) => `Розпаковую «${archive}»`,
+    bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
+    cancel: 'Скасувати',
+  },
+  noSpace: {
+    title: 'Бракує місця на диску',
+    text: (need: number, free: number) =>
+      `Щоб розпакувати архіви, потрібно ${formatSize(need)}, а вільно лише ${formatSize(free)}. Звільніть ще ${formatSize(need - free)} і перевірте знову.`,
+    calm: 'Нічого ще не розпаковано й не надіслано.',
+    free: 'вільно на диску',
+    need: (need: number) => `потрібно ${formatSize(need)}`,
+    checkAgain: 'Перевірити ще раз',
+    back: 'Назад',
   },
   plan: {
-    scanning: 'Сканую папку…',
-    refresh: 'Оновити',
-    refreshing: 'Оновлюю…',
-    listLabel: 'Гілки',
-    emptyTitle: 'Немає чого заливати',
-    emptyHint: 'Покладіть у цю папку файли, папки або ZIP і натисніть «Оновити».',
-    emptyAllSkipped: 'Жоден файл не підійшов. Причини вказані вище.',
-    columns: { topic: 'Гілка', files: 'Файли', size: 'Розмір' },
-    topics: (count: number) => formatCount(count, ['гілка', 'гілки', 'гілок']),
-    files: (count: number) => formatCount(count, ['файл', 'файли', 'файлів']),
-    messages: (count: number) =>
-      formatCount(count, ['повідомлення', 'повідомлення', 'повідомлень']),
-    folderItself: 'У самій папці',
+    title: 'Що куди піде',
+    inTopics: (files: number, topics: number, size: number) =>
+      `${plural(files, ['файл', 'файли', 'файлів'])} у ${formatCount(topics, ['гілці', 'гілках', 'гілках'])}, ${formatSize(size)}`,
+    sourceLabel: { archive: 'архів', folder: 'папка', loose: 'файли без папки' } satisfies Record<
+      SourceKind,
+      string
+    >,
+    staysHere: 'лишиться на місці, бо не все з нього можна надіслати',
+    files: (count: number) => formatCount(count, FILES),
+    targets: {
+      new: 'нова гілка',
+      existing: 'гілка вже є',
+      closed: 'гілка закрита',
+    } satisfies Record<TopicTarget['state'], string>,
+    moreFiles: (count: number) => `і ще ${formatCount(count, FILES)}`,
+    checkingTopics: 'Дивлюся, які гілки вже є в групі…',
+    topicsFailed: (reason: string) => `Не вдалося перевірити гілки в групі. ${reason}`,
+    checkAgain: 'Перевірити ще раз',
+    topicIssuesTitle: (count: number) =>
+      `Зверніть увагу: ${formatCount(count, ['гілка', 'гілки', 'гілок'])}`,
+    closedTopic:
+      'Гілка закрита, тому її файли не підуть. Відкрийте її в Telegram і натисніть «Перевірити ще раз».',
+    twinTopics: 'У групі кілька гілок із такою назвою. Допишемо в найстарішу з відкритих.',
     more: (count: number) => `і ще ${formatCount(count, ['рядок', 'рядки', 'рядків'])}`,
-    skippedTitle: (count: number) =>
-      `Не підуть у Telegram: ${formatCount(count, ['файл', 'файли', 'файлів'])}`,
+    skippedTitle: (count: number) => `Не підуть у Telegram: ${formatCount(count, FILES)}`,
     warningsTitle: (count: number) =>
       formatCount(count, ['попередження', 'попередження', 'попереджень']),
     skipReason: (reason: SkipReason, maxFileSize: number) =>
@@ -57,7 +250,91 @@ export const texts = {
       'zip-overflow': `Архів завеликий для архіватора Mac, тому список файлів у ньому неповний. ${UNPACK_BY_HAND}`,
       'zip-unsafe-path': 'Небезпечний шлях в архіві, цей файл не візьмемо.',
       'zip-unsupported': `Невідомий спосіб стиснення, цей файл не візьмемо. Розпакуйте архів у Finder.`,
+      'zip-suspicious':
+        'Архів розпаковується в підозріло великий розмір, тому Teka його не чіпає. Так роблять архіви, які мають забити диск.',
     } satisfies Record<WarningReason, string>,
+    emptyTitle: 'Немає чого переносити',
+    emptyHint: 'Покладіть у цю папку архіви, папки або файли й натисніть «Обробити» ще раз.',
+    emptyWithReasons: 'Жоден файл не підійшов. Причини вказані нижче.',
+    start: 'Перенести',
+    back: 'Назад',
+  },
+  moving: {
+    title: 'Переношу в Telegram',
+    paused: 'Пауза',
+    pause: 'Пауза',
+    resume: 'Продовжити',
+    progressLabel: 'Скільки вже перенесено',
+    percent: (share: number) => `${formatNumber(Math.floor(share * 100))}%`,
+    files: (done: number, total: number) =>
+      `${formatNumber(done)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}`,
+    bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
+    topicFiles: (done: number, total: number) => `${formatNumber(done)} з ${formatNumber(total)}`,
+    topicDone: (total: number) => `${formatCount(total, FILES)}, готово`,
+    checking: 'Перевіряю групу…',
+    pausing: 'Зупиняюся на цьому файлі. Продовжу, коли натиснете «Продовжити».',
+    order:
+      'Teka йде знизу вгору, щоб у Telegram гілки стали в цьому самому порядку. Не закривайте її до кінця.',
+    waits: {
+      flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
+      'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
+    } satisfies Record<UploadWait['reason'], (time: string) => string>,
+    offline: 'Немає звʼязку з Telegram. Продовжу, щойно він зʼявиться.',
+    time: formatDuration,
+    closing: {
+      question: 'Перенесення ще триває',
+      detail:
+        'Якщо закрити Teka зараз, решта файлів не піде в Telegram. Те, що перенесено не до кінця, лишиться у вашій папці.',
+      keep: 'Продовжити перенесення',
+      close: 'Закрити і зупинити',
+    },
+  },
+  finished: {
+    allDone: 'Усе в Telegram',
+    almost: 'Майже все перенесено',
+    stopped: 'Перенесення зупинилося',
+    sent: (sent: number, total: number) =>
+      `Надіслано ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
+    tidy: 'Перенесене лежить у папці _done, папку _temp очищено.',
+    outcomes: {
+      moved: 'у папці _done',
+      waiting: 'лишається на місці: до нього ще не дійшла черга',
+    },
+    stays: {
+      'not-all-sent': 'лишається на місці: не все з нього в Telegram',
+      changed: 'лишається на місці: після «Обробити» там щось змінилося',
+      'move-failed': 'усе в Telegram, але перенести в _done не вдалося',
+    } satisfies Record<StayReason, string>,
+    again: 'Надіслати ще раз те, що не пройшло',
+    goOn: 'Продовжити',
+    signIn: 'Увійти в Telegram',
+    more: 'Перенести ще',
+    toStart: 'До початку',
+    resend:
+      'Якщо повернутися до початку й знову натиснути «Обробити», усе з того, що лишилося на місці, надішлеться вдруге.',
+    failedTitle: (count: number) => `Не надіслано: ${formatCount(count, FILES)}`,
+    withoutPreviewTitle: (count: number) =>
+      `Без превʼю: ${formatCount(count, ['фото', 'фото', 'фото'])}`,
+    withoutPreview: 'Оригінал надіслано, а зменшену картинку зробити не вдалося.',
+    withoutCaptionTitle: (count: number) =>
+      `Без підпису: ${formatCount(count, ['папка', 'папки', 'папок'])}`,
+    withoutCaption: 'Telegram не прийняв підпис, тому файли папки йдуть одразу за попередніми.',
+    reasons: {
+      changed: 'Файл змінився після того, як ви побачили план.',
+      missing: 'Файла вже немає на місці.',
+      'no-access': 'Немає доступу до файла.',
+      unreadable: 'Не вдалося прочитати файл.',
+      'topic-closed': 'Гілка закрита. Відкрийте її в Telegram.',
+      'topic-gone': 'Гілку видалили під час перенесення.',
+      refused: 'Telegram не прийняв цей файл.',
+    } satisfies Record<UploadIssueReason, string>,
+    stops: {
+      ...chatObstacles('Продовжити'),
+      'chat-gone': 'Цієї групи вже немає серед ваших чатів.',
+      'signed-out': 'Вхід у Telegram завершено. Увійдіть ще раз.',
+      refused: 'Telegram кілька разів поспіль відмовився приймати файли. Спробуйте пізніше.',
+    } satisfies Record<UploadStop, string>,
+    crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
   },
   size: formatSize,
   unexpectedError: 'Щось пішло не так. Спробуйте ще раз.',

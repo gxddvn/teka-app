@@ -48,7 +48,7 @@ test('skips system files everywhere and service folders only in the root', async
   const root = await makeTempDir()
   await writeTree(root, {
     '_temp/a.jpg': 'x',
-    '_Архів/b.jpg': 'x',
+    '_done/b.jpg': 'x',
     '__MACOSX/c.jpg': 'x',
     '.DS_Store': 'x',
     'Фото/.DS_Store': 'x',
@@ -57,10 +57,10 @@ test('skips system files everywhere and service folders only in the root', async
     'Фото/desktop.ini': 'x',
     'Фото/__MACOSX/e.jpg': 'x',
     'Фото/_temp/f.jpg': 'x',
-    'Фото/_Архів/g.jpg': 'x',
+    'Фото/_done/g.jpg': 'x',
   })
   const { files, warnings } = await scanFolder(root)
-  expect(paths(files)).toEqual(['Фото/_Архів/g.jpg', 'Фото/_temp/f.jpg'])
+  expect(paths(files)).toEqual(['Фото/_done/g.jpg', 'Фото/_temp/f.jpg'])
   expect(warnings).toEqual([])
 })
 

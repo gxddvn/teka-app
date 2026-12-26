@@ -1,16 +1,46 @@
+import { statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  safeStorage,
+  session,
+  shell,
+} from 'electron'
 import { uploadRules } from '../core/upload-rules'
 import { texts } from '../shared/texts'
+import { AccountService } from './account-service'
+import { AppKeyStore } from './app-key'
+import { ChatService } from './chat-service'
+import { CloseGuard } from './close-guard'
 import { FolderService } from './folder-service'
-import { noArgs, oneAbsolutePath, registerIpc } from './ipc'
-import { PlanService } from './plan-service'
+import {
+  noArgs,
+  oneAbsolutePath,
+  oneInteger,
+  oneText,
+  registerIpc,
+  sendToWindows,
+  twoTexts,
+} from './ipc'
+import { makePhotoPreview } from './photo-preview'
+import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
+import type { Connect } from './telegram/connection'
+import { connectToTelegram } from './telegram/mtcute-connection'
+import { UnpackRecordFile } from './unpack-record'
+import { makeVideoThumbnail } from './video-thumbnail'
 import { createMainWindow } from './window'
+import { WorkService } from './work-service'
 
 app.setName(texts.appName)
+// The window is always light, so the system dialogs over it are light too.
+nativeTheme.themeSource = 'light'
 
 // electron-vite sets the variable only for `pnpm dev`; a built app always loads its own file.
 const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
@@ -27,15 +57,81 @@ app.on('window-all-closed', () => {
 })
 
 app.on('activate', () => {
-  if (app.isReady() && BrowserWindow.getAllWindows().length === 0) void createMainWindow(appUrl)
+  if (app.isReady() && BrowserWindow.getAllWindows().length === 0)
+    void createMainWindow(appUrl, closeGuard)
 })
 
-const folders = new FolderService({
-  settings: new SettingsStore(join(app.getPath('userData'), 'settings.json')),
-  pickFolder,
+// `pnpm dev:demo`: the whole app with a made-up Telegram. Not a part of the built app.
+const demo =
+  import.meta.env.DEV && process.env['TEKA_DEMO'] ? (await import('./demo')).startDemo() : null
+
+// Two copies would clear up each other's unpacked files.
+if (!app.requestSingleInstanceLock()) app.exit()
+app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+
+const dataFile = (name: string) => join(app.getPath('userData'), name)
+
+const cipher: Cipher = {
+  isAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
+  encrypt: (text) => safeStorage.encryptStringAsync(text),
+  decrypt: async (data) => {
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(data)
+    return { text: result, isOutdated: shouldReEncrypt }
+  },
+}
+
+const settings = new SettingsStore(dataFile('settings.json'))
+
+const folders = new FolderService({ settings, pickFolder })
+
+const connect: Connect = (key, savedSession) =>
+  connectToTelegram(key, savedSession, {
+    appVersion: app.getVersion(),
+    systemVersion: `macOS ${process.getSystemVersion()}`,
+  })
+
+const account = new AccountService({
+  keys: new AppKeyStore(new SecretFile(dataFile('telegram-key.bin'), cipher)),
+  session: new SecretFile(dataFile('telegram-session.bin'), cipher),
+  connect: demo?.connect ?? connect,
+  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'account:changed', state),
 })
 
-const plans = new PlanService({ currentFolder: () => folders.last(), rules: () => uploadRules() })
+const chats = new ChatService({ account, settings })
+
+const tempRoot = app.getPath('temp')
+
+/** Telegram watches accounts in unofficial apps, so a calm pace is worth more than speed. */
+const MESSAGE_GAP_MS = 1000
+
+const work = new WorkService({
+  account,
+  currentFolder: () => folders.last(),
+  rules: () => {
+    const state = account.state()
+    return uploadRules({ premium: state.step === 'signed-in' && state.isPremium })
+  },
+  freeSpace: async (path) => {
+    const { bavail, bsize } = await statfs(path)
+    const free = bavail * bsize
+    return demo?.freeSpace(free) ?? free
+  },
+  record: new UnpackRecordFile(dataFile('unpacked.json')),
+  makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
+  makeThumbnail: makeVideoThumbnail,
+  messageGap: MESSAGE_GAP_MS,
+  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'work:changed', state),
+  log: (line) => console.info(line),
+})
+
+const closeGuard = new CloseGuard({
+  isIdle: () => work.isIdle(),
+  isMoving: () => work.isMoving(),
+  confirm: confirmClose,
+  stop: () => work.stop(),
+  quit: () => app.quit(),
+})
+app.on('before-quit', () => closeGuard.beforeQuit())
 
 registerIpc(
   ipcMain,
@@ -44,7 +140,26 @@ registerIpc(
     'folder:choose': { parse: noArgs, handle: () => folders.choose() },
     'folder:open': { parse: oneAbsolutePath, handle: (path) => folders.open(path) },
     'folder:last': { parse: noArgs, handle: () => folders.last() },
-    'plan:build': { parse: noArgs, handle: () => plans.build() },
+    'account:state': { parse: noArgs, handle: () => account.state() },
+    'account:save-key': { parse: twoTexts, handle: (id, hash) => account.saveKey(id, hash) },
+    'account:change-key': { parse: noArgs, handle: () => account.changeKey() },
+    // The sign-in lasts until the phone scans the code, so nobody waits for its end.
+    'account:sign-in': { parse: noArgs, handle: () => void account.signIn() },
+    'account:cancel-sign-in': { parse: noArgs, handle: () => account.cancelSignIn() },
+    'account:send-password': { parse: oneText, handle: (text) => account.sendPassword(text) },
+    'account:sign-out': { parse: noArgs, handle: () => account.signOut() },
+    'chat:list': { parse: noArgs, handle: () => chats.list() },
+    'chat:select': { parse: oneInteger, handle: (chatId) => chats.select(chatId) },
+    'chat:selected': { parse: noArgs, handle: () => chats.selected() },
+    'chat:topics': { parse: oneInteger, handle: (chatId) => chats.topics(chatId) },
+    'work:state': { parse: noArgs, handle: () => work.state() },
+    'work:prepare': { parse: noArgs, handle: () => work.prepare() },
+    'work:cancel': { parse: noArgs, handle: () => work.cancel() },
+    'work:begin': { parse: oneInteger, handle: (chatId) => work.begin(chatId) },
+    'work:pause': { parse: noArgs, handle: () => work.pause() },
+    'work:resume': { parse: noArgs, handle: () => work.resume() },
+    'work:retry': { parse: noArgs, handle: () => work.retry() },
+    'work:topic-files': { parse: oneInteger, handle: (topicId) => work.topicFiles(topicId) },
   },
   (event) =>
     event.senderFrame !== null &&
@@ -55,8 +170,28 @@ registerIpc(
 // Not a top-level await: Electron fires `ready` only after this module has finished loading.
 void app.whenReady().then(() => {
   denyPermissions(session.defaultSession)
-  return createMainWindow(appUrl)
+  work.start()
+  // The Keychain answers only after the app is ready.
+  void account.start()
+  return createMainWindow(appUrl, closeGuard)
 })
+
+async function confirmClose(): Promise<boolean> {
+  const { question, detail, keep, close } = texts.moving.closing
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    message: question,
+    detail,
+    buttons: [keep, close],
+    defaultId: 0,
+    cancelId: 0,
+  }
+  const [window] = BrowserWindow.getAllWindows()
+  const { response } = await (window
+    ? dialog.showMessageBox(window, options)
+    : dialog.showMessageBox(options))
+  return response === 1
+}
 
 async function pickFolder(startIn: string | null): Promise<string | null> {
   const options: Electron.OpenDialogOptions = {

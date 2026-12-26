@@ -1,95 +1,173 @@
-import type { OpenFolder, PlanSummary } from '../../core/types'
+import { useEffect, useId, useState } from 'react'
+import type { TelegramChat } from '../../core/telegram'
+import type { TopicTarget } from '../../core/topic-match'
+import type { PlanSummary, TopicContents, TopicSummary } from '../../core/types'
+import { formatNumber } from '../../shared/format'
 import { texts } from '../../shared/texts'
-import { IssueList } from './IssueList'
-import { TopicList } from './TopicList'
-import { usePlan } from './use-plan'
+import { ErrorNote } from './ErrorNote'
+import { Glass } from './Glass'
+import { Icon } from './Icon'
+import { IssueList, type Issue } from './IssueList'
+import { PlanIssues } from './PlanIssues'
+import { SourceList } from './SourceList'
+import { useTopics } from './use-topics'
 
 interface PlanScreenProps {
-  folder: OpenFolder
-  onChooseAnother: () => void
+  plan: PlanSummary
+  /** The group when files can go to it right now. */
+  chat: TelegramChat | null
+  error: string | null
+  onStart: (chatId: number) => void
+  onBack: () => void
 }
 
-export function PlanScreen({ folder, onChooseAnother }: PlanScreenProps) {
-  const { scanning, plan, error, refresh } = usePlan(folder)
+/** What goes where. Nothing has been sent yet, and the owner decides. */
+export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenProps) {
+  const { targetOf, loading, error: topicsError, refresh } = useTopics(chat?.id ?? null, plan)
+  const topics = plan.sources.flatMap((source) => source.topics)
+  if (topics.length === 0) return <EmptyPlan plan={plan} onBack={onBack} />
 
+  const topicIssues = targetOf ? findTopicIssues(topics, targetOf) : []
   return (
-    <>
-      <header className="toolbar">
-        <div className="toolbar-folder">
-          <h1>{folder.name}</h1>
-          <p className="path">{folder.path}</p>
-        </div>
-        <button type="button" onClick={refresh} disabled={scanning}>
-          {scanning && plan ? texts.plan.refreshing : texts.plan.refresh}
-        </button>
-        <button type="button" onClick={onChooseAnother}>
-          {texts.folder.chooseAnother}
-        </button>
-      </header>
-      {error && !scanning && (
-        <p className="banner" role="alert">
-          {error}
-        </p>
-      )}
-      <main className="plan" aria-busy={scanning}>
-        {plan ? (
-          <PlanDetails plan={plan} />
-        ) : (
-          scanning && (
-            <div className="center" role="status">
-              <span className="spinner" aria-hidden="true" />
-              {texts.plan.scanning}
-            </div>
-          )
+    <Glass
+      inside={
+        <>
+          <strong className="number">{formatNumber(plan.fileCount)}</strong>
+          <p>{texts.plan.inTopics(plan.fileCount, topics.length, plan.size)}</p>
+        </>
+      }
+    >
+      <h1>{texts.plan.title}</h1>
+      <ErrorNote error={error} />
+      <ErrorNote error={topicsError && texts.plan.topicsFailed(topicsError)} />
+      <div className="fill">
+        {topicIssues.length > 0 && (
+          <IssueList title={texts.plan.topicIssuesTitle(topicIssues.length)} items={topicIssues} />
         )}
-      </main>
+        <PlanIssues plan={plan} />
+        <SourceList
+          sources={plan.sources}
+          note={({ hasGaps }) => (hasGaps ? texts.plan.staysHere : null)}
+        >
+          {(topic) => <TopicRow topic={topic} state={targetOf?.(topic.title).state} />}
+        </SourceList>
+      </div>
+      <div className="actions">
+        <button
+          type="button"
+          className="go"
+          disabled={!chat}
+          onClick={() => chat && onStart(chat.id)}
+        >
+          {texts.plan.start}
+        </button>
+        <button type="button" onClick={onBack}>
+          {texts.plan.back}
+        </button>
+        {(topicsError ?? topicIssues.length > 0) && (
+          <button type="button" onClick={refresh} disabled={loading}>
+            {texts.plan.checkAgain}
+          </button>
+        )}
+        {loading && !targetOf && (
+          <span role="status" className="quiet">
+            {texts.plan.checkingTopics}
+          </span>
+        )}
+      </div>
+    </Glass>
+  )
+}
+
+function EmptyPlan({ plan, onBack }: { plan: PlanSummary; onBack: () => void }) {
+  const hasReasons = plan.skipped.length + plan.warnings.length > 0
+  return (
+    <Glass calm inside={<Icon name="folder" />}>
+      <h1>{texts.plan.emptyTitle}</h1>
+      <p>{hasReasons ? texts.plan.emptyWithReasons : texts.plan.emptyHint}</p>
+      <div className="fill">
+        <PlanIssues plan={plan} />
+      </div>
+      <div className="actions">
+        <button type="button" className="go" onClick={onBack}>
+          {texts.plan.back}
+        </button>
+      </div>
+    </Glass>
+  )
+}
+
+function TopicRow({ topic, state }: { topic: TopicSummary; state?: TopicTarget['state'] }) {
+  const [open, setOpen] = useState(false)
+  const filesId = useId()
+  return (
+    <>
+      <button
+        type="button"
+        className="topic"
+        aria-expanded={open}
+        aria-controls={filesId}
+        onClick={() => setOpen(!open)}
+      >
+        <b>{topic.title}</b>
+        <span className="number">
+          {texts.plan.files(topic.fileCount)}, {texts.size(topic.size)}
+        </span>
+        {state && <span className={`tag ${state}`}>{texts.plan.targets[state]}</span>}
+      </button>
+      {open && <TopicFiles id={filesId} topicId={topic.id} />}
     </>
   )
 }
 
-function PlanDetails({ plan }: { plan: PlanSummary }) {
-  const { topics, skipped, warnings, maxFileSize } = plan
+/** Files in the order in which they will be sent, with a caption over every folder. */
+function TopicFiles({ id, topicId }: { id: string; topicId: number }) {
+  const [contents, setContents] = useState<TopicContents | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    window.teka.topicFiles(topicId).then(
+      (answer) => {
+        if (active) setContents(answer)
+      },
+      () => {
+        if (active) setFailed(true)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [topicId])
+
+  if (failed) return <ErrorNote error={texts.unexpectedError} />
+  const files = contents?.files ?? []
   return (
-    <>
-      {topics.length > 0 && (
-        <p className="totals">
-          <strong>{texts.plan.topics(topics.length)}</strong>
-          <span>{texts.plan.files(plan.fileCount)}</span>
-          <span>{texts.size(plan.size)}</span>
-          <span>{texts.plan.messages(plan.messageCount)}</span>
-        </p>
+    <ul id={id} className="files">
+      {files.map(({ folder, name, size }, index) => {
+        const path = folder.join(' / ')
+        const isNewFolder = path !== '' && path !== files[index - 1]?.folder.join(' / ')
+        return (
+          <li key={index}>
+            {isNewFolder && <p className="caption">{path}</p>}
+            <span className="wrap">{name}</span>
+            <span className="number">{texts.size(size)}</span>
+          </li>
+        )
+      })}
+      {contents && contents.total > files.length && (
+        <li>{texts.plan.moreFiles(contents.total - files.length)}</li>
       )}
-      {skipped.length > 0 && (
-        <IssueList
-          title={texts.plan.skippedTitle(skipped.length)}
-          items={skipped.map(({ path, size, reason }) => ({
-            path,
-            note: texts.plan.skipReason(reason, maxFileSize),
-            ...(size > 0 ? { size } : {}),
-          }))}
-        />
-      )}
-      {warnings.length > 0 && (
-        <IssueList
-          title={texts.plan.warningsTitle(warnings.length)}
-          items={warnings.map(({ path, reason }) => ({
-            path,
-            note: texts.plan.warningReasons[reason],
-          }))}
-        />
-      )}
-      {topics.length > 0 ? (
-        <TopicList topics={topics} />
-      ) : (
-        <div className="center">
-          <h2>{texts.plan.emptyTitle}</h2>
-          <p>
-            {skipped.length + warnings.length > 0
-              ? texts.plan.emptyAllSkipped
-              : texts.plan.emptyHint}
-          </p>
-        </div>
-      )}
-    </>
+    </ul>
   )
+}
+
+function findTopicIssues(
+  topics: TopicSummary[],
+  targetOf: (title: string) => TopicTarget,
+): Issue[] {
+  return topics.flatMap(({ title }): Issue[] => {
+    const { state, hasTwins } = targetOf(title)
+    if (state === 'closed') return [{ path: [title], note: texts.plan.closedTopic }]
+    return hasTwins ? [{ path: [title], note: texts.plan.twinTopics }] : []
+  })
 }

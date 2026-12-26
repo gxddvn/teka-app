@@ -3,7 +3,7 @@ import type { FolderResult } from '../core/types'
 import type { SettingsStore } from './settings'
 
 export interface FolderServiceDeps {
-  settings: Pick<SettingsStore, 'read' | 'write'>
+  settings: Pick<SettingsStore, 'read' | 'update'>
   /** Shows the system dialog; null when the owner cancelled it. */
   pickFolder: (startIn: string | null) => Promise<string | null>
 }
@@ -20,7 +20,7 @@ export class FolderService {
 
   async open(path: string): Promise<FolderResult> {
     const result = await checkRootFolder(path)
-    if (result.ok) await this.deps.settings.write({ lastFolder: result.path })
+    if (result.ok) await this.deps.settings.update({ lastFolder: result.path })
     return result
   }
 
