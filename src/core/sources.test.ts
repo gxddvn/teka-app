@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest'
-import { buildSources } from './sources'
-import type { ScannedFile, UnpackedArchive } from './types'
+import { describe, expect, test } from 'vitest'
+import { buildSources, type KnownTitles } from './sources'
+import type { ScannedFile, Source, UnpackedArchive } from './types'
 
 const ROOT = { path: '/root', name: 'Корінь' }
 
@@ -126,4 +126,41 @@ test('a source and its files remember where they lie', () => {
   expect(archive?.topics[0]?.files[0]?.diskPath).toBe('/root/_temp/x.zip/c.txt')
   expect(kyiv).toMatchObject({ kind: 'folder', name: 'Київ', diskPath: `/root/${folder}` })
   expect(loose).toMatchObject({ kind: 'loose', name: 'Корінь', diskPath: '/root' })
+})
+
+describe('what stays the same from launch to launch', () => {
+  test('a file is known by its place in the source, wherever the ZIP was unpacked', () => {
+    const archive = zip('x.zip', 'Обгортка/Фото/a.jpg')
+    const again = { ...archive, files: [file('Обгортка/Фото/a.jpg', '/root/_temp/x (2)')] }
+    const places = (sources: Source[]) =>
+      sources.flatMap(({ topics }) => topics.flatMap(({ files }) => files.map((f) => f.place)))
+    expect(places(build([], [archive]))).toEqual(['Обгортка/Фото/a.jpg'])
+    expect(places(build([], [again]))).toEqual(['Обгортка/Фото/a.jpg'])
+    expect(places(build(['Дача/2020/b.jpg', 'c.txt']))).toEqual(['2020/b.jpg', 'c.txt'])
+  })
+
+  test('the same file twice in a ZIP is two files', () => {
+    const [source] = build([], [zip('x.zip', 'a.txt', 'a.txt')])
+    expect(source?.topics[0]?.files.map(({ place }) => place)).toEqual(['a.txt', 'a.txt//2'])
+  })
+
+  test('topics keep the titles they have in the group', () => {
+    const both = build([], [zip('А.zip', 'Фото/1', '0'), zip('Б.zip', 'Фото/2', '0')])
+    const titles = (sources: Source[]) =>
+      sources.map(({ topics }) => topics.map(({ title }) => title))
+    expect(titles(both)).toEqual([
+      ['А', 'Фото (А)'],
+      ['Б', 'Фото (Б)'],
+    ])
+    // The first archive has left, and a new folder has come.
+    const known: KnownTitles = ({ name }, topic) =>
+      both.find((source) => source.name === name)?.topics.find((t) => t.name === topic)?.title
+    const rest = buildSources({
+      root: ROOT,
+      files: [file('Фото/3')],
+      archives: [zip('Б.zip', 'Фото/2', '0')],
+      titles: known,
+    })
+    expect(titles(rest)).toEqual([['Б', 'Фото (Б)'], ['Фото']])
+  })
 })

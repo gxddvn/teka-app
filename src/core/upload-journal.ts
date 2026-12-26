@@ -1,0 +1,411 @@
+import { randomBytes } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import { sourceId, type KnownTitles, type SourceId } from './sources'
+import { inTransaction } from './state-db'
+import type {
+  FileStamp,
+  PlannedSource,
+  PlannedTopic,
+  SourceKind,
+  SourceOutcome,
+  StayReason,
+  TopicFile,
+} from './types'
+
+export type MessageStatus =
+  | 'waiting'
+  /** It was given to Telegram, but nobody knows yet whether it has arrived. */
+  | 'sending'
+  | 'done'
+  /** Telegram has refused it, or the file could not be read. */
+  | 'failed'
+  /** It is not needed: no picture could be made of the photo. */
+  | 'skipped'
+
+/** A photo makes two messages, everything else only the main one. */
+export type MessagePart = 'preview' | 'main'
+
+export interface MessageState {
+  status: MessageStatus
+  /** Telegram takes a message with this number only once. */
+  randomId: bigint
+  /** The newest message of the topic before the first attempt: this one can only be newer. */
+  afterId: number | null
+}
+
+export interface CaptionState extends MessageState {
+  status: 'sending' | 'done'
+  text: string
+  afterId: number
+}
+
+export interface KnownFile extends FileStamp {
+  id: number
+  /** The path in the topic is not kept: `place` is enough to name the file. */
+  topicId: number
+  place: string
+  crc32: number | null
+  isPlanned: boolean
+  messages: Partial<Record<MessagePart, MessageState>>
+}
+
+export interface KnownTopic {
+  id: number
+  name: string
+  title: string
+  /** The topic in the group; null while it is not known. */
+  chatTopicId: number | null
+}
+
+export interface KnownSource extends SourceId {
+  id: number
+  outcome: StayReason | null
+  topics: KnownTopic[]
+  files: KnownFile[]
+}
+
+/** An upload that is not finished, for the owner. */
+export interface UnfinishedUpload {
+  chatId: number
+  /** Null when Telegram had no time to tell it. */
+  chatTitle: string | null
+  fileCount: number
+  sentFiles: number
+}
+
+/**
+ * Remembers on the disk what is in Telegram already and what is on its way. Holds only what is
+ * still in the root: a source that has left for `_done` is forgotten, so the owner can send it
+ * once more by putting it back.
+ */
+export class UploadJournal {
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Everything known about the files of this folder in this group. */
+  load(root: string, chatId: number): KnownUpload {
+    const upload = this.db
+      .prepare('select id from upload where root = ? and chat_id = ?')
+      .get(root, chatId)
+    return new KnownUpload(upload ? this.loadSources(Number(upload['id'])) : [])
+  }
+
+  /**
+   * Writes down what is going to be sent. What is known about a file stays as long as the file is
+   * the same; a file that has changed is a new one.
+   */
+  begin(root: string, chatId: number, sources: readonly PlannedSource[]): UploadRecord {
+    return inTransaction(this.db, () => {
+      const upload = this.db
+        .prepare(
+          `insert into upload (root, chat_id, touched_at) values (?, ?, ?)
+           on conflict do update set touched_at = excluded.touched_at returning id`,
+        )
+        .get(root, chatId, this.now())
+      const uploadId = Number(upload?.['id'])
+      const known = new KnownUpload(this.loadSources(uploadId))
+      this.db
+        .prepare(
+          `update file set is_planned = 0 where topic_id in
+           (select topic.id from topic join source on source.id = source_id where upload_id = ?)`,
+        )
+        .run(uploadId)
+
+      const record = new UploadRecord(this.db, uploadId, root)
+      for (const source of sources) this.planSource(uploadId, source, known, record)
+      this.dropUntouched(uploadId)
+      for (const row of this.db.prepare('select * from caption where upload_id = ?').all(uploadId))
+        record.captions.set(Number(row['chat_topic_id']), {
+          text: String(row['text']),
+          status: row['status'] as CaptionState['status'],
+          randomId: BigInt(String(row['random_id'])),
+          afterId: Number(row['after_id']),
+        })
+      return record
+    })
+  }
+
+  /** The latest upload from this folder that has not come to its end. */
+  unfinished(root: string): UnfinishedUpload | null {
+    const row = this.db
+      .prepare(
+        `select chat_id, chat_title, count(*) as files, sum(status = 'done') as sent
+         from upload
+           join source on upload_id = upload.id
+           join topic on source_id = source.id
+           join file on topic_id = topic.id and is_planned
+           join message on file_id = file.id and part = 'main'
+         where root = ?
+         group by upload.id
+         having sent < files or sum(outcome is null) > 0
+         order by touched_at desc limit 1`,
+      )
+      .get(root)
+    if (!row) return null
+    return {
+      chatId: Number(row['chat_id']),
+      chatTitle: row['chat_title'] === null ? null : String(row['chat_title']),
+      fileCount: Number(row['files']),
+      sentFiles: Number(row['sent']),
+    }
+  }
+
+  /**
+   * Forgets sources that have left the root. The app may have been killed right after it moved
+   * one of them; a source that still has something to send is never forgotten here.
+   */
+  async forgetGone(root: string, isGone: (source: KnownSource) => Promise<boolean>): Promise<void> {
+    const uploads = this.db.prepare('select id from upload where root = ?').all(root)
+    for (const source of uploads.flatMap(({ id }) => this.loadSources(Number(id)))) {
+      const isSent = source.files.every(
+        ({ isPlanned, messages }) => !isPlanned || messages.main?.status === 'done',
+      )
+      if (isSent && (await isGone(source))) {
+        this.db.prepare('delete from source where id = ?').run(source.id)
+      }
+    }
+    dropEmptyUploads(this.db)
+  }
+
+  private planSource(
+    uploadId: number,
+    source: PlannedSource,
+    known: KnownUpload,
+    record: UploadRecord,
+  ): void {
+    const id = sourceId(source)
+    const { db } = this
+    const row = db
+      .prepare(
+        `insert into source (upload_id, kind, name) values (?, ?, ?)
+         on conflict do update set outcome = null returning id`,
+      )
+      .get(uploadId, id.kind, id.name)
+    const sourceRow = Number(row?.['id'])
+    const addFile = db.prepare(
+      `insert into file (topic_id, place, size, modified_at, crc32, is_planned)
+       values (?, ?, ?, ?, ?, 1)`,
+    )
+    const keepFile = db.prepare('update file set is_planned = 1, topic_id = ? where id = ?')
+    const addMessage = db.prepare(
+      `insert into message (file_id, part, status, random_id) values (?, ?, 'waiting', ?)`,
+    )
+    for (const topic of source.topics) {
+      const kept = db
+        .prepare(
+          `insert into topic (source_id, name, title) values (?, ?, ?)
+           on conflict do update set title = excluded.title returning id, chat_topic_id`,
+        )
+        .get(sourceRow, topic.name, topic.title)
+      const topicRow = Number(kept?.['id'])
+      const chatTopicId = kept?.['chat_topic_id'] ?? null
+      record.topics.set(topic, {
+        id: topicRow,
+        chatTopicId: chatTopicId === null ? null : Number(chatTopicId),
+      })
+      for (const message of topic.messages) {
+        if (message.kind === 'caption') continue
+        const { file, type } = message
+        const same = known.find(id, file)
+        const states: KnownFile['messages'] = { ...same?.messages }
+        let fileRow = same?.id
+        if (fileRow === undefined) {
+          const { place, size, modifiedAt, crc32 = null } = file
+          fileRow = Number(addFile.run(topicRow, place, size, modifiedAt, crc32).lastInsertRowid)
+        } else {
+          keepFile.run(topicRow, fileRow)
+        }
+        for (const part of type === 'photo' ? (['preview', 'main'] as const) : ['main' as const]) {
+          if (states[part]) continue
+          const state = waitingState()
+          addMessage.run(fileRow, part, String(state.randomId))
+          states[part] = state
+        }
+        record.files.set(file, { id: fileRow, states })
+      }
+    }
+  }
+
+  /** Files that are not planned any more and that Telegram has never seen. */
+  private dropUntouched(uploadId: number): void {
+    const ofUpload = `source_id in (select id from source where upload_id = ?)`
+    this.db
+      .prepare(
+        `delete from file where not is_planned
+           and topic_id in (select id from topic where ${ofUpload})
+           and not exists (select 1 from message
+             where file_id = file.id and status in ('sending', 'done'))`,
+      )
+      .run(uploadId)
+    this.db
+      .prepare(
+        `delete from topic where ${ofUpload}
+           and not exists (select 1 from file where topic_id = topic.id)`,
+      )
+      .run(uploadId)
+    this.db
+      .prepare(
+        `delete from source where upload_id = ?
+           and not exists (select 1 from topic where source_id = source.id)`,
+      )
+      .run(uploadId)
+    dropEmptyUploads(this.db)
+  }
+
+  private loadSources(uploadId: number): KnownSource[] {
+    const sources = new Map<number, KnownSource>()
+    for (const row of this.db.prepare('select * from source where upload_id = ?').all(uploadId)) {
+      sources.set(Number(row['id']), {
+        id: Number(row['id']),
+        kind: row['kind'] as SourceKind,
+        name: String(row['name']),
+        outcome: row['outcome'] as StayReason | null,
+        topics: [],
+        files: [],
+      })
+    }
+    const sourceOfTopic = new Map<number, KnownSource>()
+    const topics = this.db.prepare(
+      `select topic.* from topic join source on source.id = source_id where upload_id = ?`,
+    )
+    for (const row of topics.all(uploadId)) {
+      const source = sources.get(Number(row['source_id']))
+      if (!source) continue
+      const id = Number(row['id'])
+      const chatTopicId = row['chat_topic_id'] ?? null
+      source.topics.push({
+        id,
+        name: String(row['name']),
+        title: String(row['title']),
+        chatTopicId: chatTopicId === null ? null : Number(chatTopicId),
+      })
+      sourceOfTopic.set(id, source)
+    }
+    const files = new Map<number, KnownFile>()
+    const messages = this.db.prepare(
+      `select file.*, part, status, random_id, after_id from file
+         join message on file_id = file.id
+         join topic on topic.id = topic_id
+         join source on source.id = source_id
+       where upload_id = ? order by file.id`,
+    )
+    for (const row of messages.iterate(uploadId)) {
+      const id = Number(row['id'])
+      const topicId = Number(row['topic_id'])
+      let file = files.get(id)
+      if (!file) {
+        file = {
+          id,
+          topicId,
+          place: String(row['place']),
+          size: Number(row['size']),
+          modifiedAt: Number(row['modified_at']),
+          crc32: row['crc32'] === null ? null : Number(row['crc32']),
+          isPlanned: row['is_planned'] === 1,
+          messages: {},
+        }
+        files.set(id, file)
+        sourceOfTopic.get(topicId)?.files.push(file)
+      }
+      file.messages[row['part'] as MessagePart] = {
+        status: row['status'] as MessageStatus,
+        randomId: BigInt(String(row['random_id'])),
+        afterId: row['after_id'] === null ? null : Number(row['after_id']),
+      }
+    }
+    return [...sources.values()]
+  }
+}
+
+/** What earlier launches have left, to compare with what is on the disk now. */
+export class KnownUpload {
+  private readonly bySource: Map<string, KnownSource>
+  private readonly byFile = new Map<string, KnownFile>()
+
+  constructor(readonly sources: readonly KnownSource[]) {
+    this.bySource = new Map(sources.map((source) => [sourceKey(source), source]))
+    for (const source of sources) {
+      for (const file of source.files) this.byFile.set(fileKey(source, file), file)
+    }
+  }
+
+  readonly titleOf: KnownTitles = (source, topicName) =>
+    this.bySource.get(sourceKey(source))?.topics.find(({ name }) => name === topicName)?.title
+
+  /** The same file as it was then; undefined for a new or a changed one. */
+  find(source: SourceId, file: Pick<TopicFile, 'place' | 'crc32' | keyof FileStamp>) {
+    return this.byFile.get(fileKey(source, file))
+  }
+}
+
+interface FileEntry {
+  id: number
+  states: KnownFile['messages']
+}
+
+interface TopicEntry {
+  id: number
+  chatTopicId: number | null
+}
+
+/** One upload while it goes on. Every change is on the disk before the method returns. */
+export class UploadRecord {
+  /** Filled by the journal, which reads and writes the same rows. */
+  readonly files = new Map<TopicFile, FileEntry>()
+  readonly topics = new Map<PlannedTopic, TopicEntry>()
+  readonly captions = new Map<number, CaptionState>()
+
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly uploadId: number,
+    private readonly root: string,
+  ) {}
+
+  isSent(file: TopicFile): boolean {
+    return this.files.get(file)?.states.main?.status === 'done'
+  }
+
+  /** What became of a source. One that has left the root is forgotten in every group. */
+  finishSource(source: PlannedSource, outcome: SourceOutcome): void {
+    const { kind, name } = sourceId(source)
+    const uploads = 'select id from upload where root = ?'
+    if (outcome.moved) {
+      this.db
+        .prepare(`delete from source where kind = ? and name = ? and upload_id in (${uploads})`)
+        .run(kind, name, this.root)
+      dropEmptyUploads(this.db)
+    } else {
+      this.db
+        .prepare('update source set outcome = ? where kind = ? and name = ? and upload_id = ?')
+        .run(outcome.reason, kind, name, this.uploadId)
+    }
+  }
+}
+
+function dropEmptyUploads(db: DatabaseSync): void {
+  db.exec('delete from upload where not exists (select 1 from source where upload_id = upload.id)')
+}
+
+function waitingState(): MessageState {
+  return { status: 'waiting', randomId: newRandomId(), afterId: null }
+}
+
+export function newRandomId(): bigint {
+  return randomBytes(8).readBigInt64LE()
+}
+
+function sourceKey({ kind, name }: SourceId): string {
+  return `${kind}/${name}`
+}
+
+/** The content of a file from a ZIP is known by its checksum, of any other one by its date. */
+function fileKey(
+  source: SourceId,
+  file: { place: string; crc32?: number | null | undefined } & FileStamp,
+): string {
+  const { place, size, modifiedAt, crc32 = null } = file
+  const version = crc32 === null ? ['date', modifiedAt] : ['crc32', crc32]
+  return JSON.stringify([sourceKey(source), place, size, ...version])
+}

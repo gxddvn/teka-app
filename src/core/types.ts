@@ -188,6 +188,8 @@ export interface ScannedFile extends FileStamp {
   path: string[]
   /** Exact path on disk, for reading. */
   diskPath: string
+  /** Only for a file from a ZIP. */
+  crc32?: number
 }
 
 export interface ScanResult {
@@ -225,9 +227,18 @@ export interface TopicFile extends FileStamp {
   folder: string[]
   name: string
   diskPath: string
+  /**
+   * Tells the file apart from all others of its source and is the same in every launch. The place
+   * in `_temp` is not: an archive may be unpacked to another folder the next time.
+   */
+  place: string
+  /** Only for a file from a ZIP, whose date means nothing: it depends on the time zone. */
+  crc32?: number
 }
 
 export interface Topic {
+  /** What the source calls it; the same in every launch, unlike the title. */
+  name: string
   title: string
   files: TopicFile[]
 }
@@ -263,6 +274,7 @@ export interface SkippedFile {
 export interface PlannedTopic {
   /** The place of the topic in the whole plan. */
   id: number
+  name: string
   title: string
   messages: PlannedMessage[]
   /** What will be sent; skipped files are not counted. */
