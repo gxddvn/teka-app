@@ -501,6 +501,23 @@ describe('problems with files', () => {
     expect(report).toMatchObject({ sentFiles: 0, stoppedBy: 'refused' })
     expect(telegram.calls.filter((method) => method === 'send')).toHaveLength(3)
   })
+
+  test('three that Telegram never takes do not hold the others forever', async () => {
+    const names = Array.from({ length: 6 }, (_, index) => `${String(index)}.txt`)
+    const { upload, retry, telegram, topic } = await setup(
+      Object.fromEntries(names.map((name) => [`А/${name}`, 'x'])),
+    )
+    const send = telegram.send.bind(telegram)
+    telegram.send = (message, options) => {
+      const { content } = message
+      const isBad = content.kind !== 'text' && /[012]/.test(content.file.name)
+      if (isBad) return Promise.reject(new TelegramRefusal('MEDIA_INVALID'))
+      return send(message, options)
+    }
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 0, stoppedBy: 'refused' })
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 3, stoppedBy: null })
+    expect(topic('А')).toEqual(['3.txt', '4.txt', '5.txt'])
+  })
 })
 
 describe('what is on the disk', () => {

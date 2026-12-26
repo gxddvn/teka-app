@@ -137,7 +137,10 @@ const MAX_RETRY_PAUSE_S = 60
 const SUSPICIOUS_FAILURES = 6
 /** One is not enough: the network may have come back just between the request and the question. */
 const FAILURES_WHILE_ONLINE = 3
-/** Refusals of different files in a row mean that the reason is not in the files. */
+/**
+ * Refusals of different files in a row mean that the reason is not in the files. Those that had
+ * trouble before tell nothing new; otherwise three of them would block all the others forever.
+ */
 const MAX_REFUSALS_IN_ROW = 3
 /** Our own code: the server answers other requests, but never this one. It may even have done it. */
 const NO_ANSWER = 'NO_ANSWER'
@@ -316,6 +319,7 @@ class Uploader {
     message: PlannedMessage,
   ): Promise<void> {
     const { title } = topic
+    let isNew = true
     try {
       if (message.kind === 'caption') {
         await this.sendCaption(topicId, shortenText(message.text, MAX_TEXT_LENGTH))
@@ -325,6 +329,7 @@ class Uploader {
       this.update({ current: { topicId: topic.id, folder: file.folder, name: file.name } })
       // An earlier attempt may have got through, with only its answer lost.
       const slot = this.record.slotOf(file, 'main')
+      isNew = slot.state.status === 'waiting'
       if (!(await this.hasArrived(topicId, slot, lookOf(file)))) {
         await this.uploadFile(topicId, topic, message).catch((error: unknown) => {
           if (!isUploadLost(error)) throw error
@@ -335,7 +340,7 @@ class Uploader {
       this.job.sent.add(file)
       this.finishFile(topic, file)
     } catch (error) {
-      if (error instanceof TelegramRefusal) await this.explainRefusal(topicId)
+      if (error instanceof TelegramRefusal) await this.explainRefusal(topicId, isNew)
       else if (!(error instanceof FileProblemError)) throw error
       if (message.kind === 'file') {
         const reason = error instanceof FileProblemError ? error.problem : 'refused'
@@ -596,7 +601,7 @@ class Uploader {
   }
 
   /** Finds out how much a refusal spoils: this file only, the topic or everything. */
-  private async explainRefusal(topicId: number): Promise<void> {
+  private async explainRefusal(topicId: number, isNew: boolean): Promise<void> {
     const { signal } = this
     await this.checkChat()
     const topic = await this.persist(() =>
@@ -604,7 +609,7 @@ class Uploader {
     )
     if (!topic) throw new TopicLost('topic-gone')
     if (topic.isClosed) throw new TopicLost('topic-closed')
-    this.refusalsInRow += 1
+    if (isNew) this.refusalsInRow += 1
     if (this.refusalsInRow >= MAX_REFUSALS_IN_ROW) throw new Stopped('refused')
   }
 
