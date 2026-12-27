@@ -16,7 +16,7 @@
 | План: 39 задач у 4 батчах | `$VAULT/plan/_plan.md` |
 | Задача | `$VAULT/plan/TEKA-NNN.md` — Goal, Scope, Done when, залежності |
 | Статус | `$VAULT/plan/board.md`, у нотах задач статусу немає |
-| Рішення | `$VAULT/decisions.md`, чинні ADR-016…022 |
+| Рішення | `$VAULT/decisions.md`, чинні ADR-016…026 |
 | Факти про Telegram | `/Users/gxddvn/GithubPersonal/obsidian-vault/50-knowledge/integrations/telegram-bot-api-limits.md`, розділ про MTProto |
 
 `spec.md`, `architecture.md`, `data-model.md`, `roadmap.md` описують стару ідею з ботом. За ними не будуємо.
