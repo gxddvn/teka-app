@@ -71,7 +71,8 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     ...deps,
   })
   const reaches = (step: WorkState['step']) =>
-    vi.waitFor(() => expect(work.state().step).toBe(step), { interval: 5 })
+    // A held file on Windows is tried again for a second and a half.
+    vi.waitFor(() => expect(work.state().step).toBe(step), { interval: 5, timeout: 10_000 })
   const prepare = async () => {
     work.prepare(chat.id)
     await reaches('plan')
