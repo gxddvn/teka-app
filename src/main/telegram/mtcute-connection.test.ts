@@ -99,7 +99,7 @@ test('asks for the second password, even when there is no hint', async () => {
 
 describe('the saved session', () => {
   const key = { apiId: 1, apiHash: 'x' }
-  const info = { appVersion: '1.0.0', systemVersion: 'macOS 26' }
+  const info = { appVersion: '1.0.0', deviceModel: 'Mac', systemVersion: 'macOS 26' }
 
   test('a broken one is refused before any request', async () => {
     await expect(connectToTelegram(key, 'nonsense', info)).rejects.toThrow()

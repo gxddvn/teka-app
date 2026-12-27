@@ -21,6 +21,14 @@ test('the text of the window can be made bigger and back', () => {
   expect(roles).toEqual(expect.arrayContaining(['resetZoom', 'zoomIn', 'zoomOut']))
 })
 
+test('on Windows there is nothing that only a Mac can do, and the keys still work', () => {
+  const roles = itemsOf(menuTemplate(en, false, 'windows')).map(({ role }) => role)
+  for (const role of ['about', 'hide', 'hideOthers', 'unhide']) expect(roles).not.toContain(role)
+  expect(roles).toEqual(
+    expect.arrayContaining(['copy', 'paste', 'selectAll', 'zoomIn', 'zoomOut', 'resetZoom']),
+  )
+})
+
 test('the tools for whoever writes Teka are not in the built app', () => {
   const roles = (isDev: boolean) => itemsOf(menuTemplate(en, isDev)).map(({ role }) => role)
   expect(roles(true)).toContain('toggleDevTools')

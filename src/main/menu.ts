@@ -1,4 +1,5 @@
 import type { MenuItemConstructorOptions } from 'electron'
+import type { System } from '../shared/system'
 import type { Texts } from '../shared/texts'
 
 const SEPARATOR: MenuItemConstructorOptions = { type: 'separator' }
@@ -11,13 +12,15 @@ const DEV: MenuItemConstructorOptions = {
 
 /**
  * The bar at the top of the screen, only with what works in Teka. The one Electron makes by itself
- * is always in English and leads to the site of Electron.
+ * is always in English and leads to the site of Electron. On Windows nobody sees the bar, because
+ * the window has no title, but the keys of its items work.
  */
 export function menuTemplate(
   { appName, menu }: Pick<Texts, 'appName' | 'menu'>,
   isDev: boolean,
+  system: System = 'mac',
 ): MenuItemConstructorOptions[] {
-  return [
+  const ofApp: MenuItemConstructorOptions[] = [
     {
       label: appName,
       submenu: [
@@ -30,6 +33,10 @@ export function menuTemplate(
         { role: 'quit', label: menu.quit },
       ],
     },
+  ]
+  return [
+    // Only a Mac has a menu of the app itself, with hiding in it.
+    ...(system === 'mac' ? ofApp : []),
     {
       label: menu.edit,
       submenu: [

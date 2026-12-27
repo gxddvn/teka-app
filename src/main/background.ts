@@ -2,12 +2,15 @@ import { app, BrowserWindow, dialog, Notification, shell } from 'electron'
 
 /**
  * For automatic checks, which nobody should see; `launch-mode.ts` decides when. The app has no icon
- * in the Dock, and nothing of it comes to the screen: no window, dialog, notification or Finder.
+ * in the Dock, and nothing of it comes to the screen: no window, dialog, notification or Finder. On
+ * Windows a program without a window is not in the taskbar anyway.
  * The page is still drawn, so it can be looked at through the debugging port.
  */
 export function stayInBackground(): void {
-  app.setActivationPolicy('accessory')
-  app.dock?.hide()
+  if (process.platform === 'darwin') {
+    app.setActivationPolicy('accessory')
+    app.dock?.hide()
+  }
   app.on('web-contents-created', (_event, contents) => contents.setBackgroundThrottling(false))
 
   const tell = (what: string) => console.info(`hidden: ${what}`)

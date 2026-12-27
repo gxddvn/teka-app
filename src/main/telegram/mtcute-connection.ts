@@ -7,6 +7,7 @@ import { MtcuteTelegram } from './mtcute-telegram'
 
 export interface ClientInfo {
   appVersion: string
+  deviceModel: string
   systemVersion: string
 }
 
@@ -14,7 +15,7 @@ export interface ClientInfo {
 export async function connectToTelegram(
   { apiId, apiHash }: AppKey,
   session: string | null,
-  { appVersion, systemVersion }: ClientInfo,
+  { appVersion, deviceModel, systemVersion }: ClientInfo,
 ): Promise<TelegramConnection> {
   let connection: MtcuteConnection | null = null
   const base = new BaseTelegramClient({
@@ -36,7 +37,7 @@ export async function connectToTelegram(
       }),
     },
     initConnectionOptions: {
-      deviceModel: 'Mac',
+      deviceModel,
       systemVersion,
       appVersion,
       langCode: 'uk',
