@@ -44,22 +44,30 @@ public static class Explorer {
 
 const PATIENCE_MS = 30_000
 
-/** Null when Windows cannot make a picture, for example without a codec for this video. */
+export interface FrameMakers {
+  /** `takeVideoFrame`: quick, and with the video card it knows what phones record. */
+  takeFrame: (videoPath: string) => Promise<Uint8Array | null>
+  run?: RunPowerShell
+}
+
+/** Null when neither Chromium nor Windows can make a picture, for example without a codec. */
 export async function makeVideoThumbnailOnWindows(
   videoPath: string,
-  run: RunPowerShell = runPowerShell,
+  { takeFrame, run = runPowerShell }: FrameMakers,
 ): Promise<Uint8Array | null> {
   try {
-    const picture = await run(ASK_EXPLORER, {
-      env: { TEKA_FILE: videoPath },
-      timeout: PATIENCE_MS,
-    })
+    const picture = (await takeFrame(videoPath)) ?? (await askExplorer(videoPath, run))
     const box = { width: THUMBNAIL_SIDE, height: THUMBNAIL_SIDE }
-    return await sharp(Buffer.from(picture, 'base64'))
+    return await sharp(picture)
       .resize({ ...box, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: THUMBNAIL_QUALITY })
       .toBuffer()
   } catch {
     return null
   }
+}
+
+async function askExplorer(videoPath: string, run: RunPowerShell): Promise<Buffer> {
+  const env = { TEKA_FILE: videoPath }
+  return Buffer.from(await run(ASK_EXPLORER, { env, timeout: PATIENCE_MS }), 'base64')
 }

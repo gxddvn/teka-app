@@ -2,3 +2,4 @@
 * text=auto eol=lf
 *.webp binary
 *.heic binary
+*.mp4 binary

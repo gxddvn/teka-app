@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { buildMovie } from '../testing/movie'
 import { describeQuarters, quartersBmp } from '../testing/picture'
 import { makeTempDir } from '../testing/temp-dir'
@@ -22,18 +22,37 @@ async function look(jpeg: Uint8Array | null): Promise<string | null> {
   return describeQuarters({ width: info.width, height: info.height, channels: 3, data })
 }
 
-test('the answer of Windows becomes a small JPEG', async () => {
+/** Chromium cannot play it. */
+const takeFrame = () => Promise.resolve(null)
+
+test('a frame from Chromium becomes a small JPEG, and Windows is not asked', async () => {
+  const run = vi.fn(() => Promise.resolve(''))
+  const frame = await quartersPng(320, 180)
+  const jpeg = await makeVideoThumbnailOnWindows('C:\\a.mp4', {
+    takeFrame: () => Promise.resolve(frame),
+    run,
+  })
+  await expect(look(jpeg)).resolves.toBe('320x180 RG/BW')
+  expect(run).not.toHaveBeenCalled()
+})
+
+test('without it the answer of Windows becomes a small JPEG', async () => {
   const png = (await quartersPng(640, 360)).toString('base64')
-  const jpeg = await makeVideoThumbnailOnWindows('C:\\a.mp4', () => Promise.resolve(`${png}\r\n`))
+  const jpeg = await makeVideoThumbnailOnWindows('C:\\a.mp4', {
+    takeFrame,
+    run: () => Promise.resolve(`${png}\r\n`),
+  })
   expect(jpeg?.[0]).toBe(0xff)
   await expect(look(jpeg)).resolves.toBe('320x180 RG/BW')
 })
 
-test('there is none when Windows refuses or answers with something else', async () => {
+test('there is none when both refuse or Windows answers with something else', async () => {
   const refuse = () => Promise.reject(new Error('0x8004B200'))
-  await expect(makeVideoThumbnailOnWindows('C:\\a.mp4', refuse)).resolves.toBeNull()
   const chatter = () => Promise.resolve('Loading…')
-  await expect(makeVideoThumbnailOnWindows('C:\\a.mp4', chatter)).resolves.toBeNull()
+  for (const run of [refuse, chatter]) {
+    const jpeg = await makeVideoThumbnailOnWindows('C:\\a.mp4', { takeFrame, run })
+    expect(jpeg).toBeNull()
+  }
 })
 
 describe.runIf(isWindows)('with the real Windows', { timeout: 60_000 }, () => {
@@ -41,12 +60,14 @@ describe.runIf(isWindows)('with the real Windows', { timeout: 60_000 }, () => {
   test('a picture comes from Explorer, whatever letters are in the name', async () => {
     const path = join(await makeTempDir(), "Дача [1] 'є'.png")
     await writeFile(path, await quartersPng(800, 400))
-    await expect(look(await makeVideoThumbnailOnWindows(path))).resolves.toBe('320x160 RG/BW')
+    await expect(look(await makeVideoThumbnailOnWindows(path, { takeFrame }))).resolves.toBe(
+      '320x160 RG/BW',
+    )
   })
 
   test('a video without a single frame has none, and its icon does not stand in for it', async () => {
     const path = join(await makeTempDir(), 'a.mp4')
     await writeFile(path, buildMovie())
-    await expect(makeVideoThumbnailOnWindows(path)).resolves.toBeNull()
+    await expect(makeVideoThumbnailOnWindows(path, { takeFrame })).resolves.toBeNull()
   })
 })

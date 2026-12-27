@@ -172,8 +172,9 @@ async function makeFolder(): Promise<void> {
     await mkdir(dirname(join(folder, path)), { recursive: true })
     await writeFile(join(folder, path), content)
   }
-  const photo = join(ROOT, 'src/testing/fixtures/turned-wide-colours.heic')
-  await copyFile(photo, join(folder, 'Дача 2020/IMG_1.HEIC'))
+  const samples = join(ROOT, 'src/testing/fixtures')
+  await copyFile(join(samples, 'turned-wide-colours.heic'), join(folder, 'Дача 2020/IMG_1.HEIC'))
+  await copyFile(join(samples, 'four-colours.mp4'), join(folder, 'Дача 2020/відео #1 100%.mp4'))
 }
 
 try {
@@ -213,6 +214,10 @@ try {
   const done = await readdir(join(folder, '_done'))
   if (!first.output().includes('hidden: window')) throw new Error('The window was not hidden')
 
+  const [, thumbnailSize = '0'] =
+    /"thumbnailSize":(\d+)/.exec(await readFile(join(data, 'telegram.json'), 'utf8')) ?? []
+  if (Number(thumbnailSize) < 500) throw new Error('The video has gone without a picture')
+
   // The sign-in is encrypted and outlives the app.
   for (const name of ['telegram-key.bin', 'telegram-session.bin']) {
     const file = await readFile(join(data, name))
@@ -229,7 +234,7 @@ try {
 
   const log = join(data, 'logs/teka.log')
   const story = existsSync(log) ? await readFile(log, 'utf8') : 'no log'
-  if (!/sent: 7, failed: 0,.* without preview: 0,/.test(story)) {
+  if (!/sent: 8, failed: 0,.* without preview: 0,/.test(story)) {
     throw new Error(`Not everything has gone through:\n${story}`)
   }
   await writeFile(

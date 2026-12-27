@@ -17,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Known limits
 
 - Teka for Windows has no paid certificate: Windows warns before the first opening, and with Smart App Control turned on it does not open at all.
-- A video for which Windows has no codec, such as HEVC without the extension from Microsoft Store, goes without a picture.
+- A video that neither the video card nor Windows can play goes without the small picture that is seen before it is loaded.
 
 ## [1.0.0] - 2026-12-27
 
