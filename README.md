@@ -94,6 +94,8 @@ cat 'video.mov'.[0-9][0-9][0-9] > 'video.mov'
 
 You get the same file, byte for byte. After that you can delete the parts.
 
+So far this has been checked in tests with smaller parts, not yet with a real file above 2 GB. Before you delete such a file from your Mac, join the parts once and make sure it opens.
+
 ## Files that are only in iCloud
 
 A Mac with **Optimize Mac Storage** turned on keeps some files only in iCloud. The plan says how many there are and how much space they will take. Teka downloads archives while it prepares the folder, and the rest one by one, when it gets to each file.
@@ -101,6 +103,8 @@ A Mac with **Optimize Mac Storage** turned on keeps some files only in iCloud. T
 - What has been downloaded stays on your Mac: Teka removes nothing.
 - If iCloud does not give a file, it is in the report with the reason. The rest goes on, and the folder stays in its place.
 - Teka does not compare such a file with what has been sent, because it would have to download it first. In a copy of a folder it goes again.
+
+So far this has been checked in tests, not yet with a real file from iCloud.
 
 ## Limits
 

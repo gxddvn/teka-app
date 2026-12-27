@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0] - unreleased
+## [1.0.0] - 2026-12-27
 
 The first version.
 
@@ -21,3 +21,7 @@ The first version.
 - Notifications when Teka needs you and its window is out of sight.
 - English and Ukrainian, with a switch that works at any time.
 - Encrypted sign-in with a QR code and two-step verification.
+
+### Known limits
+
+- Parts of a file above 2 GB and files that are only in iCloud have been checked in tests, not yet with real files.
