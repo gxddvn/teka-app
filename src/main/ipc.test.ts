@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 import {
   noArgs,
   oneAbsolutePath,
+  integerAndFlag,
   oneInteger,
   oneText,
   registerIpc,
@@ -48,7 +49,7 @@ function setup(options: { trusted?: boolean } = {}) {
     'work:go-on': { parse: noArgs, handle: () => undefined },
     'work:unfinished': { parse: noArgs, handle: () => null },
     'work:cancel': { parse: noArgs, handle: () => undefined },
-    'work:begin': { parse: oneInteger, handle: () => undefined },
+    'work:begin': { parse: integerAndFlag, handle: () => undefined },
     'work:pause': { parse: noArgs, handle: () => undefined },
     'work:resume': { parse: noArgs, handle: () => undefined },
     'work:abandon': { parse: noArgs, handle: () => undefined },

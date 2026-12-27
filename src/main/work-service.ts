@@ -1,11 +1,13 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { DoneFolder } from '../core/done-folder'
 import { findNewcomers, listRoot } from '../core/newcomers'
 import { plannedTopics } from '../core/plan'
 import { summarizePlan, summarizeSources, topicContents } from '../core/plan-summary'
 import { prepareFolder, ReadOnlyFolderError, type PrepareDeps } from '../core/prepare'
+import { recallSent, type Recall } from '../core/recall'
 import { comparePlan, findMissing, isGone } from '../core/resume'
 import { checkRootFolder, readFolderStamp } from '../core/root-folder'
-import { SignedOutError } from '../core/telegram'
+import { ConnectionLostError, SignedOutError } from '../core/telegram'
 import { clearUnpacked, TempFolder, type UnpackRecord } from '../core/temp-folder'
 import type {
   FolderResult,
@@ -30,7 +32,7 @@ import {
   type UploadDeps,
   type UploadJob,
 } from '../core/upload'
-import type { UploadJournal } from '../core/upload-journal'
+import type { KnownUpload, PlanChanges, UploadJournal } from '../core/upload-journal'
 import type { UploadRules } from '../core/upload-rules'
 import type { AccountService } from './account-service'
 import { Gate } from './gate'
@@ -67,6 +69,10 @@ interface Prepared {
   changed: string[][]
   missing: string[][]
   plan: UploadPlan
+  /** What Telegram has said about files that may be there already, in this very group. */
+  recall: Recall
+  /** Files that are in Telegram already, before anything is sent. */
+  sent: ReadonlySet<TopicFile>
   warnings: ScanWarning[]
   rules: UploadRules
   temp: TempFolder
@@ -75,6 +81,7 @@ interface Prepared {
 
 /** The progress changes with every part of a file; the window does not need it that often. */
 const REPORT_EVERY_MS = 150
+const NOTHING_DONE = { archive: null, size: 0, bytesDone: 0 }
 /** Nobody reads further, and a topic may hold tens of thousands of files. */
 const FILES_TO_SHOW = 500
 
@@ -154,9 +161,9 @@ export class WorkService {
       const findChat = (root: string) => this.deps.journal().unfinished(root)?.chatId ?? null
       const plan = await this.makePlan(signal, findChat)
       const { prepared } = this
-      if (!plan || !prepared) return
+      if (signal.aborted || !plan || !prepared) return
       if (prepared.hasNews || plan.sources.length === 0) return this.set({ step: 'plan', plan })
-      await this.move(prepared, this.newJob(prepared, prepared.chatId), signal)
+      await this.move(prepared, this.newJob(prepared, prepared.chatId, false), signal)
     })
   }
 
@@ -166,7 +173,7 @@ export class WorkService {
   }
 
   private setPreparing(): void {
-    this.set({ step: 'preparing', progress: { archive: null, size: 0, bytesDone: 0 } })
+    this.set({ step: 'preparing', progress: { stage: 'scanning', ...NOTHING_DONE } })
   }
 
   /** Leaves the plan or the report, or stops the preparation. Never stops the sending. */
@@ -189,18 +196,27 @@ export class WorkService {
     }
   }
 
-  /** Sends the plan that is on the screen: exactly what the owner agreed to. */
-  begin(chatId: number): void {
+  /**
+   * Sends the plan that is on the screen: exactly what the owner agreed to. With `isAgain` also
+   * what is in Telegram already.
+   */
+  begin(chatId: number, isAgain = false): void {
     if (this.running || this.current.step !== 'plan' || !this.prepared) return
     const { prepared } = this
     if (prepared.plan.sources.length === 0) return
-    const job = this.newJob(prepared, chatId)
+    const job = this.newJob(prepared, chatId, isAgain)
     this.run((signal) => this.move(prepared, job, signal))
   }
 
-  private newJob({ root, plan }: Prepared, chatId: number): UploadJob {
-    const { sent } = comparePlan(this.deps.journal().load(root, chatId), plan.sources)
-    return (this.job = newJob(chatId, plan, sent))
+  private newJob(prepared: Prepared, chatId: number, isAgain: boolean): UploadJob {
+    const { root, plan } = prepared
+    // What is known about one group says nothing about another one.
+    const recall = chatId === prepared.chatId ? prepared.recall : NOTHING_RECALLED
+    const sent = findSent(this.deps.journal().load(root, chatId), plan, recall)
+    const changes: PlanChanges = isAgain
+      ? { reset: sent, isAgain }
+      : { recalled: recall.recalled, reset: recall.lost }
+    return (this.job = newJob(chatId, plan, isAgain ? [] : sent, changes))
   }
 
   /** Sends once more what has not got through. */
@@ -229,7 +245,8 @@ export class WorkService {
 
   topicFiles(topicId: number): TopicContents | null {
     const topic = this.prepared && plannedTopics(this.prepared.plan)[topicId]
-    return topic ? topicContents(topic, FILES_TO_SHOW) : null
+    if (!topic || !this.prepared) return null
+    return topicContents(topic, FILES_TO_SHOW, this.job?.sent ?? this.prepared.sent)
   }
 
   /** Ends everything at once and clears up. The journal keeps the place where it was. */
@@ -296,15 +313,18 @@ export class WorkService {
       }
 
       const { plan, warnings } = result
-      const { sent, hasNews, changed } = comparePlan(known, plan.sources)
+      const { hasNews, changed } = comparePlan(known, plan.sources)
       const missing = await findMissing(root, known, plan)
+      const recall = await this.recall(chatId, plan, known, signal)
+      const sent = findSent(known, plan, recall)
       signal.throwIfAborted()
       // Nothing is left to finish: the owner took away what had not been sent.
       if (plan.sources.length === 0) this.deps.journal().begin(root, chatId, [], rootStamp)
       const done = new DoneFolder(root)
-      const news = { hasNews, changed, missing }
+      const isRecalled = recall.recalled.size + recall.lost.size > 0
+      const news = { hasNews: hasNews || isRecalled, changed, missing }
       const place = { root, rootStamp, inRoot, chatId }
-      this.prepared = { ...place, ...news, plan, warnings, rules, temp, done }
+      this.prepared = { ...place, ...news, plan, recall, sent, warnings, rules, temp, done }
       return summarizePlan(plan, warnings, rules, { sent, changed, missing })
     } catch (error) {
       if (signal.aborted) return null
@@ -314,8 +334,34 @@ export class WorkService {
       if (now?.ok === false) return this.giveUp(now.problem)
       if (error instanceof ReadOnlyFolderError) return this.giveUp('read-only')
       this.deps.log.problem('The folder was not prepared', error)
-      return this.giveUp('failed')
+      const isUnanswered = error instanceof ConnectionLostError || error instanceof SignedOutError
+      return this.giveUp(isUnanswered ? 'not-compared' : 'failed')
     }
+  }
+
+  /** Looks for files of the plan that are in the group already. Mostly there is nothing to ask. */
+  private recall(
+    chatId: number,
+    plan: UploadPlan,
+    known: KnownUpload,
+    signal: AbortSignal,
+  ): Promise<Recall> {
+    const { account, journal, pause } = this.deps
+    const compare = (size: number, bytesDone: number) =>
+      this.set({
+        step: 'preparing',
+        progress: { stage: 'comparing', archive: null, size, bytesDone },
+      })
+    const deps: Parameters<typeof recallSent>[3] = {
+      withTelegram: (work) => {
+        compare(0, 0)
+        return account.use(work)
+      },
+      journal: journal(),
+      onProgress: compare,
+      pause: pause ?? ((ms, stop) => sleep(ms, undefined, { signal: stop })),
+    }
+    return recallSent(chatId, plan.sources, known, deps, signal)
   }
 
   private canRemember(): boolean {
@@ -337,7 +383,7 @@ export class WorkService {
     this.gate.open()
     this.set({
       step: 'moving',
-      sources: summarizeSources(job.plan.sources),
+      sources: summarizeSources(job.plan.sources, job.sent),
       progress: progressOf(job),
       isPaused: false,
     })
@@ -353,7 +399,11 @@ export class WorkService {
       prepared.plan = job.plan = await refreshPlan(job, prepared.rules)
       signal.throwIfAborted()
       const left = job.plan.sources.filter((_source, index) => !job.outcomes[index]?.moved)
-      const record = this.deps.journal().begin(prepared.root, job.chatId, left, prepared.rootStamp)
+      const { root, rootStamp } = prepared
+      const changes = job.changes ?? {}
+      const record = this.deps.journal().begin(root, job.chatId, left, rootStamp, changes)
+      // Another attempt goes on from what the journal knows by now.
+      job.changes = null
       for (const file of record.files.keys()) if (record.isSent(file)) job.sent.add(file)
       await account.use(async (telegram) => {
         report = await uploadPlan(
@@ -422,6 +472,14 @@ export class WorkService {
       if (!this.isReported) this.tell()
     }, REPORT_EVERY_MS)
   }
+}
+
+const NOTHING_RECALLED: Recall = { recalled: new Map(), lost: new Set() }
+
+/** Everything of the plan that is in the group right now. */
+function findSent(known: KnownUpload, plan: UploadPlan, { recalled, lost }: Recall) {
+  const { sent } = comparePlan(known, plan.sources)
+  return new Set([...sent].filter((file) => !lost.has(file)).concat([...recalled.keys()]))
 }
 
 /** The source leaves the root, and what was unpacked from it is not needed any more. */

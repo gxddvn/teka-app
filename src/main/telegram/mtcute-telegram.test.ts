@@ -358,6 +358,39 @@ describe('topics', () => {
     expect(requests.at(-1)).toMatchObject({ msgId: 7, offsetId: 52, addOffset: -100, minId: 51 })
   })
 
+  test('tells a deleted message from one that is there and from one nobody knows', async () => {
+    const { respondWith, telegram, chatId, requests } = await setupForum()
+    respondWith('channels.getMessages', () => ({
+      _: 'messages.channelMessages',
+      pts: 1,
+      count: 3,
+      messages: [
+        { ...message(52), out: true, media: { _: 'messageMediaPhoto' } },
+        { _: 'messageEmpty', id: 53 },
+        {
+          _: 'messageService',
+          id: 54,
+          peerId: { _: 'peerChannel', channelId: 5 },
+          date: 1,
+          action: { _: 'messageActionPinMessage' },
+        },
+      ],
+      topics: [],
+      chats: [channel()],
+      users: [],
+    }))
+    const answer = await telegram.messagesById(chatId, [52, 53, 54, 55])
+    expect([...answer]).toEqual([
+      [52, { id: 52, isMine: true, content: { kind: 'photo' } }],
+      [53, null],
+      [54, { id: 54, isMine: false, content: { kind: 'other' } }],
+    ])
+    expect(requests.at(-1)).toMatchObject({
+      channel: { _: 'inputChannel', channelId: 5 },
+      id: [52, 53, 54, 55].map((id) => ({ _: 'inputMessageID', id })),
+    })
+  })
+
   test('a new one is known by the message that opens it', async () => {
     const { respondWith, telegram, chatId } = await setupForum()
     respondWith('messages.createForumTopic', ({ title }) => ({

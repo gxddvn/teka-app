@@ -29,6 +29,7 @@ test('writes every wait once and the total, without any names', () => {
   time += 30_000
   pace.finish(PROGRESS, {
     sentFiles: 2,
+    recalledFiles: 0,
     failed: [],
     waiting: [],
     changed: [],

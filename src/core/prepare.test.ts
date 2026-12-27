@@ -69,28 +69,28 @@ test('a real folder with everything at once', async () => {
       name: 'Сімʼя_2024.zip',
       hasGaps: true,
       topics: [
-        { id: 0, title: 'Сімʼя_2024', fileCount: 1, size: 3 },
-        { id: 1, title: 'Музика', fileCount: 1, size: 7 },
-        { id: 2, title: 'Фото (Сімʼя_2024)', fileCount: 1, size: 40 },
+        { id: 0, title: 'Сімʼя_2024', fileCount: 1, size: 3, sentFiles: 0 },
+        { id: 1, title: 'Музика', fileCount: 1, size: 7, sentFiles: 0 },
+        { id: 2, title: 'Фото (Сімʼя_2024)', fileCount: 1, size: 40, sentFiles: 0 },
       ],
     },
     {
       kind: 'folder',
       name: 'Відео',
       hasGaps: false,
-      topics: [{ id: 3, title: 'Відео', fileCount: 2, size: 106 }],
+      topics: [{ id: 3, title: 'Відео', fileCount: 2, size: 106, sentFiles: 0 }],
     },
     {
       kind: 'folder',
       name: 'Фото',
       hasGaps: false,
-      topics: [{ id: 4, title: 'Фото', fileCount: 2, size: 30 }],
+      topics: [{ id: 4, title: 'Фото', fileCount: 2, size: 30, sentFiles: 0 }],
     },
     {
       kind: 'loose',
       name: 'Мій архів',
       hasGaps: false,
-      topics: [{ id: 5, title: 'Мій архів', fileCount: 1, size: 1 }],
+      topics: [{ id: 5, title: 'Мій архів', fileCount: 1, size: 1, sentFiles: 0 }],
     },
   ])
   expect(plan).toMatchObject({ fileCount: 8, size: 187, leavesBehind: true })
@@ -166,9 +166,9 @@ test('the progress names the archive and counts its bytes', async () => {
     'б.zip': zip({ name: '2.txt', data: '2'.repeat(12) }),
   })
   await prepare()
-  expect(progress[0]).toEqual({ archive: null, size: 0, bytesDone: 0 })
-  expect(progress).toContainEqual({ archive: 'б.zip', size: 42, bytesDone: 30 })
-  expect(progress.at(-1)).toEqual({ archive: 'б.zip', size: 42, bytesDone: 42 })
+  expect(progress[0]).toEqual({ stage: 'scanning', archive: null, size: 0, bytesDone: 0 })
+  expect(progress).toContainEqual({ stage: 'unpacking', archive: 'б.zip', size: 42, bytesDone: 30 })
+  expect(progress.at(-1)).toEqual({ stage: 'unpacking', archive: 'б.zip', size: 42, bytesDone: 42 })
 })
 
 describe('free space', () => {

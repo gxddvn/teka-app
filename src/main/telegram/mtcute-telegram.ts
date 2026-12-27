@@ -242,6 +242,30 @@ export class MtcuteTelegram implements Telegram {
       .sort((a, b) => a.id - b.id)
   }
 
+  async messagesById(
+    chatId: number,
+    messageIds: readonly number[],
+    { signal }: CallOptions = {},
+  ): Promise<Map<number, TopicMessage | null>> {
+    const page = await this.ask(
+      async (client) =>
+        client.call({
+          _: 'channels.getMessages',
+          channel: await client.resolveChannel(chatId),
+          id: messageIds.map((id) => ({ _: 'inputMessageID', id })),
+        }),
+      signal,
+    )
+    if (page._ === 'messages.messagesNotModified') return new Map()
+    return new Map(
+      page.messages.map((message) => {
+        if (message._ === 'messageEmpty') return [message.id, null]
+        if (message._ === 'message') return [message.id, toTopicMessage(message)]
+        return [message.id, { id: message.id, isMine: false, content: { kind: 'other' } }]
+      }),
+    )
+  }
+
   /**
    * Runs a request that ends at once when it is cancelled or the connection is lost. Methods with
    * a signal of their own need it once more: without it they erase the shared one.

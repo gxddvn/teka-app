@@ -50,7 +50,12 @@ export async function prepareFolder(
   { rules, temp, freeSpace, titles, onProgress }: PrepareDeps,
   signal?: AbortSignal,
 ): Promise<PrepareResult> {
-  const progress: PrepareProgress = { archive: null, size: 0, bytesDone: 0 }
+  const progress: PrepareProgress = {
+    stage: 'scanning',
+    archive: null,
+    size: 0,
+    bytesDone: 0,
+  }
   const tell = (changes: Partial<PrepareProgress>) => {
     Object.assign(progress, changes)
     onProgress?.({ ...progress })
@@ -82,7 +87,7 @@ export async function prepareFolder(
 
     tell({ size: listed.reduce((sum, archive) => sum + sizeOf(archive.files), 0) })
     for (const archive of listed) {
-      tell({ archive: archive.name })
+      tell({ stage: 'unpacking', archive: archive.name })
       try {
         const result = await temp.unpack(archive, {
           ...(signal ? { signal } : {}),

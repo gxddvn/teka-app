@@ -8,6 +8,7 @@ const PLAN: PlanSummary = {
   fileCount: 5,
   size: 50,
   sentFiles: 0,
+  sentSize: 0,
   changed: [],
   missing: [],
   split: [],
@@ -27,6 +28,7 @@ const PROGRESS: UploadProgress = {
 }
 const REPORT: UploadReport = {
   sentFiles: 5,
+  recalledFiles: 0,
   failed: [],
   waiting: [],
   changed: [],
@@ -37,7 +39,7 @@ const REPORT: UploadReport = {
 const IDLE: WorkState = { step: 'idle', problem: null }
 const PREPARING: WorkState = {
   step: 'preparing',
-  progress: { archive: 'Секрет.zip', size: 0, bytesDone: 0 },
+  progress: { stage: 'unpacking', archive: 'Секрет.zip', size: 0, bytesDone: 0 },
 }
 const moving = (isPaused = false): WorkState => ({
   step: 'moving',

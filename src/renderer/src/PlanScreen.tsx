@@ -17,30 +17,39 @@ interface PlanScreenProps {
   /** The group when files can go to it right now. */
   chat: TelegramChat | null
   error: string | null
-  onStart: (chatId: number) => void
+  onStart: (chatId: number, isAgain: boolean) => void
   onBack: () => void
 }
 
 /** What goes where. Nothing has been sent yet, and the owner decides. */
 export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenProps) {
   const { targetOf, loading, error: topicsError, refresh } = useTopics(chat?.id ?? null, plan)
+  const [isAgain, setAgain] = useState(false)
   const topics = plan.sources.flatMap((source) => source.topics)
   if (topics.length === 0) return <EmptyPlan plan={plan} onBack={onBack} />
 
   const topicIssues = targetOf ? findTopicIssues(topics, targetOf) : []
+  const known = isAgain ? 0 : plan.sentFiles
+  const newFiles = plan.fileCount - known
+  const newSize = plan.size - (isAgain ? 0 : plan.sentSize)
   return (
     <Glass
       inside={
         <>
-          <strong className="number">{formatNumber(plan.fileCount)}</strong>
-          <p>{texts.plan.inTopics(plan.fileCount, topics.length, plan.size)}</p>
-          {plan.sentFiles > 0 && <p>{texts.plan.alreadySent(plan.sentFiles)}</p>}
+          <strong className="number">{formatNumber(newFiles)}</strong>
+          <p>
+            {known > 0
+              ? texts.plan.willGo(newFiles, newSize)
+              : texts.plan.inTopics(newFiles, topics.length, newSize)}
+          </p>
+          {known > 0 && <p>{texts.plan.alreadySent(known)}</p>}
         </>
       }
     >
       <h1>{texts.plan.title}</h1>
       <ErrorNote error={error} />
       <ErrorNote error={topicsError && texts.plan.topicsFailed(topicsError)} />
+      {newFiles === 0 && <p>{texts.plan.nothingNew}</p>}
       <div className="fill">
         {topicIssues.length > 0 && (
           <IssueList title={texts.plan.topicIssuesTitle(topicIssues.length)} items={topicIssues} />
@@ -53,12 +62,22 @@ export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenPro
           {(topic) => <TopicRow topic={topic} state={targetOf?.(topic.title).state} />}
         </SourceList>
       </div>
+      {plan.sentFiles > 0 && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={isAgain}
+            onChange={(event) => setAgain(event.target.checked)}
+          />
+          {texts.plan.sendAgain}
+        </label>
+      )}
       <div className="actions">
         <button
           type="button"
           className="go"
           disabled={!chat}
-          onClick={() => chat && onStart(chat.id)}
+          onClick={() => chat && onStart(chat.id, isAgain)}
         >
           {texts.plan.start}
         </button>
@@ -113,6 +132,7 @@ function TopicRow({ topic, state }: { topic: TopicSummary; state?: TopicTarget['
         <b>{topic.title}</b>
         <span className="number">
           {texts.plan.files(topic.fileCount)}, {texts.size(topic.size)}
+          {topic.sentFiles > 0 && `, ${texts.plan.topicSent(topic.sentFiles, topic.fileCount)}`}
         </span>
         {state && <span className={`tag ${state}`}>{texts.plan.targets[state]}</span>}
       </button>
@@ -144,14 +164,17 @@ function TopicFiles({ id, topicId }: { id: string; topicId: number }) {
   const files = contents?.files ?? []
   return (
     <ul id={id} className="files">
-      {files.map(({ folder, name, size }, index) => {
+      {files.map(({ folder, name, size, isSent }, index) => {
         const path = folder.join(' / ')
         const isNewFolder = path !== '' && path !== files[index - 1]?.folder.join(' / ')
         return (
           <li key={index}>
             {isNewFolder && <p className="caption">{path}</p>}
             <span className="wrap">{name}</span>
-            <span className="number">{texts.size(size)}</span>
+            <span className="number">
+              {texts.size(size)}
+              {isSent && `, ${texts.plan.fileSent}`}
+            </span>
           </li>
         )
       })}

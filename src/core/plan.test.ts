@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildPlan } from './plan'
+import { buildPlan, filesOf } from './plan'
 import { summarizePlan, topicContents } from './plan-summary'
 import type { Source, Topic, TopicFile } from './types'
 import { uploadRules } from './upload-rules'
@@ -91,10 +91,11 @@ test('a look inside a topic shows the first files in the order of the upload', (
   const [planned] = buildPlan([source('Фото', topic('Фото', ...files))], rules).sources
   const [first] = planned?.topics ?? []
   if (!first) throw new Error('No topic')
-  expect(topicContents(first, 2)).toEqual({
+  const sent = new Set(filesOf(first).filter(({ name }) => name === 'б.jpg'))
+  expect(topicContents(first, 2, sent)).toEqual({
     files: [
-      { folder: [], name: 'а.jpg', size: 1 },
-      { folder: [], name: 'б.jpg', size: 2 },
+      { folder: [], name: 'а.jpg', size: 1, isSent: false },
+      { folder: [], name: 'б.jpg', size: 2, isSent: true },
     ],
     total: 3,
   })

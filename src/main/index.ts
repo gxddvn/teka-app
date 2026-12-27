@@ -28,6 +28,7 @@ import { FolderService } from './folder-service'
 import {
   noArgs,
   oneAbsolutePath,
+  integerAndFlag,
   oneInteger,
   oneText,
   registerIpc,
@@ -212,7 +213,10 @@ registerIpc(
     'work:go-on': { parse: noArgs, handle: () => work.goOn() },
     'work:unfinished': { parse: noArgs, handle: () => work.unfinished() },
     'work:cancel': { parse: noArgs, handle: () => work.cancel() },
-    'work:begin': { parse: oneInteger, handle: (chatId) => work.begin(chatId) },
+    'work:begin': {
+      parse: integerAndFlag,
+      handle: (chatId, isAgain) => work.begin(chatId, isAgain),
+    },
     'work:pause': { parse: noArgs, handle: () => work.pause() },
     'work:resume': { parse: noArgs, handle: () => work.resume() },
     'work:abandon': {

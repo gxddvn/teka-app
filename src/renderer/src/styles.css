@@ -685,3 +685,19 @@ button.topic .number,
     padding: 0 18px;
   }
 }
+
+/* ---------- A choice of the owner ---------- */
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.choice input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bytesContent } from './bytes-content'
 import { findObstacle } from './chat-check'
@@ -20,7 +21,7 @@ import {
 } from './telegram'
 import { ChatTopics } from './topic-match'
 import { shortenText } from './topic-title'
-import type { MessageSlot, UploadRecord } from './upload-journal'
+import type { MessageSlot, PlanChanges, UploadRecord } from './upload-journal'
 import { readVideoInfo } from './video-info'
 import type {
   Amount,
@@ -44,6 +45,10 @@ export interface UploadJob {
   plan: UploadPlan
   /** Files that are in Telegram already. Grows with every file, so another attempt can go on. */
   sent: Set<TopicFile>
+  /** Those of them that another copy of the folder has brought there. */
+  recalled: Set<TopicFile>
+  /** What the journal has to learn at the start. It takes that only once, so then this is null. */
+  changes: PlanChanges | null
   /** What the last attempt could not send, and why. */
   failed: Map<TopicFile, UploadIssue>
   /** What became of every source of the plan. */
@@ -59,11 +64,14 @@ export function newJob(
   chatId: number,
   plan: UploadPlan,
   sent: Iterable<TopicFile> = [],
+  changes: PlanChanges | null = null,
 ): UploadJob {
   return {
     chatId,
     plan,
     sent: new Set(sent),
+    recalled: new Set(changes?.recalled?.keys()),
+    changes,
     failed: new Map(),
     outcomes: plan.sources.map(() => null),
     changed: plan.sources.map(() => []),
@@ -74,9 +82,10 @@ export function newJob(
 
 /** Where every file of the plan is now: sent, failed or still waiting for its turn. */
 export function reportOf(job: UploadJob, stoppedBy: UploadStop | null): UploadReport {
-  const { plan, sent, failed, changed, withoutPreview, withoutCaption } = job
+  const { plan, sent, recalled, failed, changed, withoutPreview, withoutCaption } = job
   return {
     sentFiles: sent.size,
+    recalledFiles: recalled.size,
     failed: [...failed.values()],
     waiting: plannedTopics(plan).flatMap((topic) =>
       filesOf(topic)
@@ -313,7 +322,10 @@ class Uploader {
     if (topic) return topic
     const lost = filesOf(planned).filter((file) => sent.has(file))
     this.record.forgetTopic(planned)
-    for (const file of lost) sent.delete(file)
+    for (const file of lost) {
+      sent.delete(file)
+      this.job.recalled.delete(file)
+    }
     const bytes = lost.reduce((sum, { size }) => sum + size, 0)
     this.update(plus(this.progress, planned.id, { files: -lost.length, bytes: -bytes }))
     return null
@@ -410,9 +422,9 @@ class Uploader {
     } else if (type === 'video') {
       await this.uploadVideo(topicId, topic, file)
     } else {
-      const original = await this.uploadOriginal(topic, file)
+      const { sha256, ...original } = await this.uploadOriginal(topic, file)
       const content: OutgoingContent = { kind: 'document', file: original }
-      await this.send(topicId, this.record.slotOf(file, 'main'), content)
+      await this.send(topicId, this.record.slotOf(file, 'main'), content, sha256)
     }
   }
 
@@ -438,8 +450,8 @@ class Uploader {
       const slot = this.record.pieceSlot(file, index + 1)
       if (!(await this.hasArrived(topicId, slot, lookOf(part)))) {
         await this.passGate()
-        const uploaded = await this.uploadOriginal(topic, file, part)
-        await this.send(topicId, slot, { kind: 'document', file: uploaded })
+        const { sha256, ...uploaded } = await this.uploadOriginal(topic, file, part)
+        await this.send(topicId, slot, { kind: 'document', file: uploaded }, sha256)
       }
       this.countBytes(topic, file, part.offset + part.size)
     }
@@ -463,12 +475,12 @@ class Uploader {
     const hasPreview = await this.hasArrived(topicId, slot, { kind: 'photo' })
     const preview = hasPreview ? null : await this.uploadPreview(local)
     // Both are on the server before the first message, so the pair stays together.
-    const original = await this.uploadOriginal(topic, local)
+    const { sha256, ...original } = await this.uploadOriginal(topic, local)
     const isSent =
       preview !== null && (await this.trySend(topicId, slot, { kind: 'photo', file: preview }))
     if (preview === null) this.record.skip(local, 'preview')
     const content: OutgoingContent = { kind: 'document', file: original }
-    await this.send(topicId, this.record.slotOf(local, 'main'), content)
+    await this.send(topicId, this.record.slotOf(local, 'main'), content, sha256)
     return hasPreview || isSent
   }
 
@@ -477,12 +489,13 @@ class Uploader {
     // A problem with the file itself will come up when its bytes are read.
     const info = await readVideoInfo(local.diskPath).catch(() => null)
     const thumbnail = info && (await this.deps.makeThumbnail(local.diskPath))
-    const file = await this.uploadOriginal(topic, local)
+    const { sha256, ...file } = await this.uploadOriginal(topic, local)
     // One slot for both forms: if the video did arrive after all, the file will not be a second one.
     const slot = this.record.slotOf(local, 'main')
     const plays =
-      info !== null && (await this.trySend(topicId, slot, { kind: 'video', file, info, thumbnail }))
-    if (!plays) await this.send(topicId, slot, { kind: 'document', file })
+      info !== null &&
+      (await this.trySend(topicId, slot, { kind: 'video', file, info, thumbnail }, sha256))
+    if (!plays) await this.send(topicId, slot, { kind: 'document', file }, sha256)
   }
 
   private async uploadPreview({ diskPath }: TopicFile): Promise<UploadedFile | null> {
@@ -511,9 +524,10 @@ class Uploader {
     topicId: number,
     slot: MessageSlot,
     content: OutgoingContent,
+    sha256?: string,
   ): Promise<boolean> {
     try {
-      await this.send(topicId, slot, content)
+      await this.send(topicId, slot, content, sha256)
       return true
     } catch (error) {
       if (error instanceof TelegramRefusal && !isUploadLost(error)) return false
@@ -521,25 +535,28 @@ class Uploader {
     }
   }
 
-  /** Every attempt reads the file, or its piece, from the start. */
+  /** Every attempt reads the file, or its piece, from the start, and hashes what it has read. */
   private uploadOriginal(
     topic: PlannedTopic,
     local: TopicFile,
     part?: FilePart,
-  ): Promise<UploadedFile> {
+  ): Promise<UploadedFile & { sha256: string }> {
     const before = part?.offset ?? 0
     return this.persist(async () => {
       this.countBytes(topic, local, before)
       const content = await openContent(local, part)
+      const hash = createHash('sha256')
       const gated = {
         ...content,
         read: async (into: Uint8Array) => {
           await this.passGate()
-          return content.read(into)
+          const length = await content.read(into)
+          hash.update(into.subarray(0, length))
+          return length
         },
       }
       try {
-        return await this.deps.telegram.upload(gated, {
+        const uploaded = await this.deps.telegram.upload(gated, {
           signal: this.signal,
           onProgress: (sent) => {
             this.countBytes(topic, local, before + sent)
@@ -547,6 +564,7 @@ class Uploader {
           },
           ...this.showWaits(),
         })
+        return { ...uploaded, sha256: hash.digest('hex') }
       } finally {
         await content.close()
       }
@@ -556,15 +574,21 @@ class Uploader {
   /**
    * The intent is on the disk before the message leaves, and the result right after the answer.
    * A crash in between leaves the message «sending», so nobody takes it for a new one. Expects
-   * that the caller has already looked for such a message in the topic.
+   * that the caller has already looked for such a message in the topic. `sha256` is the content of
+   * the file, so the same one can be recognised in a copy of the folder.
    */
-  private async send(topicId: number, slot: MessageSlot, content: OutgoingContent): Promise<void> {
+  private async send(
+    topicId: number,
+    slot: MessageSlot,
+    content: OutgoingContent,
+    sha256?: string,
+  ): Promise<void> {
     const { chatId } = this.job
     const { signal } = this
     const look = content.kind === 'text' ? content : lookOf(content.file, content.kind)
     await this.keepPace()
     this.deps.onMessage?.()
-    const { randomId } = slot.start(this.newest.get(topicId) ?? 0)
+    const { randomId } = slot.start(this.newest.get(topicId) ?? 0, sha256)
     let mayHaveArrived = false
     try {
       await this.persist(async () => {

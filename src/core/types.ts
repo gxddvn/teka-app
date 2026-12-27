@@ -148,6 +148,8 @@ export type UploadStop =
 export interface UploadReport {
   /** Together with the files of earlier attempts. */
   sentFiles: number
+  /** How many of them were in Telegram before: another copy of the folder has brought them. */
+  recalledFiles: number
   failed: UploadIssue[]
   /** Their turn has not come: the upload was stopped before. */
   waiting: string[][]
@@ -313,6 +315,8 @@ export interface TopicSummary {
   title: string
   fileCount: number
   size: number
+  /** How many of the files are in Telegram already. */
+  sentFiles: number
 }
 
 export interface SourceSummary {
@@ -341,8 +345,9 @@ export interface PlanSummary {
   sources: SourceSummary[]
   fileCount: number
   size: number
-  /** How many of these files an earlier upload has already sent. */
+  /** How many of these files are in Telegram already, and how big they are together. */
   sentFiles: number
+  sentSize: number
   /** Files that have changed since an earlier upload has sent them. They go once more. */
   changed: string[][]
   /** What an earlier plan had and what is not on the disk any more, not sent. */
@@ -358,7 +363,7 @@ export interface PlanSummary {
 
 /** Files of one topic, for a look inside. `total` may be more than there are in the list. */
 export interface TopicContents {
-  files: { folder: string[]; name: string; size: number }[]
+  files: { folder: string[]; name: string; size: number; isSent: boolean }[]
   total: number
 }
 
@@ -372,7 +377,9 @@ export interface UnfinishedUpload {
 }
 
 export interface PrepareProgress {
-  /** The ZIP that is being unpacked; null while the folder is being looked through. */
+  /** `comparing`: files of a known folder are compared with those that are in Telegram. */
+  stage: 'scanning' | 'unpacking' | 'comparing'
+  /** The ZIP that is being unpacked. */
   archive: string | null
   size: number
   bytesDone: number
@@ -384,6 +391,8 @@ export type WorkProblem =
   | 'read-only'
   /** The app cannot read what it has sent before, and must not guess. */
   | 'no-journal'
+  /** The folder may be in Telegram already, and Telegram does not answer. */
+  | 'not-compared'
   | 'failed'
 
 /** Where the owner is on the way from a folder to Telegram. */

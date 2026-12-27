@@ -154,6 +154,12 @@ export class FakeTelegram implements Telegram {
     state.messages = state.messages.filter((message) => message.topicId !== topicId)
   }
 
+  /** Somebody deletes one message. */
+  deleteMessage(chatId: number, messageId: number): void {
+    const state = this.state(chatId)
+    state.messages = state.messages.filter(({ id }) => id !== messageId)
+  }
+
   topicsOf(chatId: number): readonly TelegramTopic[] {
     return this.state(chatId).topics
   }
@@ -340,6 +346,20 @@ export class FakeTelegram implements Telegram {
         .messages.filter((message) => message.topicId === topicId && message.id > messageId)
         .slice(0, MESSAGES_PER_PAGE)
         .map(toTopicMessage)
+    })
+  }
+
+  messagesById(
+    chatId: number,
+    messageIds: readonly number[],
+    options?: CallOptions,
+  ): Promise<Map<number, TopicMessage | null>> {
+    return this.answer('messagesById', options, () => {
+      if (this.options.hidesHistory) throw new TelegramRefusal('CHAT_ADMIN_REQUIRED')
+      if (messageIds.length > MESSAGES_PER_PAGE) throw new TelegramRefusal('LIMIT_INVALID')
+      const { messages } = this.state(chatId)
+      const found = new Map(messages.map((message) => [message.id, toTopicMessage(message)]))
+      return new Map(messageIds.map((id) => [id, found.get(id) ?? null]))
     })
   }
 

@@ -211,12 +211,15 @@ export const texts = {
         'Teka не може створити в цій папці свої папки _temp і _done. Перевірте, чи можна в неї записувати й чи не лежить там щось інше з такими назвами.',
       'no-journal':
         'Teka не може прочитати свій журнал: у ньому записано, що вже надіслано. Без нього файли могли б піти вдруге, тому Teka нічого не починає. Закрийте її й відкрийте знову.',
+      'not-compared':
+        'Схоже, щось із цієї папки вже в Telegram, але перевірити це не вдалося: немає звʼязку. Teka нічого не починає, щоб не надіслати те саме вдруге. Перевірте інтернет і спробуйте ще раз.',
       failed: 'Не вдалося обробити папку. Спробуйте ще раз.',
     } satisfies Record<WorkProblem, string>,
   },
   preparing: {
     title: 'Обробляю папку',
     scanning: 'Дивлюся, що в папці…',
+    comparing: 'Звіряю з тим, що вже в Telegram…',
     unpacking: (archive: string) => `Розпаковую «${archive}»`,
     bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
     cancel: 'Скасувати',
@@ -235,7 +238,17 @@ export const texts = {
     title: 'Що куди піде',
     inTopics: (files: number, topics: number, size: number) =>
       `${plural(files, ['файл', 'файли', 'файлів'])} у ${formatCount(topics, ['гілці', 'гілках', 'гілках'])}, ${formatSize(size)}`,
+    willGo: (files: number, size: number) =>
+      files === 0
+        ? 'нових файлів'
+        : `${plural(files, ['файл піде', 'файли підуть', 'файлів піде'])}, ${formatSize(size)}`,
     alreadySent: (count: number) => `${formatNumber(count)} уже в Telegram, удруге не підуть`,
+    nothingNew:
+      'Усе це вже в Telegram. «Перенести» нічого не надсилатиме, лише перекладе файли в папку _done.',
+    sendAgain: 'Надіслати ще раз і те, що вже в Telegram',
+    topicSent: (sent: number, total: number) =>
+      sent === total ? 'усе вже в Telegram' : `${formatNumber(sent)} уже в Telegram`,
+    fileSent: 'уже в Telegram',
     sourceLabel: { archive: 'архів', folder: 'папка', loose: 'файли без папки' } satisfies Record<
       SourceKind,
       string
@@ -335,6 +348,8 @@ export const texts = {
     } satisfies Record<WorkResult, string>,
     sent: (sent: number, total: number) =>
       `Надіслано ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
+    recalled: (count: number) =>
+      `З них ${formatCount(count, FILES)} Teka не надсилала: такі самі вже були в цих гілках.`,
     tidy: 'Перенесене лежить у папці _done, папку _temp очищено.',
     outcomes: {
       moved: 'у папці _done',

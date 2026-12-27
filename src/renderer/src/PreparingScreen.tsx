@@ -10,16 +10,16 @@ interface PreparingScreenProps {
   onCancel: () => void
 }
 
-/** The archives are being unpacked: the vessel fills up for the first time. */
+/** The archives are being unpacked, or files are being compared: the vessel fills up. */
 export function PreparingScreen({ state: { progress }, onCancel }: PreparingScreenProps) {
-  const { archive, size, bytesDone } = progress
+  const { stage, archive, size, bytesDone } = progress
   const share = size > 0 ? Math.min(1, bytesDone / size) : 0
   return (
     <Glass
       calm
       level={share}
       inside={
-        archive === null ? (
+        size === 0 ? (
           <Icon name="folder" />
         ) : (
           <>
@@ -31,7 +31,9 @@ export function PreparingScreen({ state: { progress }, onCancel }: PreparingScre
     >
       <h1>{texts.preparing.title}</h1>
       <p role="status" className="wrap">
-        {archive === null ? texts.preparing.scanning : texts.preparing.unpacking(archive)}
+        {stage === 'unpacking' && archive !== null
+          ? texts.preparing.unpacking(archive)
+          : texts.preparing[stage === 'comparing' ? 'comparing' : 'scanning']}
       </p>
       <p className="quiet">{texts.home.safe}</p>
       <div className="actions">

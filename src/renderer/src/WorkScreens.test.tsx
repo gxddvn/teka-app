@@ -22,15 +22,15 @@ const PLAN: PlanSummary = {
       name: 'Сімʼя.zip',
       hasGaps: false,
       topics: [
-        { id: 0, title: 'Сімʼя', fileCount: 40, size: 1_000_000_000 },
-        { id: 1, title: 'Подорожі', fileCount: 200, size: 3_000_000_000 },
+        { id: 0, title: 'Сімʼя', fileCount: 40, size: 1_000_000_000, sentFiles: 0 },
+        { id: 1, title: 'Подорожі', fileCount: 200, size: 3_000_000_000, sentFiles: 0 },
       ],
     },
     {
       kind: 'folder',
       name: 'Дача',
       hasGaps: false,
-      topics: [{ id: 2, title: 'Дача', fileCount: 100, size: 1_000_000_000 }],
+      topics: [{ id: 2, title: 'Дача', fileCount: 100, size: 1_000_000_000, sentFiles: 0 }],
     },
   ],
   fileCount: 340,
@@ -53,6 +53,7 @@ const PROGRESS: UploadProgress = {
 
 const REPORT: UploadReport = {
   sentFiles: 340,
+  recalledFiles: 0,
   failed: [],
   waiting: [],
   changed: [],
@@ -95,11 +96,16 @@ describe('the preparation', () => {
   test('shows the archive and how much is unpacked, and can be stopped', async () => {
     const cancelWork = action()
     const { changeWork } = await setup(
-      { step: 'preparing', progress: { archive: null, size: 0, bytesDone: 0 } },
+      { step: 'preparing', progress: { stage: 'scanning', archive: null, size: 0, bytesDone: 0 } },
       { cancelWork },
     )
     expect(screen.getByRole('status').textContent).toBe(texts.preparing.scanning)
-    const progress = { archive: 'Сімʼя.zip', size: 2_000_000_000, bytesDone: 500_000_000 }
+    const progress = {
+      stage: 'unpacking' as const,
+      archive: 'Сімʼя.zip',
+      size: 2_000_000_000,
+      bytesDone: 500_000_000,
+    }
     changeWork({ step: 'preparing', progress })
     expect(screen.getByRole('status').textContent).toBe('Розпаковую «Сімʼя.zip»')
     expect(page()).toContain('25%500 МБ з 2 ГБ')
@@ -208,6 +214,7 @@ describe('the report', () => {
       finished(
         {
           sentFiles: 338,
+          recalledFiles: 0,
           failed: [
             { path: ['Подорожі', 'а.jpg'], reason: 'changed' },
             { path: ['Подорожі', 'б.pdf'], reason: 'topic-closed' },

@@ -72,7 +72,7 @@ test('every action calls its own channel', async () => {
   await api.goOn()
   await api.unfinishedUpload()
   await api.cancelWork()
-  await api.beginUpload(-100)
+  await api.beginUpload(-100, true)
   await api.pauseUpload()
   await api.resumeUpload()
   await api.abandonUpload()
@@ -102,7 +102,7 @@ test('every action calls its own channel', async () => {
     ['work:go-on'],
     ['work:unfinished'],
     ['work:cancel'],
-    ['work:begin', -100],
+    ['work:begin', -100, true],
     ['work:pause'],
     ['work:resume'],
     ['work:abandon'],

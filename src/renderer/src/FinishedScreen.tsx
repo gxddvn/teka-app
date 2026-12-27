@@ -54,6 +54,7 @@ export function FinishedScreen(props: FinishedScreenProps) {
     >
       <h1>{texts.finished.titles[result]}</h1>
       <ErrorNote error={error ?? (stoppedBy && texts.finished.stops[stoppedBy])} />
+      {report.recalledFiles > 0 && <p>{texts.finished.recalled(report.recalledFiles)}</p>}
       <div className="fill">
         <section className="pane">
           <ul className="outcomes">

@@ -16,15 +16,15 @@ const PLAN: PlanSummary = {
       name: 'Сімʼя_2024.zip',
       hasGaps: true,
       topics: [
-        { id: 0, title: 'Сімʼя_2024', fileCount: 1, size: 5_000_000 },
-        { id: 1, title: 'Фото', fileCount: 1234, size: 2_500_000_000 },
+        { id: 0, title: 'Сімʼя_2024', fileCount: 1, size: 5_000_000, sentFiles: 0 },
+        { id: 1, title: 'Фото', fileCount: 1234, size: 2_500_000_000, sentFiles: 0 },
       ],
     },
     {
       kind: 'folder',
       name: 'Відео',
       hasGaps: false,
-      topics: [{ id: 2, title: 'Відео', fileCount: 2, size: 1000 }],
+      topics: [{ id: 2, title: 'Відео', fileCount: 2, size: 1000, sentFiles: 0 }],
     },
   ],
   fileCount: 1237,
@@ -69,11 +69,36 @@ test('shows the topics under the archive or folder they come from', async () => 
 })
 
 test('says how much of the plan is in Telegram already', async () => {
-  setup({ plan: { ...PLAN, sentFiles: 1200 } })
+  const topics = [{ id: 0, title: 'Фото', fileCount: 1237, size: 9, sentFiles: 1200 }]
+  const sources = [{ kind: 'folder' as const, name: 'Фото', hasGaps: false, topics }]
+  const plan = { ...PLAN, sources, sentFiles: 1200, sentSize: 2_500_000_000 }
+  const { onStart } = setup({ plan })
   await screen.findByRole('heading', { name: texts.plan.title })
-  expect(plain(document.querySelector('.inside'))).toContain(
-    '1 200 уже в Telegram, удруге не підуть',
-  )
+  const inside = () => plain(document.querySelector('.inside'))
+  expect(inside()).toBe('37файлів піде, 5 МБ1 200 уже в Telegram, удруге не підуть')
+  expect(plain(await topicRow('Фото'))).toContain('1 200 уже в Telegram')
+  expect(screen.queryByText(texts.plan.nothingNew)).toBeNull()
+
+  await userEvent.click(screen.getByRole('checkbox', { name: texts.plan.sendAgain }))
+  expect(inside()).toBe('1 237файлів у 1 гілці, 2,5 ГБ')
+  await userEvent.click(await button(texts.plan.start))
+  expect(onStart).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id, true)
+})
+
+test('a folder that is in Telegram as a whole only has to be moved', async () => {
+  const topics = [{ id: 0, title: 'Фото', fileCount: 3, size: 9, sentFiles: 3 }]
+  const sources = [{ kind: 'folder' as const, name: 'Фото', hasGaps: false, topics }]
+  const files = [{ folder: [], name: 'а.jpg', size: 1000, isSent: true }]
+  setup({
+    plan: { ...EMPTY_PLAN, sources, fileCount: 3, size: 9, sentFiles: 3, sentSize: 9 },
+    api: { topicFiles: () => Promise.resolve({ files, total: 1 }) },
+  })
+  await screen.findByText(texts.plan.nothingNew)
+  expect(plain(document.querySelector('.inside'))).toContain('0нових файлів')
+  const topic = await topicRow('Фото')
+  expect(plain(topic)).toContain('усе вже в Telegram')
+  await userEvent.click(topic)
+  expect(plain(await screen.findByRole('listitem'))).toBe('а.jpg1 КБ, уже в Telegram')
 })
 
 test('says what is not as it was the last time', async () => {
@@ -95,9 +120,9 @@ test('a topic opens down to its files and closes again', async () => {
   const topicFiles = vi.fn(() =>
     Promise.resolve({
       files: [
-        { folder: [], name: 'а.jpg', size: 1000 },
-        { folder: ['2020', 'Літо'], name: 'б.jpg', size: 2000 },
-        { folder: ['2020', 'Літо'], name: 'в.jpg', size: 3000 },
+        { folder: [], name: 'а.jpg', size: 1000, isSent: false },
+        { folder: ['2020', 'Літо'], name: 'б.jpg', size: 2000, isSent: false },
+        { folder: ['2020', 'Літо'], name: 'в.jpg', size: 3000, isSent: false },
       ],
       total: 1234,
     }),
@@ -164,7 +189,7 @@ test('an empty plan says what to do, or points at the reasons', async () => {
 test('the plan goes to the chosen group, or back', async () => {
   const { onStart, onBack } = setup()
   await userEvent.click(await button(texts.plan.start))
-  expect(onStart).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id)
+  expect(onStart).toHaveBeenCalledExactlyOnceWith(FAMILY_CHAT.id, false)
   await userEvent.click(await button(texts.plan.back))
   expect(onBack).toHaveBeenCalledOnce()
 })

@@ -130,6 +130,7 @@ describe('the order', () => {
     const { upload, topic, plan } = await setup(TREE)
     await expect(upload()).resolves.toEqual({
       sentFiles: 6,
+      recalledFiles: 0,
       failed: [],
       waiting: [],
       changed: [],
@@ -465,6 +466,7 @@ describe('a group that does not fit', () => {
     const { upload, telegram } = await setup(TREE, changes)
     await expect(upload()).resolves.toEqual({
       sentFiles: 0,
+      recalledFiles: 0,
       failed: [],
       waiting: EVERYTHING,
       changed: [],
@@ -492,6 +494,7 @@ describe('a group that does not fit', () => {
     })
     expect(report).toEqual({
       sentFiles: 1,
+      recalledFiles: 0,
       failed: [],
       waiting: [['А', '2.txt']],
       changed: [],
@@ -508,6 +511,7 @@ describe('problems with topics', () => {
     telegram.addTopic(chat.id, { title: 'Документи', isClosed: true })
     await expect(upload()).resolves.toEqual({
       sentFiles: 5,
+      recalledFiles: 0,
       failed: [{ path: ['Документи', 'паспорт.pdf'], reason: 'topic-closed' }],
       waiting: [],
       changed: [],
@@ -533,6 +537,7 @@ describe('problems with topics', () => {
     })
     expect(report).toEqual({
       sentFiles: 2,
+      recalledFiles: 0,
       failed: ['2.txt', '3.txt'].map((name) => ({ path: ['А', name], reason: 'topic-closed' })),
       waiting: [],
       changed: [],
@@ -618,6 +623,7 @@ describe('problems with files', () => {
     await rm(join(root, 'А/Б/3.txt'))
     await expect(upload()).resolves.toEqual({
       sentFiles: 2,
+      recalledFiles: 0,
       failed: [
         { path: ['А', '1.txt'], reason: 'changed' },
         { path: ['А', 'Б', '3.txt'], reason: 'missing' },

@@ -49,7 +49,7 @@ export function createApi<TFile>({
     goOn: () => call('work:go-on'),
     unfinishedUpload: () => call('work:unfinished'),
     cancelWork: () => call('work:cancel'),
-    beginUpload: (chatId) => call('work:begin', chatId),
+    beginUpload: (chatId, isAgain) => call('work:begin', chatId, isAgain),
     pauseUpload: () => call('work:pause'),
     resumeUpload: () => call('work:resume'),
     abandonUpload: () => call('work:abandon'),
