@@ -572,6 +572,7 @@ class Uploader {
     const look = content.kind === 'text' ? content : lookOf(content.file, content.kind)
     await this.keepPace()
     this.deps.onMessage?.()
+    const { status, afterId } = slot.state
     const { randomId } = slot.start(this.newest.get(topicId) ?? 0, sha256)
     let mayHaveArrived = false
     try {
@@ -590,7 +591,15 @@ class Uploader {
         }
       })
     } catch (error) {
-      if (error instanceof DuplicateMessageError) return this.confirmDuplicate(topicId, slot, look)
+      if (error instanceof DuplicateMessageError) {
+        // The number is as old as an earlier attempt, and the message may have been deleted since.
+        const isOld = status === 'sending'
+        if (isOld && (await this.persist(() => this.isDeleted(topicId, afterId ?? 0, look)))) {
+          slot.refuse()
+          return this.send(topicId, slot, content, sha256)
+        }
+        return this.confirmDuplicate(topicId, slot, look)
+      }
       if (!(error instanceof TelegramRefusal)) throw error
       if (error.code !== NO_ANSWER) slot.refuse()
       else if (await this.persist(() => this.findArrived(topicId, slot, look))) return
@@ -631,6 +640,28 @@ class Uploader {
     slot.confirm(found.id)
     this.noteNewest(topicId, found.id)
     return true
+  }
+
+  /**
+   * Telegram remembers the number of a message even when somebody has deleted the message itself.
+   * Only a file is worth sending again, and only when nothing of its size is there: Telegram may
+   * have changed the name.
+   */
+  private async isDeleted(
+    topicId: number,
+    afterId: number,
+    look: TopicMessage['content'],
+  ): Promise<boolean> {
+    if (look.kind !== 'file') return false
+    const { signal } = this
+    const messages = await this.deps.telegram
+      .messagesAfter(this.job.chatId, topicId, afterId, { signal })
+      .catch(nullIfRefused)
+    if (!messages) return false
+    return !messages.some(
+      ({ id, isMine, content }) =>
+        isMine && content.kind === 'file' && content.size === look.size && !this.record.isTaken(id),
+    )
   }
 
   /** Telegram has the message. Its id is needed too, or the next one could be taken for it. */

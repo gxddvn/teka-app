@@ -1021,6 +1021,31 @@ describe('a message whose fate nobody knows', () => {
     expect(topic('А')).toEqual(['1.txt'])
   })
 
+  test('a file that was deleted after a crash goes again, though its number is known', async () => {
+    const { upload, telegram, chat, topic, inRoot } = await setup({ 'А/1.txt': '1' })
+    breakAt(telegram, 1, true)
+    await expect(upload()).rejects.toThrow('gone')
+    telegram.deleteMessage(chat.id, telegram.messagesIn(chat.id, 'А')[0]?.id ?? 0)
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(topic('А')).toEqual(['1.txt'])
+    await expect(inRoot()).resolves.toEqual([])
+  })
+
+  test('is not sent twice when Telegram shows the file under another name', async () => {
+    const { upload, telegram, topic } = await setup({ 'А/1.txt': '1' })
+    breakAt(telegram, 1, true)
+    await expect(upload()).rejects.toThrow('gone')
+    const messagesAfter = telegram.messagesAfter.bind(telegram)
+    telegram.messagesAfter = async (...args) =>
+      (await messagesAfter(...args)).map((message) =>
+        message.content.kind === 'file'
+          ? { ...message, content: { ...message.content, name: '1_.txt' } }
+          : message,
+      )
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(topic('А')).toEqual(['1.txt'])
+  })
+
   test('is not taken for a twin that came right before it', async () => {
     // An archive and a folder of one name share a topic.
     const zip = buildZip([{ name: 'IMG.txt', data: '1' }])
