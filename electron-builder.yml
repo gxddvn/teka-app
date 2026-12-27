@@ -19,6 +19,9 @@ extraResources:
 
 mac:
   icon: build/Teka.icon
+  # Only for Windows: macOS reads photos with its own tools.
+  files:
+    - '!node_modules/{sharp,@img,libheif-js,semver,detect-libc}/**'
   category: public.app-category.utilities
   target:
     - target: dmg

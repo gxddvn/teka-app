@@ -187,7 +187,12 @@ const work = new WorkService({
   cloud: process.platform === 'win32' ? windowsCloudFiles() : macCloudFiles(),
   record: new UnpackRecordFile(dataFile('unpacked.json')),
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
-  makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
+  makePreview: async (path, signal) => {
+    if (process.platform !== 'win32') return makePhotoPreview(path, tempRoot, signal)
+    // The app for a Mac does not have these libraries at all.
+    const { makePhotoPreviewOnWindows } = await import('./photo-preview-windows')
+    return makePhotoPreviewOnWindows(path, signal)
+  },
   makeThumbnail: makeVideoThumbnail,
   // The owner may have changed the language after an attempt that got through without an answer.
   describeParts: (file) => ({
