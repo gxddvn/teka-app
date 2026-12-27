@@ -87,11 +87,14 @@ export class DoneFolder {
     })
     if (left.length > 0 || now.warnings.some(({ reason }) => isGap(reason))) {
       const isExpected = hasGaps || left.some((file) => planned.has(file.diskPath))
-      const known = new Set(skipped.map((file) => file.diskPath))
+      const known = new Map(skipped.map((file) => [file.diskPath, file]))
       const changed = left.filter((file) => {
         const before = planned.get(file.diskPath)
         // One that was not sent is in the report anyway.
-        return before ? sent.has(before) : !known.has(file.diskPath)
+        if (before) return sent.has(before)
+        // An empty one may have got its bytes since then.
+        const passedOver = known.get(file.diskPath)
+        return !passedOver || !isSameStamp(passedOver, file)
       })
       return stays(
         isExpected ? 'not-all-sent' : 'changed',

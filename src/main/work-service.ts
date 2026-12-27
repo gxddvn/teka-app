@@ -1,4 +1,5 @@
 import { DoneFolder } from '../core/done-folder'
+import { findNewcomers, listRoot } from '../core/newcomers'
 import { plannedTopics } from '../core/plan'
 import { summarizePlan, summarizeSources, topicContents } from '../core/plan-summary'
 import { prepareFolder, ReadOnlyFolderError, type PrepareDeps } from '../core/prepare'
@@ -57,6 +58,8 @@ interface Prepared {
   root: string
   /** Stays the same when the folder is renamed or moved. */
   rootStamp: string | null
+  /** What stood right in the folder before the plan was made. */
+  inRoot: string[]
   chatId: number
   /** Something in the plan is new to the owner. */
   hasNews: boolean
@@ -274,6 +277,7 @@ export class WorkService {
       if (!this.canRemember()) return this.giveUp('no-journal')
       const root = folder.path
       const rootStamp = await readFolderStamp(root)
+      const inRoot = await listRoot(root)
       this.deps.journal().follow(root, rootStamp)
       const chatId = findChat(root)
       if (chatId === null) return this.giveUp(null)
@@ -294,11 +298,13 @@ export class WorkService {
       const { plan, warnings } = result
       const { sent, hasNews, changed } = comparePlan(known, plan.sources)
       const missing = await findMissing(root, known, plan)
+      signal.throwIfAborted()
       // Nothing is left to finish: the owner took away what had not been sent.
       if (plan.sources.length === 0) this.deps.journal().begin(root, chatId, [], rootStamp)
       const done = new DoneFolder(root)
       const news = { hasNews, changed, missing }
-      this.prepared = { root, rootStamp, chatId, ...news, plan, warnings, rules, temp, done }
+      const place = { root, rootStamp, inRoot, chatId }
+      this.prepared = { ...place, ...news, plan, warnings, rules, temp, done }
       return summarizePlan(plan, warnings, rules, { sent, changed, missing })
     } catch (error) {
       if (signal.aborted) return null
@@ -345,6 +351,7 @@ export class WorkService {
     let stoppedBy: UploadStop = 'signed-out'
     try {
       prepared.plan = job.plan = await refreshPlan(job, prepared.rules)
+      signal.throwIfAborted()
       const left = job.plan.sources.filter((_source, index) => !job.outcomes[index]?.moved)
       const record = this.deps.journal().begin(prepared.root, job.chatId, left, prepared.rootStamp)
       for (const file of record.files.keys()) if (record.isSent(file)) job.sent.add(file)
@@ -382,7 +389,9 @@ export class WorkService {
     }
     // Without a report it ended before the first request or in the middle of something.
     report ??= reportOf(job, stoppedBy)
-    if (this.current.step !== 'moving') return
+    const newcomers = await findNewcomers(prepared.root, prepared.inRoot, job.plan, job.outcomes)
+    report = { ...report, changed: [...report.changed, ...newcomers.map((name) => [name])] }
+    if (signal.aborted || this.current.step !== 'moving') return
     const progress = { ...this.current.progress, current: null, wait: null }
     pace.finish(progress, report)
     const { warnings, rules, changed, missing } = prepared

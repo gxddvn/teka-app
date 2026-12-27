@@ -352,7 +352,8 @@ export const texts = {
     failedTitle: (count: number) => `Не надіслано: ${formatCount(count, FILES)}`,
     waitingTitle: (count: number) => `Ще не дійшла черга: ${formatCount(count, FILES)}`,
     waiting: 'Перенесення зупинилося раніше. Файл лишається на місці.',
-    changedTitle: (count: number) => `Зʼявилося або змінилося: ${formatCount(count, FILES)}`,
+    // Files, and also whole folders and archives.
+    changedTitle: (count: number) => `Зʼявилося або змінилося: ${formatNumber(count)}`,
     changed: 'Це сталося після «Обробити», тому в Telegram цього ще немає. Обробіть папку ще раз.',
     showFolder: 'Показати у Finder',
     withoutPreviewTitle: (count: number) =>

@@ -151,7 +151,10 @@ export interface UploadReport {
   failed: UploadIssue[]
   /** Their turn has not come: the upload was stopped before. */
   waiting: string[][]
-  /** Not in Telegram as they are now: the owner has added or changed them since the plan. */
+  /**
+   * Not in Telegram as they are now: the owner has added or changed them since the plan. A new
+   * folder or archive in the root is one item here.
+   */
   changed: string[][]
   /** Photos that went only as a file, because no small picture could be made. */
   withoutPreview: string[][]

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -262,7 +263,11 @@ function showNotification(message: OwnerMessage): void {
 /** Finder opens the folder with `_done` marked in it. The window never names a path itself. */
 function showWorkFolder(): void {
   const root = work.root()
-  if (root !== null) shell.showItemInFolder(join(root, DONE_FOLDER))
+  if (root === null) return
+  const done = join(root, DONE_FOLDER)
+  // Nothing may have left yet, and Finder is silent about what is not there.
+  if (existsSync(done)) shell.showItemInFolder(done)
+  else void shell.openPath(root)
 }
 
 /** A question about the sending that goes on; true when the owner wants to stop it. */

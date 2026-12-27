@@ -234,8 +234,18 @@ describe('the report', () => {
     expect(retryUpload).toHaveBeenCalledOnce()
   })
 
+  test.each<[string, Partial<UploadReport>]>([
+    ['a file that has disappeared', { failed: [{ path: ['Дача', 'а'], reason: 'missing' }] }],
+    ['something new in the folder', { changed: [['Нова']] }],
+  ])('%s is not «everything», and there is nothing to send again', async (_name, report) => {
+    await setup(finished(report, [{ moved: true }, { moved: true }]))
+    expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
+  })
+
   test('does not offer to repeat what a repeat cannot help', async () => {
     await setup(finished({}, [{ moved: false, reason: 'changed' }, { moved: true }]))
+    expect(screen.queryByRole('heading', { name: texts.finished.titles['all-done'] })).toBeNull()
     expect(page()).toContain(texts.finished.stays.changed)
     expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
     expect(screen.getByRole('button', { name: texts.finished.toStart })).toBeTruthy()
@@ -282,7 +292,7 @@ describe('the report', () => {
     expect(screen.getByText('Ще не дійшла черга: 2 файли')).toBeTruthy()
     expect(screen.getByText('Сімʼя / Море / 2.jpg')).toBeTruthy()
     expect(screen.getAllByText(texts.finished.waiting)).toHaveLength(2)
-    expect(screen.getByText('Зʼявилося або змінилося: 1 файл')).toBeTruthy()
+    expect(screen.getByText('Зʼявилося або змінилося: 1')).toBeTruthy()
     expect(screen.getByText('Дача / нове.jpg').closest('details')?.open).toBe(true)
   })
 

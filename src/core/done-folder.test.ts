@@ -87,6 +87,12 @@ describe('a folder', () => {
     await expect(take('Дача')).resolves.toEqual(stays('not-all-sent', ['Дача', 'а.jpg']))
   })
 
+  test('stays when an empty file has got its bytes after the plan', async () => {
+    const { root, take } = await setup({ ...tree, 'Дача/запис.mov': '' })
+    await writeTree(root, { 'Дача/запис.mov': 'відео' })
+    await expect(take('Дача')).resolves.toEqual(stays('changed', ['Дача', 'запис.mov']))
+  })
+
   test('a file that the owner has deleted does not hold it', async () => {
     const { root, take } = await setup(tree)
     await rm(join(root, 'Дача/а.jpg'))

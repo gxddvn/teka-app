@@ -27,9 +27,10 @@ export function FinishedScreen(props: FinishedScreenProps) {
   const isStopped = result === 'stopped'
   const isAllDone = result === 'all-done'
   const isAllMoved = outcomes.every((outcome) => outcome?.moved)
+  // A file that has disappeared from a folder that has left cannot be sent any more.
   const canRetry =
     isStopped ||
-    report.failed.length > 0 ||
+    (report.failed.length > 0 && !isAllMoved) ||
     outcomes.some((outcome) => outcome?.moved === false && outcome.reason === 'move-failed')
   const share = progress.size > 0 ? progress.done.bytes / progress.size : 0
 

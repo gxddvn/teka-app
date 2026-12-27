@@ -104,7 +104,7 @@ function pathOf({ title }: PlannedTopic, { folder, name }: TopicFile): string[] 
  * and wants the new ones. Files from a ZIP have to be exactly the ones that are in it.
  */
 export async function refreshPlan(
-  { plan, sent }: Pick<UploadJob, 'plan' | 'sent'>,
+  { plan, sent, outcomes }: Pick<UploadJob, 'plan' | 'sent' | 'outcomes'>,
   rules: UploadRules,
 ): Promise<UploadPlan> {
   const refreshMessage = async (message: PlannedMessage): Promise<PlannedMessage> => {
@@ -122,8 +122,9 @@ export async function refreshPlan(
   }
 
   const sources: PlannedSource[] = []
-  for (const source of plan.sources) {
-    if (source.kind === 'archive') {
+  for (const [index, source] of plan.sources.entries()) {
+    // What has left for `_done` does not get another turn, whatever stands in its place now.
+    if (source.kind === 'archive' || outcomes[index]?.moved) {
       sources.push(source)
       continue
     }
@@ -228,7 +229,7 @@ class Uploader {
   }
 
   async run(): Promise<UploadReport> {
-    this.job.failed.clear()
+    this.forgetFailures()
     this.update({})
     try {
       await this.checkChat()
@@ -243,6 +244,14 @@ class Uploader {
     }
     this.update({ current: null, wait: null })
     return reportOf(this.job, this.stoppedBy)
+  }
+
+  /** Every file gets another chance, except those whose folder has left without them. */
+  private forgetFailures(): void {
+    const { plan, outcomes, failed } = this.job
+    const left = plan.sources.filter((_source, index) => outcomes[index]?.moved)
+    const final = new Set(left.flatMap(({ topics }) => topics.flatMap(filesOf)))
+    for (const file of failed.keys()) if (!final.has(file)) failed.delete(file)
   }
 
   /** The group may have changed since the owner chose it. */

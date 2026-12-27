@@ -512,7 +512,73 @@ describe('the report', () => {
   )
 })
 
+describe('something new in the folder during the sending', () => {
+  test('is named in the report, or it would say that everything is in Telegram', async () => {
+    const { root, work, chat, prepare, reaches } = await setup()
+    await prepare()
+    await writeTree(root, {
+      'Нова/1.txt': '1',
+      'нове.pdf': 'н',
+      '.DS_Store': 'x',
+      '_temp/чуже.txt': 'x',
+    })
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 4, stoppedBy: null } })
+    const { report } = work.state() as Extract<WorkState, { step: 'finished' }>
+    expect(report.changed.toSorted()).toEqual([['Нова'], ['нове.pdf']])
+  })
+
+  test('is noticed even in the place of what has left', async () => {
+    const { root, work, chat, telegram, prepare, reaches } = await setup()
+    await prepare()
+    const send = telegram.send.bind(telegram)
+    telegram.send = async (message, options) => {
+      // Topics go from the last one: «4.txt» and «Дача» have left before the archive.
+      if (message.content.kind === 'document' && message.content.file.name === '1.txt')
+        await writeTree(root, { 'Дача/ще.txt': 'щ', '4.txt': 'інше' })
+      return send(message, options)
+    }
+    work.begin(chat.id)
+    await reaches('finished')
+    const { report } = work.state() as Extract<WorkState, { step: 'finished' }>
+    expect(report.changed.toSorted()).toEqual([['4.txt'], ['Дача']])
+    await expect(listTree(root)).resolves.toEqual([
+      '4.txt',
+      '_done/4.txt',
+      '_done/Дача/3.txt',
+      '_done/Фото.zip',
+      'Дача/ще.txt',
+    ])
+  })
+})
+
 describe('another attempt', () => {
+  test('still says that a file is gone after its folder has left', async () => {
+    const { root, work, chat, telegram, prepare, reaches } = await setup()
+    await writeTree(root, { 'Дача/зникне.txt': 'з' })
+    await prepare()
+    await rm(join(root, 'Дача/зникне.txt'))
+    telegram.failNext('send', new TelegramRefusal('MEDIA_INVALID'))
+    work.begin(chat.id)
+    await reaches('finished')
+    const gone = { path: ['Дача', 'зникне.txt'], reason: 'missing' }
+    const loose = { path: [basename(root), '4.txt'], reason: 'refused' }
+    expect(work.state()).toMatchObject({
+      progress: { sources: [{ moved: true }, { moved: true }, { moved: false }] },
+      report: { failed: [loose, gone], waiting: [] },
+    })
+    // A new folder with the old name must not bring the file back either.
+    await writeTree(root, { 'Дача/зникне.txt': 'зовсім інше' })
+    work.retry()
+    await reaches('finished')
+    expect(work.state()).toMatchObject({
+      progress: { sources: [{ moved: true }, { moved: true }, { moved: true }] },
+      report: { sentFiles: 4, failed: [gone], waiting: [], changed: [['Дача']] },
+    })
+    expect(telegram.messagesIn(chat.id, 'Дача')).toHaveLength(1)
+  })
+
   test('sends the rest, and the archive leaves too', async () => {
     const { work, prepare, root, telegram, chat, reaches, inTemp } = await setup()
     await prepare()
@@ -869,4 +935,47 @@ describe('after a sudden end', () => {
     })
     await expect(work.unfinished()).resolves.toBeNull()
   })
+})
+
+test('going on that is cancelled while the plan is made never begins to send', async () => {
+  const world = await makeWorld()
+  const first = await setup({}, world)
+  await first.prepare()
+  world.telegram.failNext('send', new SignedOutError())
+  first.work.begin(world.chat.id)
+  await first.reaches('finished')
+  await first.work.stop()
+
+  /** Cancels right after the given look into the journal; there are looks up to the very end. */
+  const goOnUntil = async (number: number) => {
+    let looks = 0
+    let wasMoving = false
+    let stopped = null as Promise<void> | null
+    const load = world.journal.load.bind(world.journal)
+    const journal: typeof world.journal = Object.create(world.journal) as typeof world.journal
+    journal.load = (...args) =>
+      new Proxy(load(...args), {
+        get: (known, key) => {
+          looks += 1
+          if (looks === number)
+            queueMicrotask(() => {
+              wasMoving = work.isMoving()
+              stopped = work.stop()
+            })
+          return Reflect.get(known, key) as unknown
+        },
+      })
+    const { work, states } = await setup({ journal: () => journal, pause: forever }, world)
+    work.goOn()
+    await vi.waitFor(() => expect(stopped).not.toBeNull(), { interval: 1 })
+    await stopped
+    return { wasMoving, steps: states.map(({ step }) => step) }
+  }
+  let number = 1
+  for (; ; number += 1) {
+    const { wasMoving, steps } = await goOnUntil(number)
+    if (wasMoving) break
+    expect(steps, `look ${number}`).not.toContain('moving')
+  }
+  expect(number).toBeGreaterThan(3)
 })
