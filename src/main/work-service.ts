@@ -415,6 +415,7 @@ export class WorkService {
             finishSource: (source, sent) => finishSource(prepared, source, sent, log),
             passGate: (stop) => this.gate.pass(stop),
             onMessage: () => pace.countMessage(),
+            onPhase: (phase, ms) => pace.countPhase(phase, ms),
             onTrouble: (error) => log.note(`Upload: ${describeError(error)}`),
             makePreview,
             makeThumbnail,

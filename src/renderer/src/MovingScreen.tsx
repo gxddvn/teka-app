@@ -17,7 +17,7 @@ interface MovingScreenProps {
 export function MovingScreen(props: MovingScreenProps) {
   const { state, error, onPause, onResume, onCancel } = props
   const { sources, progress, isPaused } = state
-  const { fileCount, size, done, current, wait } = progress
+  const { fileCount, size, done, current, wait, pace } = progress
   const share = size > 0 ? done.bytes / size : 0
   const titles = sources.flatMap(({ topics }) => topics.map(({ title }) => title))
   const path = current && [titles[current.topicId], ...current.folder, current.name].join(' / ')
@@ -64,6 +64,8 @@ export function MovingScreen(props: MovingScreenProps) {
                 : texts.moving.checking}
           </p>
         )}
+        {/* The line is there from the start, so the buttons do not move when the speed is known. */}
+        <p className="quiet number">{pace ? texts.moving.pace(pace) : '\u00a0'}</p>
         <p className="quiet">{texts.moving.order}</p>
       </div>
       <div className="actions">

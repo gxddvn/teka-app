@@ -26,6 +26,7 @@ const PROGRESS: UploadProgress = {
   sources: [{ moved: true }],
   current: { topicId: 0, folder: ['Секрет'], name: 'паспорт.pdf' },
   wait: null,
+  pace: null,
 }
 const REPORT: UploadReport = {
   sentFiles: 5,

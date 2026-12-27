@@ -29,6 +29,10 @@ export class FakeCloud implements CloudFiles {
     signal?.throwIfAborted()
     this.asked.push(diskPath)
     if (!this.isReachable) throw new Error('No answer from the cloud')
+    await this.bring(diskPath)
+  }
+
+  async bring(diskPath: string): Promise<void> {
     const content = this.contents.get(diskPath)
     if (!content) return
     await writeFile(diskPath, content)

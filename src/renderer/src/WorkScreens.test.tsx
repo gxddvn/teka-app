@@ -49,6 +49,7 @@ const PROGRESS: UploadProgress = {
   sources: [null, { moved: true }],
   current: { topicId: 1, folder: ['Львів', 'Ніч'], name: 'їжак.jpg' },
   wait: null,
+  pace: null,
 }
 
 const REPORT: UploadReport = {
@@ -151,8 +152,14 @@ describe('the sending', () => {
     expect(page()).toContain('Подорожі / Львів / Ніч / їжак.jpg')
     expect(page()).toContain('Подорожі12 з 200')
     expect(page()).toContain('Дача100 файлів, готово')
+    expect(page()).not.toContain('МБ/с')
     expect(screen.getByText(texts.finished.outcomes.moved)).toBeTruthy()
     expect(screen.getByRole<HTMLProgressElement>('progressbar').position).toBeCloseTo(0.24)
+  })
+
+  test('says how fast it goes and how much time is left', async () => {
+    await setup(moving({ pace: { bytesPerSecond: 4_200_000, secondsLeft: 7700 } }))
+    expect(page().replace(/\s/g, ' ')).toContain('4,2 МБ/с, лишилося приблизно 2 год 10 хв')
   })
 
   test('counts down while Telegram asks to wait', async () => {

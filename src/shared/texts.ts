@@ -22,6 +22,7 @@ import {
   formatDuration,
   formatNumber,
   formatSize,
+  formatTimeLeft,
   plural,
   type PluralForms,
 } from './format'
@@ -336,6 +337,8 @@ export const texts = {
       flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
       'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
     } satisfies Record<Exclude<UploadWait['reason'], 'icloud'>, (time: string) => string>,
+    pace: ({ bytesPerSecond, secondsLeft }: { bytesPerSecond: number; secondsLeft: number }) =>
+      `${formatSize(bytesPerSecond)}/с, лишилося приблизно ${formatTimeLeft(secondsLeft)}`,
     fromCloud: (path: string) => `Завантажую з iCloud: ${path}`,
     offline: 'Немає звʼязку з Telegram. Продовжу, щойно він зʼявиться.',
     time: formatDuration,

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { appendFile, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, test, vi } from 'vitest'
 import { FakeCloud } from '../testing/fake-cloud'
 import { FakeTelegram } from '../testing/fake-telegram'
@@ -458,6 +459,160 @@ test('a pause holds the next message and the next part of a file', async () => {
   waiting.resolve(undefined)
   await expect(result).resolves.toMatchObject({ sentFiles: 2 })
   expect(topic('А')).toEqual(['1.txt', '2.txt'])
+})
+
+describe('the next file', () => {
+  const tree = { 'А/1.txt': 'один', 'А/2.txt': 'два', 'А/3.txt': 'три', 'А/4.txt': 'чотири' }
+
+  /** Holds every message until it is let go, and tells which files have gone to the server. */
+  function holdMessages(telegram: FakeTelegram) {
+    const loaded: string[] = []
+    let atOnce = 0
+    let mostAtOnce = 0
+    const load = telegram.upload.bind(telegram)
+    telegram.upload = async (file, options) => {
+      loaded.push(file.name)
+      mostAtOnce = Math.max(mostAtOnce, (atOnce += 1))
+      try {
+        return await load(file, options)
+      } finally {
+        atOnce -= 1
+      }
+    }
+    const held: (() => void)[] = []
+    const send = telegram.send.bind(telegram)
+    telegram.send = async (message, options) => {
+      await new Promise<void>((resolve, reject) => {
+        held.push(resolve)
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      })
+      return send(message, options)
+    }
+    const release = async (count: number) => {
+      for (let done = 0; done < count; done += 1) {
+        await vi.waitFor(() => expect(held).not.toEqual([]))
+        held.shift()?.()
+      }
+    }
+    return { loaded, held, release, mostAtOnce: () => mostAtOnce }
+  }
+
+  test('goes to the server while the messages of this one wait, but only that one', async () => {
+    const { upload, telegram, topic } = await setup(tree)
+    const { loaded, held, release, mostAtOnce } = holdMessages(telegram)
+    const result = upload()
+    await vi.waitFor(() => expect(loaded).toEqual(['1.txt', '2.txt']))
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    expect(topic('А')).toEqual([])
+    await release(1)
+    await vi.waitFor(() => expect(loaded).toEqual(['1.txt', '2.txt', '3.txt']))
+    expect(topic('А')).toEqual(['1.txt'])
+    await release(3)
+    await expect(result).resolves.toMatchObject({ sentFiles: 4 })
+    expect(topic('А')).toEqual(['1.txt', '2.txt', '3.txt', '4.txt'])
+    expect(loaded).toEqual(['1.txt', '2.txt', '3.txt', '4.txt'])
+    expect(mostAtOnce()).toBe(1)
+  })
+
+  test('has its trouble only when its turn comes', async () => {
+    const { upload, telegram, topic, root, progress } = await setup(tree)
+    const { loaded, release } = holdMessages(telegram)
+    await rm(join(root, 'А/2.txt'))
+    const result = upload()
+    await release(1)
+    await vi.waitFor(() => expect(loaded).toContain('3.txt'))
+    expect(topic('А')).toEqual(['1.txt'])
+    await release(2)
+    await expect(result).resolves.toMatchObject({
+      sentFiles: 3,
+      failed: [{ path: ['А', '2.txt'], reason: 'missing' }],
+    })
+    expect(topic('А')).toEqual(['1.txt', '3.txt', '4.txt'])
+    expect(progress.at(-1)).toMatchObject({ done: { files: 4 } })
+  })
+
+  test('is dropped together with the topic, and its bytes are not counted twice', async () => {
+    const { upload, telegram, chat, progress, plan } = await setup({ ...tree, 'Б/5.txt': 'пʼять' })
+    const send = telegram.send.bind(telegram)
+    telegram.send = (message, options) => {
+      const { content } = message
+      if (content.kind !== 'text' && content.file.name === '2.txt') {
+        const { id = 0 } = telegram.topicsOf(chat.id).find(({ title }) => title === 'А') ?? {}
+        telegram.closeTopic(chat.id, id)
+      }
+      return send(message, options)
+    }
+    const { failed, sentFiles } = await upload()
+    expect(sentFiles).toBe(2)
+    expect(failed.map(({ path, reason }) => [path.at(-1), reason])).toEqual([
+      ['2.txt', 'topic-closed'],
+      ['3.txt', 'topic-closed'],
+      ['4.txt', 'topic-closed'],
+    ])
+    const size = plannedTopics(plan).reduce((sum, topic) => sum + topic.size, 0)
+    expect(progress.at(-1)?.done).toEqual({ files: 5, bytes: size })
+  })
+
+  test('is left alone after a cancel', async () => {
+    const { upload, telegram, topic } = await setup(tree)
+    const { loaded, held } = holdMessages(telegram)
+    const controller = new AbortController()
+    const result = upload({}, controller.signal)
+    await vi.waitFor(() => expect(loaded).toEqual(['1.txt', '2.txt']))
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    controller.abort()
+    await expect(result).rejects.toThrow('aborted')
+    expect(loaded).toEqual(['1.txt', '2.txt'])
+    expect(topic('А')).toEqual([])
+  })
+
+  test('waits for its turn when it goes in pieces or is only in iCloud', async () => {
+    const { upload, telegram, cloud, root } = await setup(
+      { 'А/1.txt': '1', 'А/2.txt': 'x'.repeat(25), 'А/3.txt': '3', 'А/4.txt': '4' },
+      {},
+      { maxFileSize: 20, partSize: 10 },
+      ['А/4.txt'],
+    )
+    const steps: string[] = []
+    const load = telegram.upload.bind(telegram)
+    telegram.upload = (file, options) => (steps.push(`+${file.name}`), load(file, options))
+    const send = telegram.send.bind(telegram)
+    telegram.send = (message, options) => {
+      steps.push(message.content.kind === 'text' ? 'note' : message.content.file.name)
+      return send(message, options)
+    }
+    const download = vi.spyOn(cloud, 'download').mockImplementation(async (path) => {
+      steps.push(path.slice(root.length + 1))
+      await cloud.bring(path)
+    })
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 4 })
+    expect(download).toHaveBeenCalledOnce()
+    expect(steps).toEqual([
+      ...['+1.txt', '1.txt', 'note'],
+      ...['+2.txt.001', '2.txt.001', '+2.txt.002', '2.txt.002', '+2.txt.003', '2.txt.003'],
+      ...['+3.txt', '3.txt', 'А/4.txt', '+4.txt', '4.txt'],
+    ])
+  })
+})
+
+test('the speed and the time left are known once something has gone', async () => {
+  const { upload, telegram, progress } = await setup({
+    'А/1.txt': '1',
+    'А/2.txt': '2',
+    'А/3.txt': '3',
+  })
+  const phases = new Set<string>()
+  const load = telegram.upload.bind(telegram)
+  telegram.upload = async (file, options) => {
+    await sleep(400)
+    return load(file, options)
+  }
+  await upload({ messageGap: 500, pause: (ms) => sleep(ms), onPhase: (phase) => phases.add(phase) })
+  expect(progress[0]?.pace).toBeNull()
+  const pace = progress.findLast(({ pace }) => pace !== null)?.pace
+  expect(pace?.bytesPerSecond).toBeGreaterThan(0)
+  expect(pace?.secondsLeft).toBeLessThanOrEqual(1.5)
+  expect(phases).toEqual(new Set(['upload', 'gap', 'send']))
 })
 
 describe('a group that does not fit', () => {
@@ -1274,6 +1429,7 @@ test('the progress counts files and bytes up to the end', async () => {
     sources: [null],
     current: null,
     wait: null,
+    pace: null,
   })
   // A part of the first file is on the server, but the file is not finished yet.
   expect(progress).toContainEqual(

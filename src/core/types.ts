@@ -127,6 +127,8 @@ export interface UploadProgress {
   sources: (SourceOutcome | null)[]
   current: { topicId: number; folder: string[]; name: string } | null
   wait: UploadWait | null
+  /** How fast the network takes files and about how long the rest will take; null at the start. */
+  pace: { bytesPerSecond: number; secondsLeft: number } | null
 }
 
 export type StayReason =
