@@ -1,6 +1,7 @@
-import { chmod, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { FakeCloud } from '../testing/fake-cloud'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
@@ -118,7 +119,7 @@ test('an empty folder gives an empty plan and gets the folders of the app', asyn
 
 test('a closed folder does not stop the rest', async () => {
   const { root, summary } = await setup({ 'А/a.txt': 'x', 'Б/b.txt': 'x' })
-  await chmod(join(root, 'А'), 0o000)
+  await forbid('reading', join(root, 'А'))
   const plan = await summary()
   expect(plan.sources.map(({ name }) => name)).toEqual(['Б'])
   expect(plan.warnings).toEqual([{ path: ['А'], reason: 'no-access' }])
@@ -126,7 +127,7 @@ test('a closed folder does not stop the rest', async () => {
 
 test('a folder that cannot be written to is told about at the start', async () => {
   const { root, prepare } = await setup({ 'А/a.txt': 'x' })
-  await chmod(root, 0o500)
+  await forbid('changing', root)
   await expect(prepare()).rejects.toBeInstanceOf(ReadOnlyFolderError)
 })
 

@@ -1,6 +1,7 @@
-import { appendFile, chmod, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { makeTempDir } from '../testing/temp-dir'
 import { openContent, type LocalFile, type OpenContent } from './local-files'
 import type { FileProblem } from './types'
@@ -75,8 +76,9 @@ describe('a file on the disk', () => {
 
   test('one that is gone or locked has its own reason', async () => {
     const { file, diskPath } = await setup()
-    await chmod(diskPath, 0)
+    const allow = await forbid('reading', diskPath)
     await expect(openContent(file)).rejects.toEqual(problem('no-access'))
+    await allow()
     await rm(diskPath)
     await expect(openContent(file)).rejects.toEqual(problem('missing'))
   })

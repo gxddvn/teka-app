@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, symlink } from 'node:fs/promises'
+import { symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { expect, test } from 'vitest'
+import { forbid, isWindows } from '../testing/access'
 import { FakeCloud } from '../testing/fake-cloud'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { scanFolder } from './scan'
@@ -89,8 +90,8 @@ test('does not follow links, even a loop', async () => {
 test('an item without access gives a warning and the walk goes on', async () => {
   const root = await makeTempDir()
   await writeTree(root, { 'А/a.jpg': 'x', 'Б/closed.jpg': 'x', 'Б/open.jpg': 'x', 'В/c.jpg': 'x' })
-  await chmod(join(root, 'А'), 0o000)
-  await chmod(join(root, 'Б', 'closed.jpg'), 0o000)
+  await forbid('reading', join(root, 'А'))
+  await forbid('reading', join(root, 'Б', 'closed.jpg'))
   const { files, warnings } = await scanFolder(root)
   expect(paths(files)).toEqual(['Б/open.jpg', 'В/c.jpg'])
   expect(warnings).toEqual([
@@ -99,7 +100,8 @@ test('an item without access gives a warning and the walk goes on', async () => 
   ])
 })
 
-test('a pipe is reported, not read', async () => {
+// Windows keeps no pipes in folders.
+test.skipIf(isWindows)('a pipe is reported, not read', async () => {
   const root = await makeTempDir()
   execFileSync('mkfifo', [join(root, 'pipe')])
   const { files, warnings } = await scanFolder(root)

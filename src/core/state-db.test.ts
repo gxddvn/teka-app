@@ -2,6 +2,7 @@ import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { describe, expect, test } from 'vitest'
+import { PRIVATE_FILE } from '../testing/access'
 import { makeTempDir } from '../testing/temp-dir'
 import { inTransaction, MIGRATIONS, NewerStateError, openStateDb } from './state-db'
 import { UploadJournal } from './upload-journal'
@@ -15,7 +16,9 @@ test('keeps everything between launches, and only for this user', async () => {
   const file = await makeFile()
   const db = openStateDb(file)
   db.exec(ADD_UPLOAD)
-  for (const name of [file, `${file}-wal`]) expect((await stat(name)).mode & 0o777).toBe(0o600)
+  for (const name of [file, `${file}-wal`]) {
+    expect((await stat(name)).mode & 0o777).toBe(PRIVATE_FILE)
+  }
   new UploadJournal(db).close()
   // The owner may put another copy in its place, and nothing of this one would get into it.
   await expect(readdir(dirname(file))).resolves.toEqual([basename(file)])
@@ -130,7 +133,7 @@ describe('a state that the first version has left', () => {
     db.close()
 
     const copy = join(dirname(crashed), 'state.v1.db')
-    expect((await stat(copy)).mode & 0o777).toBe(0o600)
+    expect((await stat(copy)).mode & 0o777).toBe(PRIVATE_FILE)
     // The app of that version opens the copy.
     const back = openStateDb(copy, MIGRATIONS.slice(0, 1))
     expect(rowsOf(back)).toEqual(before)

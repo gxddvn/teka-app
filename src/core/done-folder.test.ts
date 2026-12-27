@@ -1,6 +1,7 @@
-import { appendFile, chmod, readdir, readFile, rm, symlink } from 'node:fs/promises'
+import { appendFile, readdir, readFile, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
@@ -97,9 +98,9 @@ describe('a folder', () => {
   test('a part that cannot be read holds it, a link does not', async () => {
     const { root, take } = await setup(tree)
     await symlink('/tmp', join(root, 'Дача/посилання'))
-    await chmod(join(root, 'Дача/2020'), 0o000)
+    const allow = await forbid('reading', join(root, 'Дача/2020'))
     await expect(take('Дача')).resolves.toEqual(stays('changed'))
-    await chmod(join(root, 'Дача/2020'), 0o700)
+    await allow()
     await expect(take('Дача')).resolves.toEqual(MOVED)
   })
 

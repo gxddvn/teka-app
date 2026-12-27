@@ -1,6 +1,7 @@
-import { chmod, open } from 'node:fs/promises'
+import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec, type ZipOptions } from '../testing/zip-builder'
 import { listArchive } from './zip'
@@ -139,7 +140,7 @@ test('a Mac archive past 4 GB without ZIP64 is not trusted', async () => {
 
 test('an archive that cannot be opened', async () => {
   const path = await writeZip(buildZip([{ name: 'a.txt' }]))
-  await chmod(path, 0o000)
+  await forbid('reading', path)
   await expect(listArchive(path)).resolves.toMatchObject({ warnings: [{ reason: 'no-access' }] })
   await expect(listArchive(`${path}.gone`)).resolves.toMatchObject({
     warnings: [{ reason: 'unreadable' }],

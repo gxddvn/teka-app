@@ -24,7 +24,7 @@ const root = join(world, 'root')
 const { telegram } = openTelegramOnDisk(join(world, 'telegram.json'), server)
 for (let count = 0; count < lostAnswers; count += 1) telegram.loseNextAnswer('send')
 
-await skipFlushing(world)
+await skipFlushing()
 const steps = join(world, 'steps.txt')
 let step = 0
 let cancel = () => undefined

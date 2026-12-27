@@ -1,4 +1,4 @@
-import { chmod, readdir, rename, rm } from 'node:fs/promises'
+import { readdir, rename, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { checkRootFolder } from '../core/root-folder'
@@ -16,6 +16,7 @@ import { FakeTelegram, type FakeMessage } from '../testing/fake-telegram'
 import { memoryLog } from '../testing/memory-log'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
+import { forbid } from '../testing/access'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { WorkService, type WorkServiceDeps } from './work-service'
@@ -171,10 +172,10 @@ describe('preparation', () => {
 
   test('says what is wrong with the folder', async () => {
     const { work, chat, root } = await setup()
-    await chmod(root, 0o500)
+    const allow = await forbid('changing', root)
     work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'read-only' }))
-    await chmod(root, 0o700)
+    await allow()
     await rm(root, { recursive: true })
     work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'missing' }))
@@ -1097,14 +1098,13 @@ describe('after a sudden end', () => {
 
   test('between the last message and the move only the move is left', async () => {
     const world = await makeWorld()
-    await chmod(world.root, 0o700)
     const first = await setup({}, world)
     await first.prepare()
     // The folder cannot be changed, as if the app was gone before the first move.
-    await chmod(world.root, 0o500)
+    const allow = await forbid('changing', world.root)
     first.work.begin(world.chat.id)
     await first.reaches('finished')
-    await chmod(world.root, 0o700)
+    await allow()
     const { work, reaches, telegram } = await setup({}, world)
     await expect(work.unfinished()).resolves.toBeNull()
     const sent = telegram.calls.filter((method) => method === 'send').length

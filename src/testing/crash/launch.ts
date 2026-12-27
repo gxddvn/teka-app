@@ -1,8 +1,9 @@
-import { execFile } from 'node:child_process'
+import { execFile, type ExecFileException } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { build } from 'vite'
 import type { Language } from '../../shared/language'
+import { isWindows } from '../access'
 import type { FakeOptions } from '../fake-telegram'
 
 export interface LaunchOptions extends Pick<FakeOptions, 'forgetsNumbers' | 'hidesHistory'> {
@@ -48,8 +49,13 @@ export async function launch(options: LaunchOptions): Promise<number | null> {
     const args = ['--no-warnings', join(OUT, 'app.mjs'), JSON.stringify(options)]
     execFile(process.execPath, args, { timeout: 30_000 }, (error, stdout, stderr) => {
       if (!error) resolve(Number(stdout))
-      else if (error.signal === 'SIGKILL' && options.killAt > 0 && !stderr) resolve(null)
+      else if (isKilled(error) && options.killAt > 0 && !stderr) resolve(null)
       else reject(new Error(`The app has failed: ${stderr || error.message}`))
     })
   })
+}
+
+/** Windows has no signals: who is killed there only ends with 1, and without a single word. */
+function isKilled({ signal, code, killed }: ExecFileException): boolean {
+  return isWindows ? code === 1 && !killed : signal === 'SIGKILL'
 }

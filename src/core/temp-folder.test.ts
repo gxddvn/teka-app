@@ -1,6 +1,5 @@
 import {
   appendFile,
-  chmod,
   mkdir,
   readdir,
   readFile,
@@ -10,9 +9,10 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec } from '../testing/zip-builder'
@@ -112,7 +112,7 @@ describe('unpacking', () => {
     async (name) => {
       const { root, unpack } = await setup([entry('а.txt', 'а')], name)
       const { archive } = await unpack()
-      expect(archive.files[0]?.diskPath.startsWith(join(root, '_temp') + '/')).toBe(true)
+      expect(archive.files[0]?.diskPath.startsWith(join(root, '_temp') + sep)).toBe(true)
       const outside = (await listTree(root)).filter((path) => !path.startsWith('_temp/'))
       expect(outside).toEqual([name])
     },
@@ -203,10 +203,10 @@ describe('cleaning', () => {
   test('a file that cannot be removed is remembered for the next time', async () => {
     const { temp, record, unpack } = await setup(files)
     await unpack()
-    await chmod(join(temp.path, 'архів/Фото'), 0o500)
+    const allow = await forbid('changing', join(temp.path, 'архів/Фото'))
     await clearUnpacked(temp.record)
     expect(record.folders).toHaveLength(1)
-    await chmod(join(temp.path, 'архів/Фото'), 0o700)
+    await allow()
     await clearUnpacked(temp.record)
     await expect(readdir(temp.path)).resolves.toEqual([])
     expect(record.folders).toEqual([])

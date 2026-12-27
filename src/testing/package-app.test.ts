@@ -2,13 +2,17 @@ import { execFile } from 'node:child_process'
 import { chmod } from 'node:fs/promises'
 import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { expect, test } from 'vitest'
+import { expect, test as testOnAny } from 'vitest'
+import { isWindows } from './access'
 import { makeTempDir, writeTree } from './temp-dir'
 
 const SCRIPT = join(import.meta.dirname, '../../scripts/package-app.ts')
 const FIRST = 'A'.repeat(40)
 const SECOND = 'B'.repeat(40)
 const ANOTHER = 'C'.repeat(40)
+
+/** The Keychain is only on a Mac, and what stands in for it here is a shell script. */
+const test = testOnAny.skipIf(isWindows)
 
 /** Runs the script with a made-up Keychain and builder; gives the arguments of the builder. */
 async function run(certificates: string[], wanted?: string): Promise<string> {

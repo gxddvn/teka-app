@@ -1,6 +1,7 @@
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
+import { PRIVATE_FILE } from '../testing/access'
 import { fakeCipher } from '../testing/fake-cipher'
 import { makeTempDir } from '../testing/temp-dir'
 import { NoEncryptionError, SecretFile, UnreadableSecretError } from './secret-file'
@@ -24,7 +25,7 @@ test('the disk never sees the open text, and the file belongs to this user only'
   await secret.write(SECRET)
   expect(await readdir(dir)).toEqual(['secret.bin'])
   expect((await readFile(file)).includes(SECRET)).toBe(false)
-  expect((await stat(file)).mode & 0o777).toBe(0o600)
+  expect((await stat(file)).mode & 0o777).toBe(PRIVATE_FILE)
 })
 
 test('nothing is written without encryption', async () => {

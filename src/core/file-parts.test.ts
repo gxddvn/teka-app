@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test } from 'vitest'
+import { isWindows } from '../testing/access'
 import { makeTempDir } from '../testing/temp-dir'
 import { joinCommand, nameParts, partSizes } from './file-parts'
 
@@ -27,7 +28,8 @@ test('the names stay in order when there are very many', () => {
 // The Terminal of the owner runs zsh; the server that checks a pull request has no such shell.
 const SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'
 
-test.each([
+// The command for Windows is TEKA-055.
+test.skipIf(isWindows).each([
   ["Сім'я на морі $(1).mov", 12],
   ['звичайне.bin', 1003],
   ['-дефіс.bin', 2],

@@ -1,6 +1,7 @@
-import { chmod, rename, symlink } from 'node:fs/promises'
+import { rename, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { checkRootFolder, readFolderStamp } from './root-folder'
 
@@ -57,7 +58,7 @@ test('a folder without access', async () => {
   const root = await makeTempDir()
   await writeTree(root, { 'closed/': '' })
   const path = join(root, 'closed')
-  await chmod(path, 0o000)
+  await forbid('reading', path)
   await expect(checkRootFolder(path)).resolves.toEqual({ ok: false, path, problem: 'no-access' })
 })
 
