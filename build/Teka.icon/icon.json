@@ -1,0 +1,87 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:1.00000,0.90196,0.76078,1.00000",
+      "srgb:0.49804,0.81569,0.93725,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Front",
+      "layers": [
+        {
+          "name": "folder-front",
+          "image-name": "folder-front.svg",
+          "glass": true,
+          "fill": {
+            "linear-gradient": [
+              "srgb:0.84706,0.94902,0.99216,0.50000",
+              "srgb:0.17647,0.58431,0.87843,0.55000"
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "blur-material": 0.3,
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Sheets",
+      "layers": [
+        {
+          "name": "sheet-white",
+          "image-name": "sheet-white.svg",
+          "glass": true
+        },
+        {
+          "name": "sheet-yellow",
+          "image-name": "sheet-yellow.svg",
+          "glass": true
+        },
+        {
+          "name": "sheet-coral",
+          "image-name": "sheet-coral.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.2
+      }
+    },
+    {
+      "name": "Back",
+      "layers": [
+        {
+          "name": "folder-back",
+          "image-name": "folder-back.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.2
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": ["macOS"]
+  }
+}

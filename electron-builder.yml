@@ -1,0 +1,60 @@
+# `pnpm app` makes release/mac-arm64/Teka.app for this Mac and release/Teka-<version>.dmg with the
+# same app for another one. Needs Xcode 26 or newer: it compiles the icon.
+appId: io.github.gxddvn.teka
+productName: Teka
+copyright: Copyright © 2026 gxddvn
+
+directories:
+  output: release
+
+files:
+  - out/**
+  - package.json
+  # mtcute loads the script of better-sqlite3, but the app never opens a database with it.
+  - '!node_modules/better-sqlite3/{deps,src}/**'
+# Nothing here is compiled for Electron, see `allowBuilds` in pnpm-workspace.yaml.
+npmRebuild: false
+extraResources:
+  - { from: build/locales, to: . }
+
+mac:
+  icon: build/Teka.icon
+  category: public.app-category.utilities
+  target:
+    - target: dmg
+      arch: arm64
+  electronLanguages: [uk, en]
+  # A local signature: opens on this Mac. `scripts/package-app.ts` puts an Apple Development
+  # certificate here when the Keychain has one. The hardened runtime needs a paid one.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    # macOS shows these when it asks whether the app may open the folder of the owner. It takes the
+    # words in the language of the Mac from build/locales, and these when it has no such language.
+    NSDesktopFolderUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSDocumentsFolderUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSDownloadsFolderUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSRemovableVolumesUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSNetworkVolumesUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+
+dmg:
+  title: Teka
+  artifactName: Teka-${version}.${ext}
+  # Only an app that updates itself needs it.
+  writeUpdateInfo: false
+  iconSize: 96
+  # The places fit the arrow on the usual background of `electron-builder`, 540 × 380.
+  contents:
+    - { x: 130, y: 224 }
+    - { x: 410, y: 224, type: link, path: /Applications }
+    # Without an Apple certificate another Mac does not open the app at the first double click.
+    - { x: 270, y: 80, type: file, path: build/first-open.txt, name: How to open · Як відкрити.txt }
+
+# The app holds a Telegram session, so nobody may run their own code inside it.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true

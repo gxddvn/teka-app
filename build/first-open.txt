@@ -1,0 +1,52 @@
+How to open Teka for the first time
+(українською — нижче)
+
+Teka has no paid Apple certificate, so at first macOS does not let it open.
+You have to allow it once.
+
+1. Drag Teka onto the Applications folder in this window.
+2. Open Teka from Applications with a double click. macOS will say
+   “Teka” Not Opened. Press Done, not Move to Trash.
+3. Apple menu → System Settings → Privacy & Security. Scroll down to Security.
+4. Next to Teka press Open Anyway and confirm with the password of this Mac.
+   The button stays for about an hour after step 2; if it is not there,
+   repeat step 2.
+
+From then on Teka opens with an ordinary double click.
+
+Do this only with a file from someone you trust.
+
+After an update macOS may take the new version for another app. It may ask for
+steps 2–4 again, and for the password of your Mac for “Teka Safe Storage”. This
+key encrypts your Telegram sign-in: enter the password and press Always Allow.
+
+You need a Mac with Apple silicon (M1 or later) and macOS 13 or later.
+
+
+----------------------------------------------------------------------------
+
+
+Як відкрити Teka вперше
+
+Teka не має платного сертифіката Apple, тому macOS спершу не пускає її.
+Дозволити треба один раз.
+
+1. Перетягніть Teka на папку «Програми» (Applications) у цьому ж вікні.
+2. Відкрийте Teka з «Програм» подвійним кліком. macOS скаже «Teka» не відкрито
+   (Not Opened). Натисніть «Готово» (Done), а не «Перемістити в Смітник».
+3. Меню Apple → «Системні параметри» → «Приватність і безпека»
+   (System Settings → Privacy & Security). Прокрутіть донизу, до «Безпека».
+4. Біля Teka натисніть «Все одно відкрити» (Open Anyway) і підтвердіть паролем
+   цього Mac. Кнопка є приблизно годину після кроку 2; якщо її немає,
+   повторіть крок 2.
+
+Далі Teka відкривається звичайним подвійним кліком.
+
+Робіть так лише з файлом від людини, якій довіряєте.
+
+Після оновлення macOS може вважати нову версію іншою програмою. Тоді вона знову
+попросить кроки 2–4, а також пароль Mac для «Teka Safe Storage». Цим ключем
+зашифровано вхід у Telegram: введіть пароль і натисніть «Завжди дозволяти»
+(Always Allow).
+
+Потрібен Mac з Apple Silicon (M1 або новіший) і macOS 13 або новіша.

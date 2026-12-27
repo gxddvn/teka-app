@@ -1,0 +1,468 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="../../node_modules/@fontsource-variable/geologica/index.css" />
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+  }
+  body {
+    width: 2000px;
+    color: #0c2c45;
+    font:
+      350 30px/1.4 'Geologica Variable',
+      sans-serif;
+  }
+  .picture {
+    display: none;
+    position: relative;
+    overflow: hidden;
+    width: 2000px;
+  }
+  svg {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .light {
+    background:
+      radial-gradient(60% 70% at 12% 8%, #fff3cf, #fff3cf00),
+      radial-gradient(70% 80% at 96% 0, #ffc9b0, #ffc9b000),
+      radial-gradient(80% 90% at 80% 100%, #6fd0ea, #6fd0ea00),
+      linear-gradient(160deg, #d8f1f7, #a9ddf0);
+  }
+
+  /* The banner. */
+  #hero {
+    height: 920px;
+    border-radius: 56px;
+    color: #fff;
+    background:
+      radial-gradient(34% 62% at 100% 0, #ff9f7a, #ff9f7a00),
+      radial-gradient(70% 90% at 70% 100%, #1c8fd3, #1c8fd300),
+      linear-gradient(140deg, #0a2238, #155a8c);
+  }
+  #hero .wave {
+    position: absolute;
+    inset: auto 0 0;
+    width: 100%;
+    stroke: none;
+  }
+  #hero .words {
+    position: absolute;
+    top: 104px;
+    left: 108px;
+    width: 820px;
+  }
+  #hero .name {
+    display: flex;
+    align-items: center;
+    gap: 30px;
+    margin-left: -18px;
+    font-size: 116px;
+    font-weight: 560;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  #hero .name img {
+    width: 196px;
+  }
+  #hero h1 {
+    margin-top: 50px;
+    font-size: 70px;
+    font-weight: 560;
+    letter-spacing: -0.025em;
+    line-height: 1.18;
+  }
+  #hero p {
+    margin-top: 32px;
+    max-width: 780px;
+    color: #d5e8f5;
+    font-size: 33px;
+    line-height: 1.45;
+  }
+  #hero .window {
+    position: absolute;
+    top: 104px;
+    left: 936px;
+    width: 1010px;
+    filter: drop-shadow(0 40px 60px #04121f80);
+  }
+
+  /* The three steps. */
+  #steps {
+    height: 640px;
+  }
+  #steps .row {
+    display: grid;
+    grid-template-columns: 1fr 88px 1fr 88px 1fr;
+    align-items: center;
+  }
+  #steps .card {
+    height: 640px;
+    padding: 40px 40px 0;
+    overflow: hidden;
+    border-radius: 48px;
+  }
+  #steps h2 {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-size: 38px;
+    font-weight: 560;
+    letter-spacing: -0.02em;
+  }
+  #steps h2 i {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: #fff;
+    font-size: 28px;
+    font-style: normal;
+  }
+  #steps p {
+    margin-top: 14px;
+    min-height: 84px;
+    color: #33566e;
+    font-size: 28px;
+    line-height: 1.5;
+  }
+  #steps .arrow {
+    width: 52px;
+    margin: auto;
+    color: #5d8fb0;
+    stroke-width: 2.4;
+  }
+  .glass {
+    position: relative;
+    overflow: hidden;
+    width: 340px;
+    height: 460px;
+    margin: 34px auto 0;
+    border-radius: 48px;
+    background: linear-gradient(120deg, #ffffffb0, #ffffff52 40%, #ffffff8c);
+    box-shadow:
+      inset 0 0 0 3px #ffffffe6,
+      0 30px 60px -20px #0c2c4573;
+  }
+  .glass::after {
+    content: '';
+    position: absolute;
+    top: 34px;
+    bottom: 34px;
+    left: 22px;
+    width: 12px;
+    border-radius: 12px;
+    background: linear-gradient(#ffffffd9, #ffffff26);
+  }
+  .glass > svg.water {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    stroke: none;
+  }
+  .glass > div {
+    position: absolute;
+    inset: 0 0 90px;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    font-size: 116px;
+    font-weight: 330;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+  .glass > div svg {
+    width: 150px;
+    stroke-width: 1.1;
+  }
+
+  /* Folders on the left, topics on the right. */
+  #topics {
+    height: 980px;
+    padding: 64px 70px;
+    border-radius: 56px;
+  }
+  #topics .row {
+    display: grid;
+    grid-template-columns: 1fr 150px 1fr;
+    align-items: center;
+    height: 100%;
+  }
+  .panel {
+    height: 852px;
+    padding: 36px 40px;
+    border-radius: 40px;
+    background: #ffffffb8;
+    box-shadow:
+      inset 0 0 0 2px #ffffffe6,
+      0 30px 60px -24px #0c2c4566;
+  }
+  .panel header {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    height: 88px;
+    margin-bottom: 22px;
+  }
+  .panel header svg {
+    width: 62px;
+    stroke-width: 1.3;
+  }
+  .panel header b {
+    display: block;
+    font-size: 38px;
+    font-weight: 560;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .panel header span,
+  .item span {
+    color: #33566e;
+    font-size: 26px;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    height: 112px;
+    border-top: 2px solid #0c2c451a;
+  }
+  .item.tall {
+    height: 224px;
+  }
+  .item b {
+    display: block;
+    font-size: 32px;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+  .item .badge {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    border-radius: 22px;
+    background: var(--tint, #1c8fd3);
+    color: #fff;
+    font-size: 34px;
+    font-weight: 560;
+  }
+  .item .badge svg {
+    width: 42px;
+    stroke-width: 1.7;
+  }
+  .topic .badge {
+    border-radius: 50%;
+  }
+  #topics .arrow {
+    width: 84px;
+    margin: auto;
+    color: #0c2c45;
+    stroke-width: 1.8;
+  }
+</style>
+
+<svg width="0" height="0" style="position: absolute">
+  <symbol id="folder" viewBox="0 0 24 24">
+    <path
+      d="M3 8.5V6a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.5h18"
+    />
+  </symbol>
+  <symbol id="archive" viewBox="0 0 24 24">
+    <path
+      d="M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 3v2M12 7.500v2M12 12v2.500M10.500 14.500h3v3h-3z"
+    />
+  </symbol>
+  <symbol id="file" viewBox="0 0 24 24">
+    <path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5" />
+  </symbol>
+  <symbol id="plane" viewBox="0 0 24 24">
+    <path
+      d="M21 3.500 3 11l6.500 2.500M21 3.500 17.500 20l-8-6.500M21 3.500 9.500 13.500V20l3.200-3.900"
+    />
+  </symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18M14 5l7 7-7 7" /></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4.500 13 5 5L20 7" /></symbol>
+</svg>
+
+<section class="picture" id="hero">
+  <svg class="wave" viewBox="0 0 2000 240" fill="none">
+    <path
+      d="M0 120C170 60 330 60 500 110S830 170 1000 120 1330 60 1500 110 1830 170 2000 120V240H0Z"
+      fill="#49c3ec"
+      opacity=".2"
+    />
+    <path
+      d="M0 160C170 200 330 200 500 160S830 110 1000 150 1330 200 1500 160 1830 110 2000 150V240H0Z"
+      fill="#49c3ec"
+      opacity=".28"
+    />
+  </svg>
+  <img class="window" data-shot="moving" />
+  <div class="words">
+    <div class="name"><img src="../../docs/images/logo.png" />Teka</div>
+    <h1 data-text="headline"></h1>
+    <p data-text="about"></p>
+  </div>
+</section>
+
+<section class="picture" id="steps">
+  <div class="row">
+    <div class="card light">
+      <h2><i>1</i><span data-text="step1"></span></h2>
+      <p data-text="step1more"></p>
+      <div class="glass">
+        <div>
+          <svg viewBox="0 0 24 24"><use href="#folder" /></svg>
+        </div>
+      </div>
+    </div>
+    <svg class="arrow" viewBox="0 0 24 24"><use href="#arrow" /></svg>
+    <div class="card light">
+      <h2><i>2</i><span data-text="step2"></span></h2>
+      <p data-text="step2more"></p>
+      <div class="glass"><div>37</div></div>
+    </div>
+    <svg class="arrow" viewBox="0 0 24 24"><use href="#arrow" /></svg>
+    <div class="card light">
+      <h2><i>3</i><span data-text="step3"></span></h2>
+      <p data-text="step3more"></p>
+      <div class="glass">
+        <svg class="water" viewBox="0 0 340 460" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#66d3ee" />
+              <stop offset="1" stop-color="#4aaee6" />
+            </linearGradient>
+          </defs>
+          <path d="M0 60C60 35 110 35 170 60S280 85 340 60V460H0Z" fill="#66d3ee" opacity=".5" />
+          <path d="M0 70C60 92 110 92 170 70S280 48 340 70V460H0Z" fill="url(#deep)" />
+        </svg>
+        <div>
+          <svg viewBox="0 0 24 24"><use href="#check" /></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="picture light" id="topics">
+  <div class="row">
+    <div class="panel">
+      <header>
+        <svg viewBox="0 0 24 24"><use href="#folder" /></svg>
+        <div><b data-text="source"></b><span data-text="sourceMore"></span></div>
+      </header>
+      <div data-list="folders"></div>
+    </div>
+    <svg class="arrow" viewBox="0 0 24 24"><use href="#arrow" /></svg>
+    <div class="panel">
+      <header>
+        <svg viewBox="0 0 24 24"><use href="#plane" /></svg>
+        <div><b data-text="group"></b><span data-text="groupMore"></span></div>
+      </header>
+      <div data-list="topics"></div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const TINTS = ['#e8745a', '#e0a11b', '#1c8fd3', '#3aa68b', '#7a6fd6']
+  const TEXTS = {
+    en: {
+      headline: 'A folder on your Mac.<br>A topic in Telegram.',
+      about:
+        'Moves whole archives of photos, videos and documents into your own group. Never deletes your files.',
+      step1: 'Choose',
+      step1more: 'A folder on your Mac<br>and your group in Telegram',
+      step2: 'Look at the plan',
+      step2more: 'Which files go to which topic.<br>Nothing has been sent yet',
+      step3: 'Move',
+      step3more: 'Pause or close it at any time,<br>it goes on from there',
+      source: 'From the Old Laptop',
+      sourceMore: 'a folder on your Mac',
+      group: 'Family Archive',
+      groupMore: 'your group in Telegram',
+      folders: [
+        [
+          'archive',
+          'Grandparents.zip',
+          'an archive with the folders<br>Letters and Photos 1978',
+          0,
+        ],
+        ['folder', 'Birthday 2023', '7 files', 2],
+        ['folder', 'Documents', '5 files', 3],
+        ['folder', 'Summer by the Sea', '8 files', 4],
+        ['file', 'Recipes.pdf', 'a file without a folder', 1],
+      ],
+      topics: [
+        ['Letters', '3 files from the archive', 0],
+        ['Photos 1978', '5 files from the archive', 0],
+        ['Birthday 2023', '7 files', 2],
+        ['Documents', '5 files', 3],
+        ['Summer by the Sea', '8 files', 4],
+        ['From the Old Laptop', '1 file without a folder', 1],
+      ],
+    },
+    uk: {
+      headline: 'Папка на Mac.<br>Гілка в Telegram.',
+      about:
+        'Переносить цілі архіви фото, відео й документів у вашу власну групу. Ваших файлів не видаляє ніколи.',
+      step1: 'Виберіть',
+      step1more: 'Папку на Mac<br>і свою групу в Telegram',
+      step2: 'Перегляньте план',
+      step2more: 'Що в яку гілку піде.<br>Ще нічого не надіслано',
+      step3: 'Перенесіть',
+      step3more: 'Можна зупинити чи закрити,<br>далі піде з того ж місця',
+      source: 'Зі старого ноутбука',
+      sourceMore: 'папка на вашому Mac',
+      group: 'Сімейний архів',
+      groupMore: 'ваша група в Telegram',
+      folders: [
+        ['archive', 'Бабуся і дідусь.zip', 'архів, у ньому папки<br>«Листи» і «Фото 1978»', 0],
+        ['folder', 'День народження 2023', '7 файлів', 2],
+        ['folder', 'Документи', '5 файлів', 3],
+        ['folder', 'Літо на морі', '8 файлів', 4],
+        ['file', 'Рецепти.pdf', 'файл без папки', 1],
+      ],
+      topics: [
+        ['Листи', '3 файли з архіву', 0],
+        ['Фото 1978', '5 файлів з архіву', 0],
+        ['День народження 2023', '7 файлів', 2],
+        ['Документи', '5 файлів', 3],
+        ['Літо на морі', '8 файлів', 4],
+        ['Зі старого ноутбука', '1 файл без папки', 1],
+      ],
+    },
+  }
+
+  const [picture, language] = location.hash.slice(1).split('-')
+  const texts = TEXTS[language]
+  document.getElementById(picture).style.display = 'block'
+  for (const place of document.querySelectorAll('[data-text]'))
+    place.innerHTML = texts[place.dataset.text]
+  for (const place of document.querySelectorAll('[data-shot]'))
+    place.src = `../../docs/images/${language}/${place.dataset.shot}.webp`
+  const item = (kind, badge, name, more, tint) =>
+    `<div class="item ${kind}"><div class="badge" style="--tint: ${TINTS[tint]}">${badge}</div><div><b>${name}</b><span>${more}</span></div></div>`
+  document.querySelector('[data-list=folders]').innerHTML = texts.folders
+    .map(([icon, ...rest]) =>
+      item(
+        icon === 'archive' ? 'tall' : '',
+        `<svg viewBox="0 0 24 24"><use href="#${icon}" /></svg>`,
+        ...rest,
+      ),
+    )
+    .join('')
+  document.querySelector('[data-list=topics]').innerHTML = texts.topics
+    .map(([name, ...rest]) => item('topic', name[0], name, ...rest))
+    .join('')
+</script>
