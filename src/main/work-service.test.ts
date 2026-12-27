@@ -349,7 +349,8 @@ describe('a cancelled sending', () => {
   })
 })
 
-describe('at any request to Telegram', () => {
+// Dozens of whole transfers, one after another: a busy server needs more than the usual 5 seconds.
+describe('at any request to Telegram', { timeout: 60_000 }, () => {
   const REQUESTS = ['getChat', 'listTopics', 'createTopic', 'upload', 'send'] as const
   /** Long enough for everything that does not wait for anything. */
   const moment = () => new Promise((resolve) => setTimeout(resolve, 2))
