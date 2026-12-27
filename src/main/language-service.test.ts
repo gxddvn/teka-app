@@ -16,6 +16,7 @@ async function setup(saved: string | null, systemLanguages: string[] = ['en-UA',
   const log = memoryLog()
   const launch = (isSetUp: boolean, languages = systemLanguages) =>
     new LanguageService({
+      system: 'mac',
       settings,
       isSetUp: () => isSetUp,
       systemLanguages: () => languages,

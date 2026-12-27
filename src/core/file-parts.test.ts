@@ -1,12 +1,11 @@
-import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { expect, test } from 'vitest'
+import { pasteInFolder } from '../testing/shell'
 import { isWindows } from '../testing/windows'
 import { makeTempDir } from '../testing/temp-dir'
-import { joinCommand, nameParts, partSizes } from './file-parts'
+import { joinCommand, joinCommandOnWindows, nameParts, partSizes } from './file-parts'
 
 test('the pieces cover the file exactly', () => {
   expect(partSizes(10, 4)).toEqual([4, 4, 2])
@@ -25,12 +24,9 @@ test('the names stay in order when there are very many', () => {
   expect(names.toSorted()).toEqual(names)
 })
 
-// The Terminal of the owner runs zsh; the server that checks a pull request has no such shell.
-const SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'
-
-// The command for Windows is TEKA-055.
-test.skipIf(isWindows).each([
+test.each([
   ["Сім'я на морі $(1).mov", 12],
+  ['Сім’я `n $n %PATH% [1].mov', 11],
   ['звичайне.bin', 1003],
   ['-дефіс.bin', 2],
 ])('the command puts «%s» together again', async (name, count) => {
@@ -41,6 +37,14 @@ test.skipIf(isWindows).each([
   }
   // Something of the owner's lies next to the pieces.
   await writeFile(join(folder, `${name}.txt`), 'чуже')
-  await promisify(execFile)(SHELL, ['-c', joinCommand(name, count)], { cwd: folder })
+  const command = isWindows ? joinCommandOnWindows : joinCommand
+  await pasteInFolder(command(name, count), folder)
   expect((await readFile(join(folder, name))).equals(bytes)).toBe(true)
+})
+
+test('the command for Windows does not run a name and looks for one that Windows can have', () => {
+  expect(joinCommandOnWindows(`Сім’я 'на' "морі": 1.mov`, 3)).toBe(
+    "$n=Join-Path $pwd.ProviderPath 'Сім’’я ''на'' _морі__ 1.mov';$o=[IO.File]::Create($n);" +
+      "1..3|%{$i=[IO.File]::OpenRead($n+('.{0:d3}' -f $_));$i.CopyTo($o);$i.Close()};$o.Close()",
+  )
 })

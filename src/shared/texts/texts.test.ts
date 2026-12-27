@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { TEXTS } from '.'
+import { partsHint, TEXTS } from '.'
 import { en } from './en'
 import { uk } from './uk'
 
@@ -23,13 +23,14 @@ const ARGS: Record<string, unknown[]> = {
   'noSpace.text': [{ need: 9, free: 2, cloudSize: 3 }],
   'moving.pace': [{ bytesPerSecond: 7, secondsLeft: 500 }],
   'inTopic.parts': [{ name: 'a.mov', size: 5, parts: 3 }],
+  'inTopic.partsOfFirstVersion': [{ name: 'a.mov', size: 5, parts: 3 }],
 }
 
-const inUkrainian = read(uk, ARGS)
-const inEnglish = read(en, ARGS)
-
 /** The compiler does not see these: it only checks that every text is there. */
-describe('both languages', () => {
+describe.each(['mac', 'windows'] as const)('both languages on %s', (system) => {
+  const inUkrainian = read(TEXTS[system].uk, ARGS)
+  const inEnglish = read(TEXTS[system].en, ARGS)
+
   test('have the same texts, and none of them is empty or broken', () => {
     expect([...inEnglish.keys()].sort()).toEqual([...inUkrainian.keys()].sort())
     expect(inEnglish.size).toBeGreaterThan(200)
@@ -51,7 +52,9 @@ describe('both languages', () => {
 
   test('say the same: numbers, folders and names do not get lost in translation', () => {
     const facts = (text = '') =>
-      (text.match(/\d+|_done|_temp|iCloud|ZIP|QR|api_\w+|Finder|Keychain/g) ?? []).sort()
+      (
+        text.match(/\d+|_done|_temp|iCloud|ZIP|QR|api_\w+|Finder|Keychain|Windows|Mac/g) ?? []
+      ).sort()
     for (const [place, text] of inUkrainian) {
       expect(facts(inEnglish.get(place)), place).toEqual(facts(text))
     }
@@ -82,6 +85,59 @@ describe('both languages', () => {
   })
 })
 
+test('on Windows nothing is said about a Mac, except for what was made on one', () => {
+  const names = /Mac|Finder|Keychain|Терм[іi]нал|Terminal|System Settings|Системні параметри|iCloud/
+  const allowed = [
+    'inTopic.parts',
+    'inTopic.partsOfFirstVersion',
+    'plan.warningReasons.zip-overflow',
+  ]
+  for (const texts of Object.values(TEXTS.windows)) {
+    const found = [...read(texts, ARGS)].filter(([, text]) => names.test(text))
+    expect(found.map(([place]) => place).sort()).toEqual(allowed)
+  }
+  // One file has words of its own.
+  for (const texts of Object.values(TEXTS.windows)) {
+    expect(texts.plan.inCloud(1, 5)).not.toMatch(names)
+    expect(texts.noSpace.text({ need: 9, free: 2, cloudSize: 0 })).not.toMatch(names)
+  }
+})
+
+/** Letter by letter what 1.0.0 has sent. Teka may still find it in a group. */
+const HINTS_OF_FIRST_VERSION = [
+  `🧩 Сім'я.mov
+5 ГБ, 3 частини. Telegram не приймає такий великий файл цілим.
+
+Як зібрати його на Mac:
+1. Завантажте всі частини в одну папку.
+2. Відкрийте «Термінал», напишіть «cd» і пробіл, перетягніть туди цю папку й натисніть Enter.
+3. Вставте цей рядок і натисніть Enter:
+cat 'Сім'\\''я.mov'.[0-9][0-9][0-9] > 'Сім'\\''я.mov'`,
+  `🧩 Сім'я.mov
+5 GB, 3 parts. Telegram does not accept such a big file as a whole.
+
+How to put it together on a Mac:
+1. Download all the parts into one folder.
+2. Open Terminal, type “cd” and a space, drag that folder there and press Enter.
+3. Paste this line and press Enter:
+cat 'Сім'\\''я.mov'.[0-9][0-9][0-9] > 'Сім'\\''я.mov'`,
+]
+
+test('the hint above the parts is known in both languages, also as 1.0.0 has sent it', () => {
+  const file = { name: "Сім'я.mov", size: 5e9, parts: 3 }
+  const { text, variants } = partsHint('uk', file)
+  expect(variants).toEqual(expect.arrayContaining([...HINTS_OF_FIRST_VERSION, text]))
+  expect(variants).toContain(partsHint('en', file).text)
+  expect(new Set(variants).size).toBe(4)
+})
+
+test('the longest name still leaves room for the hint in one message', () => {
+  for (const language of ['uk', 'en'] as const) {
+    const file = { name: `${"'".repeat(251)}.mov`, size: 5e9, parts: 3 }
+    expect(partsHint(language, file).text.length).toBeLessThan(4096)
+  }
+})
+
 test('English counts in its own way', () => {
   expect(en.plan.files(1)).toBe('1 file')
   expect(en.plan.files(0)).toBe('0 files')
@@ -106,7 +162,7 @@ test('Ukrainian counts in its own way', () => {
 })
 
 test('every language calls itself by its own name', () => {
-  expect(Object.values(TEXTS).map(({ languageName }) => languageName)).toEqual([
+  expect(Object.values(TEXTS.mac).map(({ languageName }) => languageName)).toEqual([
     'Українська',
     'English',
   ])

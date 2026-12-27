@@ -35,7 +35,7 @@ function partDigits(count: number): number {
   return Math.max(MIN_DIGITS, String(count).length)
 }
 
-/** The command that makes one file of the pieces in the current folder. */
+/** The command that makes one file of the pieces in the current folder of a Mac or Linux. */
 export function joinCommand(name: string, count: number): string {
   // A quote ends the text for the shell, so it stands outside of it: 'Сім'\''я.mov'. And a name
   // that begins with a dash would be taken for an option.
@@ -43,4 +43,23 @@ export function joinCommand(name: string, count: number): string {
   const quoted = `'${path.replaceAll("'", String.raw`'\''`)}'`
   // Only digits, or «відео.mov.txt» next to the pieces would get into the file.
   return `cat ${quoted}.${'[0-9]'.repeat(partDigits(count))} > ${quoted}`
+}
+
+/**
+ * The same for PowerShell, which every Windows has. `copy /b` would be shorter, but it takes the
+ * pieces in the order of the disk, and that is the order of the names only on NTFS.
+ */
+export function joinCommandOnWindows(name: string, count: number): string {
+  // No file on Windows can have these letters, so it was saved there without them.
+  const saved = name.replaceAll(/[\\/:*?"<>|]/g, '_')
+  // PowerShell ends the text at a curly quote too, and two of them in a row mean one.
+  const quoted = `'${saved.replaceAll(/['‘’‚‛]/g, '$&$&')}'`
+  const number = `{0:d${String(partDigits(count))}}`
+  return [
+    // .NET does not know in which folder PowerShell is.
+    `$n=Join-Path $pwd.ProviderPath ${quoted}`,
+    `$o=[IO.File]::Create($n)`,
+    `1..${String(count)}|%{$i=[IO.File]::OpenRead($n+('.${number}' -f $_));$i.CopyTo($o);$i.Close()}`,
+    `$o.Close()`,
+  ].join(';')
 }

@@ -8,7 +8,7 @@ const itemsOf = (menu: MenuItemConstructorOptions[]) =>
   menu.flatMap((item) => [item, ...((item.submenu ?? []) as MenuItemConstructorOptions[])])
 
 test('every item of the menu has a name in every language', () => {
-  for (const texts of Object.values(TEXTS)) {
+  for (const texts of Object.values(TEXTS.mac)) {
     // Without a name Electron puts its own there, always in English.
     for (const { type, label } of itemsOf(menuTemplate(texts, false))) {
       if (type !== 'separator') expect(label).toBeTruthy()

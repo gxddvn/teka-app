@@ -3,8 +3,8 @@ import { appendFile, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, test, vi } from 'vitest'
-import { LANGUAGES, type Language } from '../shared/language'
-import { TEXTS } from '../shared/texts'
+import { type Language } from '../shared/language'
+import { partsHint, TEXTS } from '../shared/texts'
 import { FakeCloud } from '../testing/fake-cloud'
 import { FakeTelegram } from '../testing/fake-telegram'
 import { buildMovie } from '../testing/movie'
@@ -402,13 +402,9 @@ describe('a file over the limit', () => {
 
   describe('and the owner changes the language during a break', () => {
     const inLanguage = (name: Language): Pick<UploadDeps, 'describeParts'> => ({
-      describeParts: (file) => ({
-        text: TEXTS[name].inTopic.parts(file),
-        variants: LANGUAGES.map((other) => TEXTS[other].inTopic.parts(file)),
-      }),
+      describeParts: (file) => partsHint(name, file),
     })
-    const noteIn = (name: Language) =>
-      TEXTS[name].inTopic.parts({ name: 'а.bin', size: 14, parts: 4 })
+    const noteIn = (name: Language) => partsHint(name, { name: 'а.bin', size: 14, parts: 4 }).text
 
     /** The app dies when the message is in Telegram, and only the answer is on its way. */
     const dieAfterMessage = (telegram: FakeTelegram, number: number) => {
@@ -440,6 +436,18 @@ describe('a file over the limit', () => {
       if (server !== 'remembers the numbers') telegram.forgetRandomIds()
       await expect(upload(inLanguage(after))).resolves.toMatchObject({ sentFiles: 2, failed: [] })
       expect(topic('А')).toEqual([noteIn(before), ...NAMES, 'я.txt'])
+      await expect(inRoot()).resolves.toEqual([])
+    })
+
+    test('nor after Teka 1.0.0, which explained it only for a Mac', async () => {
+      const { upload, telegram, topic, inRoot } = await start()
+      const { deps, signal } = dieAfterMessage(telegram, 1)
+      const old = TEXTS.mac.uk.inTopic.partsOfFirstVersion({ name: 'а.bin', size: 14, parts: 4 })
+      const describeParts = () => ({ text: old, variants: [old] })
+      await expect(upload({ ...deps, describeParts }, signal)).rejects.toThrow()
+      telegram.forgetRandomIds()
+      await expect(upload(inLanguage('en'))).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+      expect(topic('А')).toEqual([old, ...NAMES, 'я.txt'])
       await expect(inRoot()).resolves.toEqual([])
     })
 

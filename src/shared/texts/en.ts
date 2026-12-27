@@ -1,4 +1,4 @@
-import { joinCommand } from '../../core/file-parts'
+import { joinCommand, joinCommandOnWindows } from '../../core/file-parts'
 import type { ChatObstacle, FolderProblem } from '../../core/types'
 import { formatDuration, numberFormat } from '../format'
 import type { Texts } from './types'
@@ -406,6 +406,20 @@ export const en: Texts = {
   },
   inTopic: {
     parts: ({ name, size, parts }) =>
+      [
+        `🧩 ${name}`,
+        `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram does not accept such a big file as a whole.`,
+        '',
+        'How to put it together: download all the parts into one folder.',
+        '',
+        'On a Mac, open Terminal, type “cd” and a space, drag that folder there and press Enter. Then paste this line and press Enter again:',
+        joinCommand(name, parts),
+        '',
+        'On Windows, open that folder, type “powershell” at the top, where the address of the folder is, and press Enter. Then paste this line and press Enter again:',
+        joinCommandOnWindows(name, parts),
+      ].join('\n'),
+    /** Is not sent any more and must stay as it is: Teka looks for it in the group. */
+    partsOfFirstVersion: ({ name, size, parts }) =>
       [
         `🧩 ${name}`,
         `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram does not accept such a big file as a whole.`,

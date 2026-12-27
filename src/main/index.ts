@@ -21,9 +21,8 @@ import { DONE_FOLDER } from '../core/names'
 import { openStateDb } from '../core/state-db'
 import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
-import { LANGUAGES } from '../shared/language'
 import { systemOf } from '../shared/system'
-import { TEXTS, type StopQuestion } from '../shared/texts'
+import { partsHint, TEXTS, type StopQuestion } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
@@ -56,7 +55,7 @@ import { WorkService } from './work-service'
 import { WorkWatch, type OwnerMessage } from './work-watch'
 
 /** The same in every language. */
-const { appName } = TEXTS.en
+const { appName } = TEXTS.mac.en
 app.setName(appName)
 const system = systemOf(process.platform)
 const systemVersion = `${system === 'windows' ? 'Windows' : 'macOS'} ${process.getSystemVersion()}`
@@ -123,6 +122,7 @@ const keyFile = dataFile('telegram-key.bin')
 const settings = new SettingsStore(settingsFile)
 
 const language = new LanguageService({
+  system,
   settings,
   isSetUp: () => existsSync(settingsFile) || existsSync(keyFile),
   systemLanguages: () => app.getPreferredSystemLanguages(),
@@ -194,11 +194,8 @@ const work = new WorkService({
   ...(await loadSystemParts(tempRoot)),
   record: new UnpackRecordFile(dataFile('unpacked.json')),
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
-  // The owner may have changed the language after an attempt that got through without an answer.
-  describeParts: (file) => ({
-    text: language.texts().inTopic.parts(file),
-    variants: LANGUAGES.map((name) => TEXTS[name].inTopic.parts(file)),
-  }),
+  // The note is in the language that is chosen by then.
+  describeParts: (file) => partsHint(language.name(), file),
   messageGap: MESSAGE_GAP_MS,
   onChange: (state) => {
     stateLog.work(state)

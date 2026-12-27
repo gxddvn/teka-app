@@ -21,7 +21,7 @@ const NO_UKRAINIAN = ['Literal[value', 'TemplateElement[value.raw', 'JSXText[val
 )
 /** The texts themselves, a table of old letters, and what only tests and the demo show. */
 const MAY_BE_UKRAINIAN = [
-  'src/shared/texts/uk.ts',
+  'src/shared/texts/uk*.ts',
   'src/core/zip-names.ts',
   'src/main/demo.ts',
   'src/**/testing/**',

@@ -15,7 +15,7 @@ import type {
   WarningReason,
   WorkProblem,
 } from '../../core/types'
-import { joinCommand } from '../../core/file-parts'
+import { joinCommand, joinCommandOnWindows } from '../../core/file-parts'
 import type { TopicTarget } from '../../core/topic-match'
 import { formatDuration, numberFormat } from '../format'
 import type { WorkResult } from '../work-result'
@@ -439,6 +439,20 @@ export const uk = {
   /** Messages in the group. Everybody there reads them. */
   inTopic: {
     parts: ({ name, size, parts }: { name: string; size: number; parts: number }) =>
+      [
+        `🧩 ${name}`,
+        `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,
+        '',
+        'Як зібрати його: завантажте всі частини в одну папку.',
+        '',
+        'На Mac відкрийте «Термінал», напишіть «cd» і пробіл, перетягніть туди цю папку й натисніть Enter. Потім вставте цей рядок і ще раз натисніть Enter:',
+        joinCommand(name, parts),
+        '',
+        'На Windows відкрийте цю папку, напишіть «powershell» угорі, де адреса папки, і натисніть Enter. Потім вставте цей рядок і ще раз натисніть Enter:',
+        joinCommandOnWindows(name, parts),
+      ].join('\n'),
+    /** Is not sent any more and must stay as it is: Teka looks for it in the group. */
+    partsOfFirstVersion: ({ name, size, parts }: { name: string; size: number; parts: number }) =>
       [
         `🧩 ${name}`,
         `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,
