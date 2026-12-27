@@ -22,7 +22,8 @@ mac:
     - target: dmg
       arch: arm64
   electronLanguages: [uk, en]
-  # Signed without an Apple certificate: opens on this Mac. The hardened runtime needs a real one.
+  # A local signature: opens on this Mac. `scripts/package-app.ts` puts an Apple Development
+  # certificate here when the Keychain has one. The hardened runtime needs a paid one.
   identity: '-'
   hardenedRuntime: false
   gatekeeperAssess: false

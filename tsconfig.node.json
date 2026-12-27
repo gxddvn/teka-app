@@ -10,6 +10,7 @@
     "src/core",
     "src/shared",
     "src/testing",
+    "scripts",
     "electron.vite.config.ts",
     "vitest.config.ts",
     "vitest.crash.config.ts"
