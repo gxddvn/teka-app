@@ -14,6 +14,7 @@ function setup() {
 
 test('exposes only the listed actions, never a generic invoke', () => {
   expect(Object.keys(setup().api).sort()).toEqual([
+    'abandonUpload',
     'accountState',
     'appInfo',
     'beginUpload',
@@ -71,6 +72,7 @@ test('every action calls its own channel', async () => {
   await api.beginUpload(-100)
   await api.pauseUpload()
   await api.resumeUpload()
+  await api.abandonUpload()
   await api.retryUpload()
   await api.topicFiles(3)
   expect(invoke.mock.calls).toEqual([
@@ -98,6 +100,7 @@ test('every action calls its own channel', async () => {
     ['work:begin', -100],
     ['work:pause'],
     ['work:resume'],
+    ['work:abandon'],
     ['work:retry'],
     ['work:topic-files', 3],
   ])

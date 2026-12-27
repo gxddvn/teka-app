@@ -35,8 +35,15 @@ export function App() {
 
   // These two do not depend on the account: it may even be signed out in the middle.
   if (work.state.step === 'moving') {
-    const { pause, resume } = work
-    return <MovingScreen state={work.state} error={work.error} onPause={pause} onResume={resume} />
+    return (
+      <MovingScreen
+        state={work.state}
+        error={work.error}
+        onPause={work.pause}
+        onResume={work.resume}
+        onCancel={work.abandon}
+      />
+    )
   }
   const isSignedIn = state.step === 'signed-in'
   if (work.state.step === 'finished' && (isSignedIn || !isSigningIn)) {

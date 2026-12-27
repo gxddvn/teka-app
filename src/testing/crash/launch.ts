@@ -9,6 +9,8 @@ export interface LaunchOptions extends Pick<FakeOptions, 'forgetsNumbers' | 'hid
   chatId: number
   /** The step before which the app is killed; 0 lets it live. */
   killAt: number
+  /** The step at which the owner cancels the work, to go on with it at once; 0 for never. */
+  cancelAt: number
   /** So many answers to messages never arrive. */
   lostAnswers: number
 }

@@ -82,6 +82,7 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
     beginUpload: unexpected,
     pauseUpload: unexpected,
     resumeUpload: unexpected,
+    abandonUpload: unexpected,
     retryUpload: unexpected,
     topicFiles: unexpected,
     ...api,

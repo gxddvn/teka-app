@@ -14,7 +14,7 @@ import {
 import { openStateDb } from '../core/state-db'
 import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
-import { texts } from '../shared/texts'
+import { texts, type StopQuestion } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
@@ -137,7 +137,7 @@ const work = new WorkService({
 const closeGuard = new CloseGuard({
   isIdle: () => work.isIdle(),
   isMoving: () => work.isMoving(),
-  confirm: confirmClose,
+  confirm: () => ask(texts.moving.closing),
   stop: () => work.stop(),
   quit: () => app.quit(),
 })
@@ -171,6 +171,10 @@ registerIpc(
     'work:begin': { parse: oneInteger, handle: (chatId) => work.begin(chatId) },
     'work:pause': { parse: noArgs, handle: () => work.pause() },
     'work:resume': { parse: noArgs, handle: () => work.resume() },
+    'work:abandon': {
+      parse: noArgs,
+      handle: () => work.abandon(() => ask(texts.moving.cancelling)),
+    },
     'work:retry': { parse: noArgs, handle: () => work.retry() },
     'work:topic-files': { parse: oneInteger, handle: (topicId) => work.topicFiles(topicId) },
   },
@@ -193,13 +197,13 @@ void app.whenReady().then(async () => {
   await createMainWindow(appUrl, closeGuard)
 })
 
-async function confirmClose(): Promise<boolean> {
-  const { question, detail, keep, close } = texts.moving.closing
+/** A question about the sending that goes on; true when the owner wants to stop it. */
+async function ask({ question, detail, keep, stop }: StopQuestion): Promise<boolean> {
   const options: Electron.MessageBoxOptions = {
     type: 'warning',
     message: question,
     detail,
-    buttons: [keep, close],
+    buttons: [keep, stop],
     defaultId: 0,
     cancelId: 0,
   }

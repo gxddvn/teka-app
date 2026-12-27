@@ -15,6 +15,8 @@ export interface Work {
   begin: (chatId: number) => void
   pause: () => void
   resume: () => void
+  /** Stops the sending; main asks the owner first. */
+  abandon: () => void
   retry: () => void
 }
 
@@ -54,6 +56,7 @@ export function useWork(): Work {
     begin: (chatId) => ask(window.teka.beginUpload(chatId)),
     pause: () => ask(window.teka.pauseUpload()),
     resume: () => ask(window.teka.resumeUpload()),
+    abandon: () => ask(window.teka.abandonUpload()),
     retry: () => ask(window.teka.retryUpload()),
   }
 }

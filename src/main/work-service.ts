@@ -80,6 +80,7 @@ export class WorkService {
   private job: UploadJob | null = null
   private again: (() => void) | null = null
   private readonly gate = new Gate()
+  private isAsking = false
   private running: { controller: AbortController; done: Promise<void> } | null = null
   /** Removing of unpacked files. Nothing new is unpacked until it is over. */
   private cleaning: Promise<void> = Promise.resolve()
@@ -161,6 +162,21 @@ export class WorkService {
     if (!this.isMoving()) await this.stop()
   }
 
+  /**
+   * Stops the sending when the owner is sure. What has got to Telegram stays there, everything else
+   * stays in the folder, and the journal knows the difference: the rest can be sent at any time.
+   */
+  async abandon(isSure: () => Promise<boolean>): Promise<void> {
+    if (!this.isMoving() || this.isAsking) return
+    this.isAsking = true
+    try {
+      // It may come to its end while the owner thinks, and then there is a report to read.
+      if ((await isSure()) && this.isMoving()) await this.stop()
+    } finally {
+      this.isAsking = false
+    }
+  }
+
   /** Sends the plan that is on the screen: exactly what the owner agreed to. */
   begin(chatId: number): void {
     if (this.running || this.current.step !== 'plan' || !this.prepared) return
@@ -199,7 +215,7 @@ export class WorkService {
     return topic ? topicContents(topic, FILES_TO_SHOW) : null
   }
 
-  /** Ends everything at once and clears up, for example because the window is being closed. */
+  /** Ends everything at once and clears up. The journal keeps the place where it was. */
   async stop(): Promise<void> {
     this.running?.controller.abort()
     await this.running?.done

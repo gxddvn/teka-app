@@ -51,6 +51,7 @@ export function createApi<TFile>({
     beginUpload: (chatId) => call('work:begin', chatId),
     pauseUpload: () => call('work:pause'),
     resumeUpload: () => call('work:resume'),
+    abandonUpload: () => call('work:abandon'),
     retryUpload: () => call('work:retry'),
     topicFiles: (topicId) => call('work:topic-files', topicId),
   }

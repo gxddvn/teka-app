@@ -41,7 +41,9 @@ async function makeWorld() {
   const { id: chatId } = telegram.addChat()
   telegram.addTopic(chatId, { title: 'Дача' })
   const run = (killAt: number, server: Server = {}, lostAnswers = 0) =>
-    launch({ world, chatId, killAt, lostAnswers, ...server })
+    launch({ world, chatId, killAt, cancelAt: 0, lostAnswers, ...server })
+  const runAndCancel = (cancelAt: number, server: Server) =>
+    launch({ world, chatId, killAt: 0, cancelAt, lostAnswers: 0, ...server })
   /** What the group looks like, topic by topic. */
   const inTelegram = () => {
     const { telegram: now } = openTelegramOnDisk(join(world, 'telegram.json'))
@@ -59,7 +61,7 @@ async function makeWorld() {
     return new Map(await Promise.all(hashes))
   }
   const steps = async () => (await readFile(join(world, 'steps.txt'), 'utf8')).trim().split('\n')
-  return { root, run, inTelegram, onDisk, steps }
+  return { root, run, runAndCancel, inTelegram, onDisk, steps }
 }
 
 async function hashOf(path: string): Promise<string> {
@@ -163,6 +165,17 @@ describe.each<[string, Server]>([
     })
   })
 })
+
+test('cancelled at any step, the work goes on as if nothing has happened', async () => {
+  const all = Array.from({ length: calm.count }, (_, index) => index + 1)
+  await forEach(all, async (cancelAt) => {
+    const world = await makeWorld()
+    // Only the look into the topic can tell what has arrived, or only the number of a message.
+    const server = cancelAt % 2 === 0 ? { forgetsNumbers: true } : { hidesHistory: true }
+    expect(await world.runAndCancel(cancelAt, server)).toBeGreaterThanOrEqual(calm.count)
+    await expectAllDone(world)
+  })
+}, 600_000)
 
 test('killed again and again, with answers that get lost', { timeout: 600_000 }, async () => {
   const seeds = Array.from({ length: 40 }, (_, index) => index + 1)

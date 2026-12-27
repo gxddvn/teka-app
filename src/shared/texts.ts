@@ -56,6 +56,13 @@ function joinWords(parts: string[]): string {
   return parts.length < 2 ? last : `${parts.slice(0, -1).join(', ')} й ${last}`
 }
 
+export interface StopQuestion {
+  question: string
+  detail: string
+  keep: string
+  stop: string
+}
+
 /** Every text the owner sees lives here. */
 export const texts = {
   appName: 'Teka',
@@ -289,7 +296,8 @@ export const texts = {
     topicFiles: (done: number, total: number) => `${formatNumber(done)} з ${formatNumber(total)}`,
     topicDone: (total: number) => `${formatCount(total, FILES)}, готово`,
     checking: 'Перевіряю групу…',
-    pausing: 'Зупиняюся на цьому файлі. Продовжу, коли натиснете «Продовжити».',
+    pausing: 'Продовжу з цього самого місця, коли натиснете «Продовжити».',
+    cancel: 'Скасувати',
     order:
       'Teka йде знизу вгору, щоб у Telegram гілки стали в цьому самому порядку. Якщо її закрити, наступного разу вона продовжить з цього місця.',
     waits: {
@@ -303,8 +311,15 @@ export const texts = {
       detail:
         'Якщо закрити Teka зараз, решта файлів поки не піде. Teka запамʼятає це місце: відкрийте її знову й натисніть «Продовжити».',
       keep: 'Продовжити перенесення',
-      close: 'Закрити і зупинити',
-    },
+      stop: 'Закрити і зупинити',
+    } satisfies StopQuestion,
+    cancelling: {
+      question: 'Скасувати перенесення?',
+      detail:
+        'Усе, що вже надіслано, лишиться в Telegram, а решта файлів — у вашій папці. Teka запамʼятає це місце: будь-коли пізніше натисніть «Продовжити», і піде лише решта.',
+      keep: 'Не скасовувати',
+      stop: 'Скасувати перенесення',
+    } satisfies StopQuestion,
   },
   finished: {
     allDone: 'Усе в Telegram',

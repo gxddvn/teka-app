@@ -12,7 +12,7 @@ import type {
 import type { TekaApi } from '../../shared/ipc'
 import { texts } from '../../shared/texts'
 import { App } from './App'
-import { EMPTY_PLAN, installFakeApi, SIGNED_IN } from './testing/fake-api'
+import { EMPTY_PLAN, installFakeApi, PHOTOS, SIGNED_IN } from './testing/fake-api'
 
 const PLAN: PlanSummary = {
   ...EMPTY_PLAN,
@@ -163,8 +163,28 @@ describe('the sending', () => {
     expect(pauseUpload).toHaveBeenCalledOnce()
     changeWork(moving({}, true))
     expect(screen.getByRole('heading', { name: texts.moving.paused })).toBeTruthy()
+    // Nothing goes on until the owner says so, whatever Telegram has asked for.
+    changeWork(moving({ wait: { reason: 'flood', until: Date.now() + 75_000 } }, true))
+    expect(screen.queryByRole('timer')).toBeNull()
+    expect(screen.getByText(texts.moving.pausing)).toBeTruthy()
     await press(texts.moving.resume)
     expect(resumeUpload).toHaveBeenCalledOnce()
+  })
+
+  test('can be cancelled, and then the first screen offers to go on', async () => {
+    vi.useRealTimers()
+    const abandonUpload = action()
+    const { changeWork } = await setup(moving(), {
+      abandonUpload,
+      lastFolder: () => Promise.resolve(PHOTOS),
+      unfinishedUpload: () =>
+        Promise.resolve({ chatId: -1, chatTitle: 'Архів', fileCount: 340, sentFiles: 112 }),
+    })
+    await press(texts.moving.cancel)
+    expect(abandonUpload).toHaveBeenCalledOnce()
+    changeWork({ step: 'idle', problem: null })
+    expect(await screen.findByRole('button', { name: texts.home.goOn })).toBeTruthy()
+    expect(page()).toContain('Лишилося надіслати 228 файлів, ще 112 уже в Telegram')
   })
 })
 

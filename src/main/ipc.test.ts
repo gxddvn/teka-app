@@ -50,6 +50,7 @@ function setup(options: { trusted?: boolean } = {}) {
     'work:begin': { parse: oneInteger, handle: () => undefined },
     'work:pause': { parse: noArgs, handle: () => undefined },
     'work:resume': { parse: noArgs, handle: () => undefined },
+    'work:abandon': { parse: noArgs, handle: () => undefined },
     'work:retry': { parse: noArgs, handle: () => undefined },
     'work:topic-files': { parse: oneInteger, handle: () => null },
   }
