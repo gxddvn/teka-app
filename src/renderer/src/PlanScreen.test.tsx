@@ -118,21 +118,20 @@ test('a topic opens down to its files and closes again', async () => {
   expect(screen.queryByText('а.jpg')).toBeNull()
 })
 
-test('skipped files and warnings are listed apart, each with its reason', async () => {
+test('big and skipped files and warnings are listed apart, each with its reason', async () => {
   setup({
     plan: {
       ...PLAN,
-      skipped: [
-        { path: ['Відео', 'big.mov'], size: 3_000_000_000, reason: 'too-big' },
-        { path: ['Фото', 'empty.jpg'], size: 0, reason: 'empty' },
-      ],
+      split: [{ path: ['Відео', 'big.mov'], size: 3_000_000_000, parts: 2 }],
+      skipped: [{ path: ['Фото', 'empty.jpg'], size: 0, reason: 'empty' }],
       warnings: [{ path: ['старий.zip'], reason: 'zip-encrypted' }],
     },
   })
-  const skipped = (await screen.findByText(/Не підуть у Telegram: 2 файли/)).closest('details')
-  expect(plain(skipped)).toContain(
-    'Відео / big.mov · 3 ГБЗавеликий: Telegram приймає файли до 2,1 ГБ.',
+  const split = (await screen.findByText(/Підуть частинами: 1 файл/)).closest('details')
+  expect(plain(split)).toContain(
+    'Відео / big.mov · 3 ГБ2 частини, бо Telegram приймає файли до 2,1 ГБ.',
   )
+  const skipped = screen.getByText(/Не підуть у Telegram: 1 файл/).closest('details')
   expect(plain(skipped)).toContain('Фото / empty.jpgПорожній файл')
   const warnings = screen.getByText(/1 попередження/).closest('details')
   expect(plain(warnings)).toContain('старий.zipАрхів під паролем.')

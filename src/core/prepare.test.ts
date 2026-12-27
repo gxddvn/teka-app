@@ -10,7 +10,7 @@ import { TempFolder } from './temp-folder'
 import type { PrepareProgress } from './types'
 import { uploadRules } from './upload-rules'
 
-const rules = { ...uploadRules(), maxFileSize: 100 }
+const rules = { ...uploadRules(), maxFileSize: 100, partSize: 60 }
 const GIGABYTE = 1_000_000_000
 
 const zip = (...entries: ZipEntrySpec[]) =>
@@ -77,8 +77,8 @@ test('a real folder with everything at once', async () => {
     {
       kind: 'folder',
       name: 'Відео',
-      hasGaps: true,
-      topics: [{ id: 3, title: 'Відео', fileCount: 1, size: 5 }],
+      hasGaps: false,
+      topics: [{ id: 3, title: 'Відео', fileCount: 2, size: 106 }],
     },
     {
       kind: 'folder',
@@ -93,11 +93,9 @@ test('a real folder with everything at once', async () => {
       topics: [{ id: 5, title: 'Мій архів', fileCount: 1, size: 1 }],
     },
   ])
-  expect(plan).toMatchObject({ fileCount: 7, size: 86, leavesBehind: true })
-  expect(plan.skipped).toEqual([
-    { path: ['Відео', 'великий.mov'], size: 101, reason: 'too-big' },
-    { path: ['Мій архів', 'порожній.txt'], size: 0, reason: 'empty' },
-  ])
+  expect(plan).toMatchObject({ fileCount: 8, size: 187, leavesBehind: true })
+  expect(plan.split).toEqual([{ path: ['Відео', 'великий.mov'], size: 101, parts: 2 }])
+  expect(plan.skipped).toEqual([{ path: ['Мій архів', 'порожній.txt'], size: 0, reason: 'empty' }])
   expect(plan.warnings).toEqual([
     { path: ['зламаний.zip'], reason: 'zip-damaged' },
     { path: ['Сімʼя_2024.zip', '../evil.sh'], reason: 'zip-unsafe-path' },
@@ -148,7 +146,7 @@ test.each(['_temp', '_done'])('a link in the place of `%s` is not followed', asy
 test.each<[string, Record<string, string | Uint8Array>, boolean]>([
   ['nothing is wrong', {}, false],
   ['a file is empty', { 'А/порожній.txt': '' }, false],
-  ['a file is too big', { 'Б/великий.mov': 'x'.repeat(101) }, true],
+  ['a file goes in pieces', { 'Б/великий.mov': 'x'.repeat(101) }, false],
   ['an archive is damaged', { 'зламаний.zip': 'not a zip' }, true],
 ])('the plan knows whether something stays for good: %s', async (_what, extra, expected) => {
   const { summary } = await setup({ 'А/a.txt': 'x', ...extra })

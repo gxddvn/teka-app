@@ -166,3 +166,59 @@ describe('unfinished work', () => {
     expect(journal.load(ROOT, CHAT).sources).toEqual([])
   })
 })
+
+describe('a file in pieces', () => {
+  const big = file('А/велике.bin', { size: 10 })
+  const only = (sources: PlannedSource[]) => {
+    const [planned] = sources.flatMap(({ topics }) => topics.flatMap(filesOf))
+    if (!planned) throw new Error('No file')
+    return planned
+  }
+
+  test('keeps the pieces it was cut into, whatever the rules are now', () => {
+    const journal = memoryJournal()
+    const first = plan([big])
+    const record = journal.begin(ROOT, CHAT, first)
+    expect(record.isCut(only(first))).toBe(false)
+    expect(record.cut(only(first), [4, 4, 2])).toEqual([4, 4, 2])
+    const { randomId } = record.pieceSlot(only(first), 1).start(5)
+    record.pieceSlot(only(first), 1).confirm(6)
+
+    const second = plan([big])
+    const again = journal.begin(ROOT, CHAT, second)
+    expect(again.isCut(only(second))).toBe(true)
+    expect(again.cut(only(second), [5, 5])).toEqual([4, 4, 2])
+    expect(again.pieceSlot(only(second), 1).state).toMatchObject({ status: 'done', randomId })
+    expect(again.pieceSlot(only(second), 2).state.status).toBe('waiting')
+    expect(again.isTaken(6)).toBe(true)
+    expect(again.isSent(only(second))).toBe(false)
+  })
+
+  test('is sent only when every piece is', () => {
+    const journal = memoryJournal()
+    const sources = plan([big])
+    const record = journal.begin(ROOT, CHAT, sources)
+    const planned = only(sources)
+    expect(() => record.joinPieces(planned)).toThrow('Not every piece')
+    record.cut(planned, [5, 5])
+    record.pieceSlot(planned, 1).start(1)
+    record.pieceSlot(planned, 1).confirm(2)
+    record.pieceSlot(planned, 2).start(2)
+    expect(() => record.joinPieces(planned)).toThrow('Not every piece')
+    expect(journal.unfinished(ROOT)).toMatchObject({ fileCount: 1, sentFiles: 0 })
+    record.pieceSlot(planned, 2).confirm(3)
+    record.joinPieces(planned)
+    expect(record.isSent(planned)).toBe(true)
+    expect(journal.load(ROOT, CHAT).sources[0]?.files[0]?.messages.main?.status).toBe('done')
+  })
+
+  test('is not forgotten while a part of it is in Telegram', () => {
+    const journal = memoryJournal()
+    const sources = plan([big, file('А/інше.txt')])
+    const record = journal.begin(ROOT, CHAT, sources)
+    record.cut(only(sources), [5, 5])
+    record.pieceSlot(only(sources), 1).start(1)
+    journal.begin(ROOT, CHAT, plan([file('А/інше.txt')]))
+    expect(places(journal.load(ROOT, CHAT))).toEqual(['велике.bin', 'інше.txt'])
+  })
+})

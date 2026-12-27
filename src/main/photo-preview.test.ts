@@ -118,6 +118,8 @@ describe.runIf(process.platform === 'darwin')('a preview made by macOS', () => {
         finishSource: () => Promise.resolve({ moved: true }),
         makePreview: (path, signal) => makePhotoPreview(path, temp, signal),
         makeThumbnail: () => Promise.resolve(null),
+        partSize: uploadRules().partSize,
+        describeParts: ({ name }) => name,
       },
       new AbortController().signal,
     )

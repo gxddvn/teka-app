@@ -2,7 +2,13 @@ import type { FileType, SkipReason } from './types'
 
 /** What Telegram accepts and how files are sent. The logic reads these values and never repeats them. */
 export interface UploadRules {
+  /** A bigger file goes in pieces. */
   maxFileSize: number
+  /**
+   * The size of a piece. The same with and without Premium, so a subscription that comes or ends in
+   * the middle does not change how a file is cut.
+   */
+  partSize: number
   /** Lower-case extensions without the dot. Sent as a preview plus the original file. */
   photoExtensions: ReadonlySet<string>
   /** Sent as one message with a player. */
@@ -10,18 +16,24 @@ export interface UploadRules {
 }
 
 const MEGABYTE = 1024 * 1024
-const MAX_FILE_SIZE = { standard: 2000 * MEGABYTE, premium: 4000 * MEGABYTE }
+const STANDARD_SIZE = 2000 * MEGABYTE
+const PREMIUM_SIZE = 4000 * MEGABYTE
 
 export function uploadRules(account: { premium: boolean } = { premium: false }): UploadRules {
   return {
-    maxFileSize: account.premium ? MAX_FILE_SIZE.premium : MAX_FILE_SIZE.standard,
+    maxFileSize: account.premium ? PREMIUM_SIZE : STANDARD_SIZE,
+    partSize: STANDARD_SIZE,
     // Everything here can be read by the macOS image tools that will make the preview.
     photoExtensions: new Set(['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'tif', 'tiff', 'bmp']),
     videoExtensions: new Set(['mp4', 'mov']),
   }
 }
 
-export function fileType(name: string, rules: UploadRules): FileType {
+export function fileType(
+  { name, size }: { name: string; size: number },
+  rules: UploadRules,
+): FileType {
+  if (size > rules.maxFileSize) return 'split'
   const dot = name.lastIndexOf('.')
   // «.jpg» is a hidden file without an extension, not a photo.
   const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
@@ -30,7 +42,6 @@ export function fileType(name: string, rules: UploadRules): FileType {
   return 'other'
 }
 
-export function skipReason(size: number, rules: UploadRules): SkipReason | null {
-  if (size === 0) return 'empty'
-  return size > rules.maxFileSize ? 'too-big' : null
+export function skipReason(size: number): SkipReason | null {
+  return size === 0 ? 'empty' : null
 }

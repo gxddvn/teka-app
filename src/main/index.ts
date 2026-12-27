@@ -167,6 +167,7 @@ const work = new WorkService({
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
+  describeParts: texts.inTopic.parts,
   messageGap: MESSAGE_GAP_MS,
   onChange: (state) => {
     stateLog.work(state)

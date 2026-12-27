@@ -6,10 +6,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { listTree, writeTree } from '../temp-dir'
 import { openTelegramOnDisk } from '../telegram-on-disk'
 import { buildZip, UTF8_FLAG } from '../zip-builder'
-import { buildApp, launch, type LaunchOptions } from './launch'
+import { buildApp, launch, removeApp, type LaunchOptions } from './launch'
 
-/** `pnpm test:crash` (TEKA-031). Every launch is a process, so only so many at once. */
-const AT_ONCE = 5
+/**
+ * `pnpm test:crash` (TEKA-031). Every launch is a process, so only so many at once. To run two
+ * halves side by side (`-t`), give each of them fewer.
+ */
+const AT_ONCE = Number(process.env['TEKA_CRASH_AT_ONCE'] ?? 5)
 
 const zip = buildZip(
   ['Фото/2.txt', 'Фото/Море/1.jpg', 'Фото/Море/10.txt'].map((name) => ({
@@ -25,6 +28,8 @@ const FILES = {
   // The same name and size as the next one: only their ids in Telegram tell them apart.
   'Дача/5.txt': 'ще дім',
   'Дача/Сад/5.txt': 'ще сад',
+  // Three pieces and a note over them.
+  'Дача/Сад/велике.bin': 'в'.repeat(55),
   '6.txt': 'корінь',
   '7.txt': 'і ще',
 }
@@ -115,12 +120,12 @@ beforeAll(async () => {
   calm = await runCalmly()
 }, 60_000)
 
-afterAll(() => rm(worlds, { recursive: true }))
+afterAll(() => Promise.all([rm(worlds, { recursive: true }), removeApp()]))
 
 test('without a crash everything is sent and moved, and there are enough steps to die at', () => {
   const { count, steps, inTelegram, before, after } = calm
   expect(count).toBe(steps.length)
-  expect(inTelegram.map(({ messages }) => messages.length)).toEqual([0, 6, 2, 3, 1])
+  expect(inTelegram.map(({ messages }) => messages.length)).toEqual([0, 10, 2, 3, 1])
   expect([...after.keys()]).toEqual(
     Object.keys(FILES)
       .map((path) => `_done/${path}`)

@@ -2,13 +2,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { bytesContent } from './bytes-content'
 import { findObstacle } from './chat-check'
 import type { TakeResult } from './done-folder'
-import {
-  FileProblemError,
-  isSameStamp,
-  openContent,
-  readStamp,
-  type LocalFile,
-} from './local-files'
+import { nameParts, partSizes, type FilePart } from './file-parts'
+import { FileProblemError, isSameStamp, openContent, readStamp } from './local-files'
 import { filesOf, plannedTopics } from './plan'
 import {
   ConnectionLostError,
@@ -42,7 +37,7 @@ import type {
   UploadStop,
   UploadWait,
 } from './types'
-import { skipReason, type UploadRules } from './upload-rules'
+import { fileType, skipReason, type UploadRules } from './upload-rules'
 
 export interface UploadJob {
   chatId: number
@@ -112,8 +107,9 @@ export async function refreshPlan(
     const stamp = await readStamp(message.file.diskPath).catch(() => null)
     if (!stamp || isSameStamp(stamp, message.file)) return message
     // It would be refused anyway, so it stays among the changed ones.
-    if (skipReason(stamp.size, rules)) return message
-    return { ...message, file: { ...message.file, ...stamp } }
+    if (skipReason(stamp.size)) return message
+    const file = { ...message.file, ...stamp }
+    return { ...message, file, type: fileType(file, rules) }
   }
   const refreshTopic = async (topic: PlannedTopic): Promise<PlannedTopic> => {
     const messages = await Promise.all(topic.messages.map(refreshMessage))
@@ -152,6 +148,10 @@ export interface UploadDeps {
   makePreview: (photoPath: string, signal: AbortSignal) => Promise<Uint8Array | null>
   /** Makes a tiny JPEG of a video; null when that is not possible. */
   makeThumbnail: (videoPath: string) => Promise<Uint8Array | null>
+  /** How big the pieces of a file over the limit are. */
+  partSize: number
+  /** What stands over the pieces in the topic: whose they are and how to put them together. */
+  describeParts: (file: { name: string; size: number; parts: number }) => string
   /** Called on every change; a copy that the receiver may keep. */
   onProgress?: (progress: UploadProgress) => void
   /**
@@ -214,6 +214,8 @@ class Uploader {
   private progress: UploadProgress
   private refusalsInRow = 0
   private lastMessageAt = -Infinity
+  /** Bytes of files that are on their way: they are in the progress, though the file is not. */
+  private readonly onTheWay = new Map<TopicFile, number>()
   /** The newest message in every topic, as far as it is known. */
   private readonly newest = new Map<number, number>()
 
@@ -387,6 +389,11 @@ class Uploader {
       } else {
         this.job.withoutCaption.push([title, ...message.folder])
       }
+    } finally {
+      // The upload has stopped in the middle of the file.
+      if (message.kind === 'file' && this.onTheWay.has(message.file)) {
+        this.countBytes(topic, message.file, 0)
+      }
     }
   }
 
@@ -395,7 +402,9 @@ class Uploader {
     topic: PlannedTopic,
     { file, type }: Extract<PlannedMessage, { kind: 'file' }>,
   ): Promise<void> {
-    if (type === 'photo') {
+    if (type === 'split' || this.record.isCut(file)) {
+      await this.uploadInParts(topicId, topic, file)
+    } else if (type === 'photo') {
       const hasPreview = await this.uploadPhoto(topicId, topic, file)
       if (!hasPreview) this.job.withoutPreview.push(pathOf(topic, file))
     } else if (type === 'video') {
@@ -405,6 +414,36 @@ class Uploader {
       const content: OutgoingContent = { kind: 'document', file: original }
       await this.send(topicId, this.record.slotOf(file, 'main'), content)
     }
+  }
+
+  /**
+   * Every piece is a message of its own, with its own place in the journal. After a break only
+   * those that are missing go, and the file counts as sent when all of them are there.
+   */
+  private async uploadInParts(
+    topicId: number,
+    topic: PlannedTopic,
+    file: TopicFile,
+  ): Promise<void> {
+    const { name, size } = file
+    const sizes = this.record.cut(file, partSizes(size, this.deps.partSize))
+    const note = this.deps.describeParts({ name, size, parts: sizes.length })
+    const text = { kind: 'text' as const, text: shortenText(note, MAX_TEXT_LENGTH) }
+    const noteSlot = this.record.pieceSlot(file, 0)
+    // The bytes matter more than the note, so they go without it when Telegram does not take it.
+    if (!(await this.hasArrived(topicId, noteSlot, text))) {
+      await this.trySend(topicId, noteSlot, text)
+    }
+    for (const [index, part] of nameParts(name, sizes).entries()) {
+      const slot = this.record.pieceSlot(file, index + 1)
+      if (!(await this.hasArrived(topicId, slot, lookOf(part)))) {
+        await this.passGate()
+        const uploaded = await this.uploadOriginal(topic, file, part)
+        await this.send(topicId, slot, { kind: 'document', file: uploaded })
+      }
+      this.countBytes(topic, file, part.offset + part.size)
+    }
+    this.record.joinPieces(file)
   }
 
   /** Files stand under the last caption of the topic, so the same one is not needed again. */
@@ -446,7 +485,7 @@ class Uploader {
     if (!plays) await this.send(topicId, slot, { kind: 'document', file })
   }
 
-  private async uploadPreview({ diskPath }: LocalFile): Promise<UploadedFile | null> {
+  private async uploadPreview({ diskPath }: TopicFile): Promise<UploadedFile | null> {
     const { signal } = this
     const picture = await this.deps.makePreview(diskPath, signal)
     if (picture === null) return null
@@ -482,13 +521,16 @@ class Uploader {
     }
   }
 
-  /** Every attempt reads the file from the start. */
-  private uploadOriginal(topic: PlannedTopic, local: LocalFile): Promise<UploadedFile> {
-    const { done, topics } = this.progress
-    const before = { done, topics }
+  /** Every attempt reads the file, or its piece, from the start. */
+  private uploadOriginal(
+    topic: PlannedTopic,
+    local: TopicFile,
+    part?: FilePart,
+  ): Promise<UploadedFile> {
+    const before = part?.offset ?? 0
     return this.persist(async () => {
-      this.update(before)
-      const content = await openContent(local)
+      this.countBytes(topic, local, before)
+      const content = await openContent(local, part)
       const gated = {
         ...content,
         read: async (into: Uint8Array) => {
@@ -499,14 +541,16 @@ class Uploader {
       try {
         return await this.deps.telegram.upload(gated, {
           signal: this.signal,
-          onProgress: (sent) =>
-            this.update({ ...plus(before, topic.id, { files: 0, bytes: sent }), wait: null }),
+          onProgress: (sent) => {
+            this.countBytes(topic, local, before + sent)
+            this.update({ wait: null })
+          },
           ...this.showWaits(),
         })
       } finally {
         await content.close()
       }
-    }).finally(() => this.update({ ...before, wait: null }))
+    }).finally(() => this.update({ wait: null }))
   }
 
   /**
@@ -660,8 +704,17 @@ class Uploader {
     this.finishFile(topic, file)
   }
 
-  private finishFile({ id }: PlannedTopic, { size }: TopicFile): void {
-    this.update(plus(this.progress, id, { files: 1, bytes: size }))
+  /** `bytes` is how much of the file is on the server, whatever was said about it before. */
+  private countBytes({ id }: PlannedTopic, file: TopicFile, bytes: number): void {
+    const before = this.onTheWay.get(file) ?? 0
+    this.onTheWay.set(file, bytes)
+    if (bytes !== before) this.update(plus(this.progress, id, { files: 0, bytes: bytes - before }))
+  }
+
+  private finishFile({ id }: PlannedTopic, file: TopicFile): void {
+    const before = this.onTheWay.get(file) ?? 0
+    this.onTheWay.delete(file)
+    this.update(plus(this.progress, id, { files: 1, bytes: file.size - before }))
   }
 
   private update(changes: Partial<UploadProgress>): void {

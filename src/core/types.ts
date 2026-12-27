@@ -274,10 +274,10 @@ export type PlannedMessage =
   | { kind: 'caption'; folder: string[]; text: string }
   | { kind: 'file'; file: TopicFile; type: FileType }
 
-/** `other` goes as a plain document. */
-export type FileType = 'photo' | 'video' | 'other'
+/** `other` goes as a plain document, `split` as several of them: it is over the limit. */
+export type FileType = 'photo' | 'video' | 'other' | 'split'
 
-export type SkipReason = 'empty' | 'too-big'
+export type SkipReason = 'empty'
 
 export interface SkippedFile {
   topic: string
@@ -323,6 +323,13 @@ export interface SourceSummary {
   hasGaps: boolean
 }
 
+/** A file that is too big for one message. */
+export interface SplitSummary {
+  path: string[]
+  size: number
+  parts: number
+}
+
 export interface SkippedSummary {
   path: string[]
   size: number
@@ -340,6 +347,8 @@ export interface PlanSummary {
   changed: string[][]
   /** What an earlier plan had and what is not on the disk any more, not sent. */
   missing: string[][]
+  /** Files that go in pieces. */
+  split: SplitSummary[]
   skipped: SkippedSummary[]
   warnings: ScanWarning[]
   /** Something in the root cannot be sent and stays there, whatever happens to the rest. */

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { build } from 'vite'
 import type { FakeOptions } from '../fake-telegram'
@@ -15,8 +16,11 @@ export interface LaunchOptions extends Pick<FakeOptions, 'forgetsNumbers' | 'hid
   lostAnswers: number
 }
 
-/** Here Node finds the packages of the project. */
-const OUT = join(import.meta.dirname, '../../../node_modules/.cache/teka-crash')
+/** Here Node finds the packages of the project. Its own for every run, as two may go at once. */
+const OUT = join(
+  import.meta.dirname,
+  `../../../node_modules/.cache/teka-crash/${String(process.pid)}`,
+)
 
 export async function buildApp(): Promise<void> {
   await build({
@@ -29,6 +33,10 @@ export async function buildApp(): Promise<void> {
       rollupOptions: { output: { entryFileNames: 'app.mjs' } },
     },
   })
+}
+
+export function removeApp(): Promise<void> {
+  return rm(OUT, { recursive: true, force: true })
 }
 
 /** How many steps the app has made; null when it was killed, as it should be. */

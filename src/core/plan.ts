@@ -27,13 +27,11 @@ export function buildPlan(
       const accepted: TopicFile[] = []
       const skipped: SkippedFile[] = []
       for (const file of files) {
-        const reason = skipReason(file.size, rules)
+        const reason = skipReason(file.size)
         if (reason === null) accepted.push(file)
         else skipped.push({ topic: title, file, reason })
       }
       plan.skipped.push(...skipped)
-      // An empty file has nothing to lose, but the bytes of a big one are only here.
-      if (skipped.some(({ reason }) => reason === 'too-big')) planned.hasGaps = true
       // A topic without a single file would only be an empty line in the group.
       if (accepted.length > 0) {
         planned.topics.push({ id: nextId++, name, title, ...planTopic(accepted, rules) })

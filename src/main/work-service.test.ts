@@ -57,6 +57,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     journal: () => journal,
     makePreview: () => Promise.resolve(new Uint8Array([1])),
     makeThumbnail: () => Promise.resolve(null),
+    describeParts: ({ name, parts }) => `${name}: ${parts}`,
     pause: () => Promise.resolve(),
     onChange: (state) => states.push(state),
     log,
@@ -421,7 +422,8 @@ describe('at any request to Telegram', () => {
 describe('the report', () => {
   /** A folder with everything that can go wrong. */
   async function trouble() {
-    const world = await setup({ rules: () => ({ ...uploadRules(), maxFileSize: 60 }) })
+    const rules = { ...uploadRules(), maxFileSize: 60, partSize: 60 }
+    const world = await setup({ rules: () => rules })
     const { root, work, telegram, chat, reaches } = world
     await writeTree(root, {
       'Дача/велике.txt': 'х'.repeat(61),
@@ -485,7 +487,9 @@ describe('the report', () => {
       ],
     })
     // It has arrived, and its folder stays only because of the others.
-    expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/5.txt'])
+    expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/5.txt', 'Дача/велике.txt'])
+    // A file in pieces is one file: 1, 2, 3, 4, 5, the changed one and the big one.
+    expect(report.sentFiles).toBe(7)
   })
 
   test.each([new SignedOutError(), new Error('boom')])(
@@ -502,7 +506,7 @@ describe('the report', () => {
       }
       const { report, left } = await forgotten()
       expect(report.failed).toHaveLength(2)
-      expect(report.sentFiles + report.failed.length + report.waiting.length).toBe(8)
+      expect(report.sentFiles + report.failed.length + report.waiting.length).toBe(9)
       expect(report.waiting).toContainEqual(['Фото', '1.txt'])
       expect(report.waiting).toContainEqual(['Море', '2.txt'])
       // The archive is named by its files. The folder was not looked at again, so nobody has seen

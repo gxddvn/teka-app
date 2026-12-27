@@ -14,6 +14,7 @@ import type {
   WarningReason,
   WorkProblem,
 } from '../core/types'
+import { joinCommand } from '../core/file-parts'
 import type { TopicTarget } from '../core/topic-match'
 import {
   formatCount,
@@ -50,6 +51,7 @@ const FOLDER_PROBLEMS: Record<FolderProblem, string> = {
 }
 
 const FILES: PluralForms = ['файл', 'файли', 'файлів']
+const PARTS: PluralForms = ['частина', 'частини', 'частин']
 
 /** «2 архіви, 1 папка й 5 файлів». */
 function joinWords(parts: string[]): string {
@@ -259,14 +261,15 @@ export const texts = {
     missing: 'Минулого разу це було в плані, а тепер його немає на місці. У Telegram не піде.',
     changedTitle: (count: number) => `Змінилося після відправки: ${formatCount(count, FILES)}`,
     changed: 'Це вже інша версія, тому вона йде окремо. Стара лишається в гілці.',
+    splitTitle: (count: number) => `Підуть частинами: ${formatCount(count, FILES)}`,
+    split: (parts: number, maxFileSize: number) =>
+      `${formatCount(parts, PARTS)}, бо Telegram приймає файли до ${formatSize(maxFileSize)}. Над ними буде підказка, як зібрати файл назад.`,
     skippedTitle: (count: number) => `Не підуть у Telegram: ${formatCount(count, FILES)}`,
     warningsTitle: (count: number) =>
       formatCount(count, ['попередження', 'попередження', 'попереджень']),
-    skipReason: (reason: SkipReason, maxFileSize: number) =>
-      ({
-        empty: 'Порожній файл, Telegram такі не приймає.',
-        'too-big': `Завеликий: Telegram приймає файли до ${formatSize(maxFileSize)}.`,
-      })[reason],
+    skipReasons: {
+      empty: 'Порожній файл, Telegram такі не приймає.',
+    } satisfies Record<SkipReason, string>,
     warningReasons: {
       'no-access': 'Немає доступу, тому не потрапить у Telegram.',
       unreadable: 'Не вдалося прочитати.',
@@ -378,6 +381,20 @@ export const texts = {
       refused: 'Telegram кілька разів поспіль відмовився приймати файли. Спробуйте пізніше.',
       crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
     } satisfies Record<UploadStop, string>,
+  },
+  /** Messages in the group. Everybody there reads them. */
+  inTopic: {
+    parts: ({ name, size, parts }: { name: string; size: number; parts: number }) =>
+      [
+        `🧩 ${name}`,
+        `${formatSize(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,
+        '',
+        'Як зібрати його на Mac:',
+        '1. Завантажте всі частини в одну папку.',
+        '2. Відкрийте «Термінал», напишіть «cd» і пробіл, перетягніть туди цю папку й натисніть Enter.',
+        '3. Вставте цей рядок і натисніть Enter:',
+        joinCommand(name, parts),
+      ].join('\n'),
   },
   /** System notifications, which come when the window is out of sight. */
   notification: {

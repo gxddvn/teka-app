@@ -29,7 +29,7 @@ export function comparePlan(known: KnownUpload, sources: readonly PlannedSource[
           continue
         }
         if (!same?.isPlanned) hasNews = true
-        if (known.versions(id, file.place).some(isDone)) {
+        if (known.versions(id, file.place).some((old) => old !== same && hasTraces(old))) {
           changed.push([topic.title, ...file.folder, file.name])
         }
       }
@@ -72,6 +72,11 @@ export async function findMissing(
 
 function isDone({ messages }: KnownFile): boolean {
   return messages.main?.status === 'done'
+}
+
+/** Something of this version is in the topic, though maybe not all of it. */
+function hasTraces(file: KnownFile): boolean {
+  return isDone(file) || file.pieces.some(({ size, status }) => size > 0 && status === 'done')
 }
 
 /**

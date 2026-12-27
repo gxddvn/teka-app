@@ -1,4 +1,5 @@
 import { isGap } from './done-folder'
+import { countParts } from './file-parts'
 import { filesOf, plannedTopics } from './plan'
 import type {
   PlannedSource,
@@ -30,15 +31,21 @@ export function summarizePlan(
     sentFiles: topics.flatMap(filesOf).filter((file) => sent.has(file)).length,
     changed,
     missing,
+    split: topics.flatMap(({ title, messages }) =>
+      messages.flatMap((message) => {
+        if (message.kind !== 'file' || message.type !== 'split') return []
+        const { folder, name, size } = message.file
+        const parts = countParts(size, rules.partSize)
+        return [{ path: [title, ...folder, name], size, parts }]
+      }),
+    ),
     skipped: plan.skipped.map(({ topic, file, reason }) => ({
       path: [topic, ...file.folder, file.name],
       size: file.size,
       reason,
     })),
     warnings,
-    leavesBehind:
-      plan.skipped.some(({ reason }) => reason === 'too-big') ||
-      warnings.some(({ reason }) => isGap(reason)),
+    leavesBehind: warnings.some(({ reason }) => isGap(reason)),
     maxFileSize: rules.maxFileSize,
   }
 }

@@ -35,6 +35,12 @@ export interface MessageState {
   afterId: number | null
 }
 
+/** One message of a file that is too big for one. Number 0 is the note that stands over them. */
+export interface PieceState extends MessageState {
+  number: number
+  size: number
+}
+
 export interface CaptionState extends MessageState {
   status: 'sending' | 'done'
   text: string
@@ -49,6 +55,8 @@ export interface KnownFile extends FileStamp {
   crc32: number | null
   isPlanned: boolean
   messages: Partial<Record<MessagePart, MessageState>>
+  /** Empty for a file that goes as a whole and for one whose turn has not come. */
+  pieces: PieceState[]
 }
 
 export interface KnownTopic {
@@ -218,6 +226,7 @@ export class UploadJournal {
         const { file, type } = message
         const same = known.find(id, file)
         const states: KnownFile['messages'] = { ...same?.messages }
+        const pieces = [...(same?.pieces ?? [])]
         let fileRow = same?.id
         if (fileRow === undefined) {
           const { place, size, modifiedAt, crc32 = null } = file
@@ -231,7 +240,7 @@ export class UploadJournal {
           addMessage.run(fileRow, part, String(state.randomId))
           states[part] = state
         }
-        record.files.set(file, { id: fileRow, states })
+        record.files.set(file, { id: fileRow, states, pieces })
       }
     }
   }
@@ -244,6 +253,8 @@ export class UploadJournal {
         `delete from file where not is_planned
            and topic_id in (select id from topic where ${ofUpload})
            and not exists (select 1 from message
+             where file_id = file.id and status in ('sending', 'done'))
+           and not exists (select 1 from piece
              where file_id = file.id and status in ('sending', 'done'))`,
       )
       .run(uploadId)
@@ -313,15 +324,25 @@ export class UploadJournal {
           crc32: row['crc32'] === null ? null : Number(row['crc32']),
           isPlanned: row['is_planned'] === 1,
           messages: {},
+          pieces: [],
         }
         files.set(id, file)
         sourceOfTopic.get(topicId)?.files.push(file)
       }
-      file.messages[row['part'] as MessagePart] = {
-        status: row['status'] as MessageStatus,
-        randomId: BigInt(String(row['random_id'])),
-        afterId: row['after_id'] === null ? null : Number(row['after_id']),
-      }
+      file.messages[row['part'] as MessagePart] = readState(row)
+    }
+    const pieces = this.db.prepare(
+      `select piece.* from piece
+         join file on file.id = file_id
+         join topic on topic.id = topic_id
+         join source on source.id = source_id
+       where upload_id = ? order by file_id, number`,
+    )
+    for (const row of pieces.iterate(uploadId)) {
+      const { number, size } = row
+      files
+        .get(Number(row['file_id']))
+        ?.pieces.push({ ...readState(row), number: Number(number), size: Number(size) })
     }
     return [...sources.values()]
   }
@@ -363,8 +384,7 @@ export class KnownUpload {
   }
 }
 
-interface FileEntry {
-  id: number
+interface FileEntry extends Pick<KnownFile, 'id' | 'pieces'> {
   states: KnownFile['messages']
 }
 
@@ -447,6 +467,7 @@ export class UploadRecord {
       this.db
         .prepare('delete from caption where upload_id = ? and chat_topic_id = ?')
         .run(this.uploadId, chatTopicId)
+      const dropPieces = this.db.prepare('delete from piece where file_id = ?')
       const reset = this.db.prepare(
         `update message set status = 'waiting', random_id = ?, after_id = null, message_id = null
          where file_id = ? and part = ?`,
@@ -457,6 +478,8 @@ export class UploadRecord {
           reset.run(String(state.randomId), file.id, part)
           file.states[part] = state
         }
+        dropPieces.run(file.id)
+        file.pieces = []
       }
     })
     entry.chatTopicId = null
@@ -464,20 +487,90 @@ export class UploadRecord {
   }
 
   slotOf(file: TopicFile, part: MessagePart): MessageSlot {
-    const entry = this.files.get(file)
-    const state = entry?.states[part]
-    if (!entry || !state) throw new Error('The file is not in the plan that was written down')
-    const set = (next: MessageState, messageId: number | null = null) => {
-      this.db
-        .prepare(
-          `update message set status = ?, random_id = ?, after_id = ?, message_id = ?
-           where file_id = ? and part = ?`,
-        )
-        .run(next.status, String(next.randomId), next.afterId, messageId, entry.id, part)
-      entry.states[part] = next
-      return next
+    const entry = this.entryOf(file)
+    const state = entry.states[part]
+    if (!state) throw new Error('The file has no such message')
+    const update = this.db.prepare(
+      `update message set status = ?, random_id = ?, after_id = ?, message_id = ?
+       where file_id = ? and part = ?`,
+    )
+    return this.slot(
+      () => entry.states[part] ?? state,
+      (next, messageId) => {
+        update.run(next.status, String(next.randomId), next.afterId, messageId, entry.id, part)
+        entry.states[part] = next
+      },
+    )
+  }
+
+  /** Some of it may be in Telegram already, so it has to go on in the same pieces. */
+  isCut(file: TopicFile): boolean {
+    return this.entryOf(file).pieces.length > 0
+  }
+
+  /**
+   * Writes down how the file is cut and returns the sizes. A file that was cut before keeps its
+   * pieces: they have to fit those that are in Telegram.
+   */
+  cut(file: TopicFile, sizes: readonly number[]): number[] {
+    const entry = this.entryOf(file)
+    if (entry.pieces.length === 0) {
+      const pieces = [0, ...sizes].map((size, number) => ({ ...waitingState(), number, size }))
+      const add = this.db.prepare(
+        `insert into piece (file_id, number, size, status, random_id)
+         values (?, ?, ?, 'waiting', ?)`,
+      )
+      inTransaction(this.db, () => {
+        for (const { number, size, randomId } of pieces) {
+          add.run(entry.id, number, size, String(randomId))
+        }
+      })
+      entry.pieces = pieces
     }
-    const now = () => entry.states[part] ?? state
+    return entry.pieces.slice(1).map(({ size }) => size)
+  }
+
+  /** The message with one piece; number 0 is the note over them. */
+  pieceSlot(file: TopicFile, number: number): MessageSlot {
+    const entry = this.entryOf(file)
+    const piece = entry.pieces[number]
+    if (!piece) throw new Error('The file has no such piece')
+    const update = this.db.prepare(
+      `update piece set status = ?, random_id = ?, after_id = ?, message_id = ?
+       where file_id = ? and number = ?`,
+    )
+    return this.slot(
+      () => entry.pieces[number] ?? piece,
+      (next, messageId) => {
+        update.run(next.status, String(next.randomId), next.afterId, messageId, entry.id, number)
+        entry.pieces[number] = { ...piece, ...next }
+      },
+    )
+  }
+
+  /** Every piece is in Telegram, and so is the file. Throws when one of them is not. */
+  joinPieces(file: TopicFile): void {
+    const entry = this.entryOf(file)
+    const { pieces } = entry
+    const { main } = entry.states
+    if (!main || !isWhole(file, pieces)) throw new Error('Not every piece has arrived')
+    this.db
+      .prepare(`update message set status = 'done' where file_id = ? and part = 'main'`)
+      .run(entry.id)
+    entry.states.main = { ...main, status: 'done' }
+  }
+
+  private entryOf(file: TopicFile): FileEntry {
+    const entry = this.files.get(file)
+    if (!entry) throw new Error('The file is not in the plan that was written down')
+    return entry
+  }
+
+  /** `set` puts the state on the disk, with the number of the message when it is known. */
+  private slot(
+    now: () => MessageState,
+    set: (next: MessageState, messageId: number | null) => void,
+  ): MessageSlot {
     return {
       get state() {
         return now()
@@ -485,7 +578,9 @@ export class UploadRecord {
       start: (afterId) => {
         const { status, randomId } = now()
         const number = status === 'failed' ? newRandomId() : randomId
-        return set({ status: 'sending', randomId: number, afterId })
+        const next: MessageState = { status: 'sending', randomId: number, afterId }
+        set(next, null)
+        return next
       },
       confirm: (messageId) =>
         inTransaction(this.db, () => {
@@ -495,7 +590,7 @@ export class UploadRecord {
             .prepare('insert or ignore into arrived (chat_id, message_id) values (?, ?)')
             .run(this.chatId, messageId)
         }),
-      refuse: () => void set({ ...now(), status: 'failed' }),
+      refuse: () => set({ ...now(), status: 'failed' }, null),
     }
   }
 
@@ -581,6 +676,24 @@ export class UploadRecord {
 
 function dropEmptyUploads(db: DatabaseSync): void {
   db.exec('delete from upload where not exists (select 1 from source where upload_id = upload.id)')
+}
+
+/** The sizes are checked too: nothing may be taken for sent because of a wrong row. */
+function isWhole({ size }: FileStamp, pieces: readonly PieceState[]): boolean {
+  const parts = pieces.filter(({ number }) => number > 0)
+  return (
+    parts.length > 0 &&
+    parts.every(({ status }) => status === 'done') &&
+    parts.reduce((sum, part) => sum + part.size, 0) === size
+  )
+}
+
+function readState(row: Record<string, unknown>): MessageState {
+  return {
+    status: row['status'] as MessageStatus,
+    randomId: BigInt(String(row['random_id'])),
+    afterId: row['after_id'] === null ? null : Number(row['after_id']),
+  }
 }
 
 function waitingState(): MessageState {

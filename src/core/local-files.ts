@@ -1,4 +1,5 @@
 import { open, stat, type FileHandle } from 'node:fs/promises'
+import type { FilePart } from './file-parts'
 import type { FileContent } from './telegram'
 import type { FileProblem, FileStamp, TopicFile } from './types'
 
@@ -20,9 +21,15 @@ export interface OpenContent extends FileContent {
   close(): Promise<void>
 }
 
-/** Opens the file for sending. Reading fails when the file is not the one from the plan any more. */
-export async function openContent(file: LocalFile): Promise<OpenContent> {
-  const { name, size, diskPath } = file
+/**
+ * Opens the file, or one piece of it, for sending. Reading fails when the file is not the one from
+ * the plan any more.
+ */
+export async function openContent(
+  file: LocalFile,
+  { name, offset, size }: FilePart = { name: file.name, offset: 0, size: file.size },
+): Promise<OpenContent> {
+  const { diskPath } = file
   let handle: FileHandle
   try {
     handle = await open(diskPath, 'r')
@@ -49,7 +56,7 @@ export async function openContent(file: LocalFile): Promise<OpenContent> {
       const length = Math.min(into.length, size - position)
       if (length === 0) return 0
       try {
-        const { bytesRead } = await handle.read(into, 0, length, position)
+        const { bytesRead } = await handle.read(into, 0, length, offset + position)
         position += bytesRead
         // Somebody may write to the file while it is being sent.
         if (bytesRead === 0 || position === size) await check()

@@ -10,6 +10,7 @@ export const EMPTY_PLAN: PlanSummary = {
   sentFiles: 0,
   changed: [],
   missing: [],
+  split: [],
   skipped: [],
   warnings: [],
   leavesBehind: false,
