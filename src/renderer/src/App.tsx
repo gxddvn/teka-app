@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AccountState } from '../../core/types'
-import { texts } from '../../shared/texts'
+import type { Texts } from '../../shared/texts'
 import { ChatPicker } from './ChatPicker'
 import { ConnectScreen } from './ConnectScreen'
 import { ErrorNote } from './ErrorNote'
@@ -8,11 +8,12 @@ import { FinishedScreen } from './FinishedScreen'
 import { Glass } from './Glass'
 import { HomeScreen } from './HomeScreen'
 import { Icon } from './Icon'
+import { useTexts } from './language'
 import { MovingScreen } from './MovingScreen'
 import { PlanScreen } from './PlanScreen'
 import { NoSpaceScreen, PreparingScreen } from './PreparingScreen'
 import { useAccount, type Account } from './use-account'
-import { useChat } from './use-chat'
+import { useChat, type ChosenChat } from './use-chat'
 import { useFolder, type FolderState } from './use-folder'
 import { useWork, type Work } from './use-work'
 
@@ -93,6 +94,7 @@ interface WorkspaceProps {
 
 /** Everything that needs a working account. Remembers the chosen group from step to step. */
 function Workspace({ account, name, folder, work }: WorkspaceProps) {
+  const texts = useTexts()
   const chosen = useChat()
   const [isPicking, setPicking] = useState(false)
 
@@ -108,7 +110,7 @@ function Workspace({ account, name, folder, work }: WorkspaceProps) {
         <PlanScreen
           plan={work.state.plan}
           chat={chosen.ready}
-          error={work.error ?? findChatTrouble(chosen)}
+          error={work.error ?? findChatTrouble(chosen, texts)}
           onStart={work.begin}
           onBack={work.cancel}
         />
@@ -144,7 +146,7 @@ function Workspace({ account, name, folder, work }: WorkspaceProps) {
 }
 
 /** Why the plan cannot be sent to the group, although it could a moment ago. */
-function findChatTrouble({ error, obstacle }: ReturnType<typeof useChat>): string | null {
+function findChatTrouble({ error, obstacle }: ChosenChat, texts: Texts): string | null {
   return error ?? (obstacle && texts.chat.obstacles[obstacle])
 }
 

@@ -1,10 +1,13 @@
 import { readFile } from 'node:fs/promises'
+import { isLanguage, type Language } from '../shared/language'
 import { writePrivateFile } from './write-file'
 
 export interface Settings {
   lastFolder: string | null
   /** The Telegram group that was chosen last. */
   lastChatId: number | null
+  /** Null until somebody or something has chosen one. */
+  language: Language | null
 }
 
 /** Small JSON file in the app data folder. A missing or broken file gives the defaults. */
@@ -14,10 +17,11 @@ export class SettingsStore {
   constructor(private readonly file: string) {}
 
   async read(): Promise<Settings> {
-    const { lastFolder, lastChatId } = await this.readRaw()
+    const { lastFolder, lastChatId, language } = await this.readRaw()
     return {
       lastFolder: typeof lastFolder === 'string' ? lastFolder : null,
       lastChatId: Number.isSafeInteger(lastChatId) ? Number(lastChatId) : null,
+      language: isLanguage(language) ? language : null,
     }
   }
 

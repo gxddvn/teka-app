@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { UnfinishedUpload, WorkProblem } from '../../core/types'
-import { texts } from '../../shared/texts'
 import { DropZone } from './DropZone'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
 import { Icon, type IconName } from './Icon'
+import { useTexts } from './language'
 import type { ChosenChat } from './use-chat'
 import type { FolderState } from './use-folder'
 import { useUnfinished } from './use-unfinished'
@@ -36,6 +36,7 @@ export function HomeScreen({
   onStart,
   onGoOn,
 }: HomeScreenProps) {
+  const texts = useTexts()
   const contents = folder?.contents
   const isEmpty = contents ? contents.archives + contents.folders + contents.files === 0 : false
   const chat = telegram?.chosen.ready ?? null
@@ -123,6 +124,7 @@ interface UnfinishedProps {
 
 /** Stands above everything else: this is what the owner has most likely come back for. */
 function Unfinished({ upload, isReady, onGoOn }: UnfinishedProps) {
+  const texts = useTexts()
   const { chatTitle, fileCount, sentFiles } = upload
   return (
     <section className="pane pick" aria-label={texts.home.unfinished}>
@@ -139,6 +141,7 @@ function Unfinished({ upload, isReady, onGoOn }: UnfinishedProps) {
 }
 
 function ChatPick({ chosen, onPick }: { chosen: ChosenChat; onPick: () => void }) {
+  const texts = useTexts()
   const { loading, chat, error, obstacle } = chosen
   const trouble = error ?? (obstacle && texts.chat.obstacles[obstacle])
   if (loading) {
@@ -195,6 +198,7 @@ function Pick({ icon, label, title, note, trouble, isStatus = false, children }:
 }
 
 function Version() {
+  const texts = useTexts()
   const [version, setVersion] = useState<string | null>(null)
   useEffect(() => {
     // Only a small label: without it the app works the same.

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { FolderContents, FolderResult, WorkProblem } from '../../core/types'
 import type { TekaApi } from '../../shared/ipc'
-import { texts } from '../../shared/texts'
+import { uk as texts } from '../../shared/texts/uk'
 import { App } from './App'
 import { FAMILY_CHAT, installFakeApi, PHOTOS } from './testing/fake-api'
 

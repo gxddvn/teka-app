@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { SourceSummary, TopicSummary } from '../../core/types'
-import { texts } from '../../shared/texts'
+import { useTexts } from './language'
 
 interface SourceListProps {
   sources: SourceSummary[]
@@ -11,6 +11,7 @@ interface SourceListProps {
 
 /** What is sent, one pane for every archive or folder, with its topics inside. */
 export function SourceList({ sources, note, children }: SourceListProps) {
+  const texts = useTexts()
   return sources.map((source, index) => {
     const { kind, name, topics } = source
     const text = note?.(source, index)

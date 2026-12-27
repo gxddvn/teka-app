@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { build } from 'vite'
+import type { Language } from '../../shared/language'
 import type { FakeOptions } from '../fake-telegram'
 
 export interface LaunchOptions extends Pick<FakeOptions, 'forgetsNumbers' | 'hidesHistory'> {
@@ -14,6 +15,8 @@ export interface LaunchOptions extends Pick<FakeOptions, 'forgetsNumbers' | 'hid
   cancelAt: number
   /** So many answers to messages never arrive. */
   lostAnswers: number
+  /** Every launch may have its own: the owner has changed it in between. */
+  language: Language
 }
 
 /** Here Node finds the packages of the project. Its own for every run, as two may go at once. */

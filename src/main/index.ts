@@ -8,6 +8,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   nativeTheme,
   Notification,
   powerMonitor,
@@ -20,7 +21,8 @@ import { DONE_FOLDER } from '../core/names'
 import { openStateDb } from '../core/state-db'
 import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
-import { texts, type StopQuestion } from '../shared/texts'
+import { LANGUAGES } from '../shared/language'
+import { TEXTS, type StopQuestion } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
@@ -32,12 +34,15 @@ import {
   oneAbsolutePath,
   integerAndFlag,
   oneInteger,
+  oneLanguage,
   oneText,
   registerIpc,
   sendToWindows,
   twoTexts,
 } from './ipc'
+import { LanguageService } from './language-service'
 import { LogFile } from './log-file'
+import { menuTemplate } from './menu'
 import { makePhotoPreview } from './photo-preview'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
@@ -51,7 +56,9 @@ import { createMainWindow } from './window'
 import { WorkService } from './work-service'
 import { WorkWatch, type OwnerMessage } from './work-watch'
 
-app.setName(texts.appName)
+/** The same in every language. */
+const { appName } = TEXTS.en
+app.setName(appName)
 // The window is always light, so the system dialogs over it are light too.
 nativeTheme.themeSource = 'light'
 
@@ -105,7 +112,18 @@ const cipher: Cipher = {
   },
 }
 
-const settings = new SettingsStore(dataFile('settings.json'))
+const settingsFile = dataFile('settings.json')
+const keyFile = dataFile('telegram-key.bin')
+const settings = new SettingsStore(settingsFile)
+
+const language = new LanguageService({
+  settings,
+  isSetUp: () => existsSync(settingsFile) || existsSync(keyFile),
+  systemLanguages: () => app.getPreferredSystemLanguages(),
+  onChange: (texts) =>
+    Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(texts, !app.isPackaged))),
+  log,
+})
 
 const folders = new FolderService({ settings, pickFolder })
 
@@ -116,7 +134,7 @@ const connect: Connect = (key, savedSession) =>
   })
 
 const account = new AccountService({
-  keys: new AppKeyStore(new SecretFile(dataFile('telegram-key.bin'), cipher)),
+  keys: new AppKeyStore(new SecretFile(keyFile, cipher)),
   session: new SecretFile(dataFile('telegram-session.bin'), cipher),
   connect: demo?.connect ?? connect,
   onChange: (state) => {
@@ -150,6 +168,7 @@ const watch = new WorkWatch({
   // Asked only at the end of the work, the question would hide the first notification.
   prepareToNotify: () => void Notification.isSupported(),
   notify: showNotification,
+  texts: () => language.texts(),
 })
 
 const work = new WorkService({
@@ -169,7 +188,11 @@ const work = new WorkService({
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
-  describeParts: texts.inTopic.parts,
+  // The owner may have changed the language after an attempt that got through without an answer.
+  describeParts: (file) => ({
+    text: language.texts().inTopic.parts(file),
+    variants: LANGUAGES.map((name) => TEXTS[name].inTopic.parts(file)),
+  }),
   messageGap: MESSAGE_GAP_MS,
   onChange: (state) => {
     stateLog.work(state)
@@ -182,7 +205,7 @@ const work = new WorkService({
 const closeGuard = new CloseGuard({
   isIdle: () => work.isIdle(),
   isMoving: () => work.isMoving(),
-  confirm: () => ask(texts.moving.closing),
+  confirm: () => ask(language.texts().moving.closing),
   stop: () => work.stop(),
   quit: () => app.quit(),
 })
@@ -195,6 +218,8 @@ registerIpc(
   {
     'app:info': { parse: noArgs, handle: () => ({ version: app.getVersion() }) },
     'app:show-log': { parse: noArgs, handle: () => shell.showItemInFolder(log.path) },
+    'app:language': { parse: noArgs, handle: () => language.current() },
+    'app:set-language': { parse: oneLanguage, handle: (name) => language.change(name) },
     'folder:choose': { parse: noArgs, handle: () => folders.choose() },
     'folder:open': { parse: oneAbsolutePath, handle: (path) => folders.open(path) },
     'folder:last': { parse: noArgs, handle: () => folders.last() },
@@ -224,7 +249,7 @@ registerIpc(
     'work:resume': { parse: noArgs, handle: () => work.resume() },
     'work:abandon': {
       parse: noArgs,
-      handle: () => work.abandon(() => ask(texts.moving.cancelling)),
+      handle: () => work.abandon(() => ask(language.texts().moving.cancelling)),
     },
     'work:retry': { parse: noArgs, handle: () => work.retry() },
     'work:show-folder': { parse: noArgs, handle: showWorkFolder },
@@ -245,16 +270,17 @@ void app.whenReady().then(async () => {
   denyPermissions(session.defaultSession)
   powerMonitor.on('suspend', () => log.note('The Mac falls asleep'))
   powerMonitor.on('resume', () => log.note('The Mac has woken up'))
+  void language.start()
   work.start()
   // The Keychain answers only after the app is ready.
   void account.start()
-  await createMainWindow(appUrl, closeGuard)
+  await createMainWindow(appName, appUrl, closeGuard)
 })
 
 /** Brings the only window to the front, wherever it is, or makes a new one. */
 function showWindow(): void {
   const [window] = BrowserWindow.getAllWindows()
-  if (!window) return void createMainWindow(appUrl, closeGuard)
+  if (!window) return void createMainWindow(appName, appUrl, closeGuard)
   if (window.isMinimized()) window.restore()
   window.show()
   app.focus({ steal: true })
@@ -296,9 +322,10 @@ async function ask({ question, detail, keep, stop }: StopQuestion): Promise<bool
 }
 
 async function pickFolder(startIn: string | null): Promise<string | null> {
+  const { folder } = language.texts()
   const options: Electron.OpenDialogOptions = {
-    message: texts.folder.dialogMessage,
-    buttonLabel: texts.folder.dialogButton,
+    message: folder.dialogMessage,
+    buttonLabel: folder.dialogButton,
     properties: ['openDirectory'],
     ...(startIn === null ? {} : { defaultPath: startIn }),
   }

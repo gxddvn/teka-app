@@ -7,6 +7,8 @@ import { UploadJournal } from '../../core/upload-journal'
 import { uploadRules } from '../../core/upload-rules'
 import { UnpackRecordFile } from '../../main/unpack-record'
 import { WorkService } from '../../main/work-service'
+import { LANGUAGES } from '../../shared/language'
+import { TEXTS } from '../../shared/texts'
 import { openTelegramOnDisk } from '../telegram-on-disk'
 import { installKillSwitch } from './kill-switch'
 import { skipFlushing } from './skip-flushing'
@@ -17,7 +19,7 @@ import type { LaunchOptions } from './launch'
  * in the folder. A process of its own, because it is going to be killed.
  */
 const options = JSON.parse(process.argv[2] ?? '') as LaunchOptions
-const { world, chatId, killAt, cancelAt, lostAnswers, ...server } = options
+const { world, chatId, killAt, cancelAt, lostAnswers, language, ...server } = options
 const root = join(world, 'root')
 const { telegram } = openTelegramOnDisk(join(world, 'telegram.json'), server)
 for (let count = 0; count < lostAnswers; count += 1) telegram.loseNextAnswer('send')
@@ -44,7 +46,10 @@ const work = new WorkService({
   journal: () => journal,
   makePreview: () => Promise.resolve(new Uint8Array([1, 2, 3])),
   makeThumbnail: () => Promise.resolve(null),
-  describeParts: ({ name, size, parts }) => `${name}: ${String(size)} / ${String(parts)}`,
+  describeParts: (file) => ({
+    text: TEXTS[language].inTopic.parts(file),
+    variants: LANGUAGES.map((name) => TEXTS[name].inTopic.parts(file)),
+  }),
   pause: () => Promise.resolve(),
   onChange: (state) => onState(state),
   log: { note: () => undefined, problem: () => undefined },

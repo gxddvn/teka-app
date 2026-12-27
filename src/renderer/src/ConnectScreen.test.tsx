@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { AccountState, AppKeyProblem, SignInProblem } from '../../core/types'
 import type { TekaApi } from '../../shared/ipc'
 import { links } from '../../shared/links'
-import { texts } from '../../shared/texts'
+import { uk as texts } from '../../shared/texts/uk'
 import { App } from './App'
 import { installFakeApi, SIGNED_IN } from './testing/fake-api'
 

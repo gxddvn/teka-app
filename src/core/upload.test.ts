@@ -3,6 +3,8 @@ import { appendFile, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, test, vi } from 'vitest'
+import { LANGUAGES, type Language } from '../shared/language'
+import { TEXTS } from '../shared/texts'
 import { FakeCloud } from '../testing/fake-cloud'
 import { FakeTelegram } from '../testing/fake-telegram'
 import { buildMovie } from '../testing/movie'
@@ -70,7 +72,10 @@ async function setup(
         makeThumbnail: () => Promise.resolve(null),
         cloud,
         partSize: rules.partSize,
-        describeParts: ({ name, size, parts }) => `${name}: ${size} / ${parts}`,
+        describeParts: ({ name, size, parts }) => ({
+          text: `${name}: ${size} / ${parts}`,
+          variants: [],
+        }),
         onProgress: (state) => progress.push(state),
         pause: (ms) => {
           pauses.push(ms)
@@ -393,6 +398,72 @@ describe('a file over the limit', () => {
       },
     })
     expect(topic('А')).toEqual([NOTE, ...NAMES, 'я.txt'])
+  })
+
+  describe('and the owner changes the language during a break', () => {
+    const inLanguage = (name: Language): Pick<UploadDeps, 'describeParts'> => ({
+      describeParts: (file) => ({
+        text: TEXTS[name].inTopic.parts(file),
+        variants: LANGUAGES.map((other) => TEXTS[other].inTopic.parts(file)),
+      }),
+    })
+    const noteIn = (name: Language) =>
+      TEXTS[name].inTopic.parts({ name: 'а.bin', size: 14, parts: 4 })
+
+    /** The app dies when the message is in Telegram, and only the answer is on its way. */
+    const dieAfterMessage = (telegram: FakeTelegram, number: number) => {
+      const controller = new AbortController()
+      let count = 0
+      const deps: Partial<UploadDeps> = {
+        onMessage: () => {
+          count += 1
+          if (count === number) telegram.loseNextAnswer('send')
+        },
+        pause: (_ms, signal) => {
+          controller.abort()
+          return Promise.reject(signal.reason as Error)
+        },
+      }
+      return { deps, signal: controller.signal }
+    }
+
+    test.each<[Language, Language, string]>([
+      ['uk', 'en', 'has forgotten the numbers of messages'],
+      ['en', 'uk', 'has forgotten the numbers of messages'],
+      ['uk', 'en', 'remembers the numbers'],
+    ])('the note in %s is not repeated in %s when Telegram %s', async (before, after, server) => {
+      const { upload, telegram, topic, inRoot } = await start()
+      const { deps, signal } = dieAfterMessage(telegram, 1)
+      await expect(upload({ ...deps, ...inLanguage(before) }, signal)).rejects.toThrow()
+      expect(topic('А')).toEqual([noteIn(before)])
+
+      if (server !== 'remembers the numbers') telegram.forgetRandomIds()
+      await expect(upload(inLanguage(after))).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+      expect(topic('А')).toEqual([noteIn(before), ...NAMES, 'я.txt'])
+      await expect(inRoot()).resolves.toEqual([])
+    })
+
+    test.each([2, 3, 4, 5, 6])('nothing goes twice after a break at message %i', async (number) => {
+      const { upload, telegram, topic, inRoot } = await start()
+      const { deps, signal } = dieAfterMessage(telegram, number)
+      await expect(upload({ ...deps, ...inLanguage('uk') }, signal)).rejects.toThrow()
+      telegram.forgetRandomIds()
+      await expect(upload(inLanguage('en'))).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+      expect(topic('А')).toEqual([noteIn('uk'), ...NAMES, 'я.txt'])
+      await expect(inRoot()).resolves.toEqual([])
+    })
+
+    test('a note that has not arrived goes in the new language', async () => {
+      const { upload, telegram, topic } = await start()
+      const { deps, signal } = dieAfterMessage(telegram, 1)
+      const fail = () => telegram.failNext('send', new ConnectionLostError())
+      await expect(
+        upload({ ...deps, ...inLanguage('uk'), onMessage: fail }, signal),
+      ).rejects.toThrow()
+      expect(topic('А')).toEqual([])
+      await upload(inLanguage('en'))
+      expect(topic('А')).toEqual([noteIn('en'), ...NAMES, 'я.txt'])
+    })
   })
 
   test('goes even when Telegram does not take the note', async () => {

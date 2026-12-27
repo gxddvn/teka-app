@@ -14,6 +14,8 @@ files:
   - '!node_modules/better-sqlite3/{deps,src}/**'
 # Nothing here is compiled for Electron, see `allowBuilds` in pnpm-workspace.yaml.
 npmRebuild: false
+extraResources:
+  - { from: build/locales, to: . }
 
 mac:
   icon: build/Teka.icon
@@ -28,12 +30,13 @@ mac:
   hardenedRuntime: false
   gatekeeperAssess: false
   extendInfo:
-    # macOS shows these when it asks whether the app may open the folder of the owner.
-    NSDesktopFolderUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
-    NSDocumentsFolderUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
-    NSDownloadsFolderUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
-    NSRemovableVolumesUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
-    NSNetworkVolumesUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
+    # macOS shows these when it asks whether the app may open the folder of the owner. It takes the
+    # words in the language of the Mac from build/locales, and these when it has no such language.
+    NSDesktopFolderUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSDocumentsFolderUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSDownloadsFolderUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSRemovableVolumesUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
+    NSNetworkVolumesUsageDescription: Teka reads the folder you have chosen to move its files to Telegram.
 
 dmg:
   title: Teka

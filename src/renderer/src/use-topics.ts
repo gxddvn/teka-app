@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PlanSummary, TopicListResult } from '../../core/types'
 import { topicMatcher, type TopicTarget } from '../../core/topic-match'
-import { texts } from '../../shared/texts'
+import { useTexts } from './language'
 
 export interface PlanTargets {
   /** Where each topic of the plan goes; null while it is not known. */
@@ -22,6 +22,7 @@ interface Answer {
 
 /** Compares the plan with the topics of the chat. */
 export function useTopics(chatId: number | null, plan: PlanSummary | null): PlanTargets {
+  const texts = useTexts()
   const [attempt, setAttempt] = useState(0)
   const [answer, setAnswer] = useState<Answer | null>(null)
 

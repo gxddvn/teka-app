@@ -1,10 +1,10 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { AccountState, QrCode } from '../../core/types'
-import { texts } from '../../shared/texts'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
 import { KeyForm } from './KeyForm'
+import { useTexts } from './language'
 import type { Account } from './use-account'
 
 interface ConnectScreenProps {
@@ -14,6 +14,7 @@ interface ConnectScreenProps {
 
 /** Everything between the first launch and a working account, one step at a time. */
 export function ConnectScreen({ state, account }: ConnectScreenProps) {
+  const texts = useTexts()
   switch (state.step) {
     case 'key':
       return (
@@ -89,6 +90,7 @@ function Connect({ icon = <Icon name="plane" />, error, children }: ConnectProps
 }
 
 function Cancel({ account }: { account: Account }) {
+  const texts = useTexts()
   return (
     <div className="actions">
       <button type="button" onClick={account.cancelSignIn}>
@@ -100,6 +102,7 @@ function Cancel({ account }: { account: Account }) {
 
 /** Always dark on white: phones do not read inverted codes well. */
 function QrImage({ code: { size, path } }: { code: QrCode }) {
+  const texts = useTexts()
   return (
     <svg
       className="qr"
@@ -119,6 +122,7 @@ interface PasswordFormProps {
 }
 
 function PasswordForm({ state: { hint, wrong, checking }, account }: PasswordFormProps) {
+  const texts = useTexts()
   const [password, setPassword] = useState('')
   const problemId = useId()
   return (

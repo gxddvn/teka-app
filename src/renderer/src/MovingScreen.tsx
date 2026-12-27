@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SourceOutcome, TopicSummary, UploadWait, WorkState } from '../../core/types'
-import { texts } from '../../shared/texts'
+import type { Texts } from '../../shared/texts'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
+import { useTexts } from './language'
 import { SourceList } from './SourceList'
 
 interface MovingScreenProps {
@@ -15,6 +16,7 @@ interface MovingScreenProps {
 
 /** Files are on their way: the vessel fills up, and so does the tube of every topic. */
 export function MovingScreen(props: MovingScreenProps) {
+  const texts = useTexts()
   const { state, error, onPause, onResume, onCancel } = props
   const { sources, progress, isPaused } = state
   const { fileCount, size, done, current, wait, pace } = progress
@@ -39,7 +41,7 @@ export function MovingScreen(props: MovingScreenProps) {
       <div className="fill">
         <SourceList
           sources={sources}
-          note={(_source, index) => describeOutcome(progress.sources[index] ?? null)}
+          note={(_source, index) => describeOutcome(progress.sources[index] ?? null, texts)}
         >
           {(topic) => (
             <Tube
@@ -84,7 +86,7 @@ export function MovingScreen(props: MovingScreenProps) {
   )
 }
 
-function describeOutcome(outcome: SourceOutcome | null): string | null {
+function describeOutcome(outcome: SourceOutcome | null, texts: Texts): string | null {
   if (!outcome) return null
   return outcome.moved ? texts.finished.outcomes.moved : texts.finished.stays[outcome.reason]
 }
@@ -96,6 +98,7 @@ interface TubeProps {
 }
 
 function Tube({ topic: { title, fileCount, size }, done, isCurrent }: TubeProps) {
+  const texts = useTexts()
   const tube = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // The work goes from the bottom up, so the busy topic may be out of sight.
@@ -120,12 +123,14 @@ function Tube({ topic: { title, fileCount, size }, done, isCurrent }: TubeProps)
 type TelegramWait = Exclude<UploadWait, { reason: 'icloud' }>
 
 function Wait({ wait: { reason, until } }: { wait: TelegramWait }) {
+  const texts = useTexts()
   if (until !== null) return <Countdown key={until} reason={reason} until={until} />
   return <p role="status">{texts.moving.offline}</p>
 }
 
 /** Counts down to the moment when the upload goes on. */
 function Countdown({ reason, until }: { reason: TelegramWait['reason']; until: number }) {
+  const texts = useTexts()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 250)

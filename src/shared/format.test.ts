@@ -1,34 +1,30 @@
 import { expect, test } from 'vitest'
-import { formatCount, formatDuration, formatSize, formatTimeLeft } from './format'
+import { formatDuration } from './format'
+import { en } from './texts/en'
+import { uk } from './texts/uk'
 
 /** `Intl` separates thousands with a non-breaking space; plain spaces read better in a test. */
 const plain = (text: string) => text.replace(/\s/g, ' ')
 
 test.each([
-  [0, '0 файлів'],
-  [1, '1 файл'],
-  [2, '2 файли'],
-  [5, '5 файлів'],
-  [11, '11 файлів'],
-  [21, '21 файл'],
-  [112, '112 файлів'],
-  [12345, '12 345 файлів'],
-])('formatCount(%i) → %s', (count, expected) => {
-  expect(plain(formatCount(count, ['файл', 'файли', 'файлів']))).toBe(expected)
+  [0, '0 Б', '0 B'],
+  [999, '999 Б', '999 B'],
+  [1000, '1 КБ', '1 KB'],
+  [15_400, '15 КБ', '15 KB'],
+  [999_999, '1 МБ', '1 MB'],
+  [1_550_000, '1,6 МБ', '1.6 MB'],
+  [5_600_000_000, '5,6 ГБ', '5.6 GB'],
+  [2_097_152_000, '2,1 ГБ', '2.1 GB'],
+  [1_200_000_000_000, '1,2 ТБ', '1.2 TB'],
+  [12_345e12, '12 345 ТБ', '12,345 TB'],
+])('a size of %i bytes → %s, %s', (bytes, ukrainian, english) => {
+  expect(plain(uk.size(bytes))).toBe(ukrainian)
+  expect(plain(en.size(bytes))).toBe(english)
 })
 
-test.each([
-  [0, '0 Б'],
-  [999, '999 Б'],
-  [1000, '1 КБ'],
-  [15_400, '15 КБ'],
-  [999_999, '1 МБ'],
-  [1_550_000, '1,6 МБ'],
-  [5_600_000_000, '5,6 ГБ'],
-  [2_097_152_000, '2,1 ГБ'],
-  [1_200_000_000_000, '1,2 ТБ'],
-])('formatSize(%i) → %s', (bytes, expected) => {
-  expect(plain(formatSize(bytes))).toBe(expected)
+test('thousands are written as everybody writes them', () => {
+  expect(plain(uk.plan.files(12_345))).toBe('12 345 файлів')
+  expect(en.plan.files(12_345)).toBe('12,345 files')
 })
 
 test.each([
@@ -43,14 +39,16 @@ test.each([
 })
 
 test.each([
-  [0, 'менше хвилини'],
-  [60, 'менше хвилини'],
-  [61, 'приблизно 2 хв'],
-  [3540, 'приблизно 59 хв'],
-  [3541, 'приблизно 1 год'],
-  [7700, 'приблизно 2 год 10 хв'],
-  [86_340, 'приблизно 1 д'],
-  [97_000, 'приблизно 1 д 3 год'],
-])('formatTimeLeft(%i) → %s', (seconds, expected) => {
-  expect(formatTimeLeft(seconds)).toBe(expected)
+  [0, 'менше хвилини', 'less than a minute'],
+  [60, 'менше хвилини', 'less than a minute'],
+  [61, 'приблизно 2 хв', 'about 2 min'],
+  [3540, 'приблизно 59 хв', 'about 59 min'],
+  [3541, 'приблизно 1 год', 'about 1 h'],
+  [7700, 'приблизно 2 год 10 хв', 'about 2 h 10 min'],
+  [86_340, 'приблизно 1 д', 'about 1 d'],
+  [97_000, 'приблизно 1 д 3 год', 'about 1 d 3 h'],
+])('%i seconds left → %s, %s', (secondsLeft, ukrainian, english) => {
+  const pace = { bytesPerSecond: 0, secondsLeft }
+  expect(uk.moving.pace(pace)).toBe(`0 Б/с, лишилося ${ukrainian}`)
+  expect(en.moving.pace(pace)).toBe(`0 B/s, ${english} left`)
 })

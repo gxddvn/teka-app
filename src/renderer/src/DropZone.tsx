@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { texts } from '../../shared/texts'
+import { useTexts } from './language'
 
 interface DropZoneProps {
   onDrop: (files: readonly File[]) => void
@@ -8,6 +8,7 @@ interface DropZoneProps {
 
 /** The whole window accepts a folder, so the owner does not have to aim. */
 export function DropZone({ onDrop, children }: DropZoneProps) {
+  const texts = useTexts()
   const [active, setActive] = useState(false)
   // Enter and leave also fire for every child element, so count the depth.
   const depth = useRef(0)

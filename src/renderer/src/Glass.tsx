@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { LanguageSwitch } from './language'
 
 interface GlassProps {
   /** What stands inside the vessel. */
@@ -26,6 +27,7 @@ export function Glass({ inside, level = 0, mark, calm = false, children }: Glass
         <div className="inside">{inside}</div>
       </section>
       <main className={calm ? 'side calm' : 'side'}>{children}</main>
+      <LanguageSwitch />
     </div>
   )
 }

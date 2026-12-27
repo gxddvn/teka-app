@@ -1,5 +1,5 @@
 import type { WorkState } from '../core/types'
-import { texts } from '../shared/texts'
+import type { Texts } from '../shared/texts'
 import { resultOf } from '../shared/work-result'
 
 export interface OwnerMessage {
@@ -15,6 +15,8 @@ export interface WorkWatchDeps {
   /** Called when the work begins: the owner is still here to allow notifications. */
   prepareToNotify: () => void
   notify: (message: OwnerMessage) => void
+  /** In the language that the owner has chosen by now. */
+  texts: () => Texts
 }
 
 /**
@@ -39,14 +41,14 @@ export class WorkWatch {
     }
 
     if (isBusy && !this.wasBusy) this.deps.prepareToNotify()
-    const message = this.wasBusy && !isBusy ? toMessage(state) : null
+    const message = this.wasBusy && !isBusy ? toMessage(state, this.deps.texts()) : null
     this.wasBusy = isBusy
     if (message && !this.deps.isWatched()) this.deps.notify(message)
   }
 }
 
 /** Numbers and reasons only: a notification is seen by everybody who passes by the screen. */
-function toMessage(state: WorkState): OwnerMessage | null {
+function toMessage(state: WorkState, texts: Texts): OwnerMessage | null {
   switch (state.step) {
     case 'finished': {
       const { plan, report } = state

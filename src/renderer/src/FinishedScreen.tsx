@@ -1,10 +1,10 @@
 import type { SourceOutcome, SourceSummary, UploadReport, WorkState } from '../../core/types'
-import { texts } from '../../shared/texts'
 import { resultOf } from '../../shared/work-result'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
 import { IssueList } from './IssueList'
+import { useTexts } from './language'
 import { PlanIssues } from './PlanIssues'
 
 interface FinishedScreenProps {
@@ -19,6 +19,7 @@ interface FinishedScreenProps {
 
 /** What has got to Telegram, what has not, and what can be done about it. */
 export function FinishedScreen(props: FinishedScreenProps) {
+  const texts = useTexts()
   const { state, error, isSignedIn, onSignIn, onRetry, onShowFolder, onClose } = props
   const { plan, progress, report } = state
   const { sources: outcomes } = progress
@@ -97,7 +98,7 @@ interface OutcomeProps {
 }
 
 function Outcome({ source: { name }, outcome }: OutcomeProps) {
-  const { outcomes, stays } = texts.finished
+  const { outcomes, stays } = useTexts().finished
   return (
     <li className={outcome?.moved ? 'moved' : 'stays'}>
       <b>{name}</b>
@@ -109,6 +110,7 @@ function Outcome({ source: { name }, outcome }: OutcomeProps) {
 }
 
 function ReportLists({ report }: { report: UploadReport }) {
+  const texts = useTexts()
   const { failed, waiting, changed, withoutPreview, withoutCaption } = report
   return (
     <>

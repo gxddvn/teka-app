@@ -138,6 +138,16 @@ export async function refreshPlan(
   return { ...plan, sources }
 }
 
+/** What stands over the pieces in the topic: whose they are and how to put them together. */
+export interface PartsNote {
+  text: string
+  /**
+   * The same note in every language of the app. After a break the owner may have changed it, and
+   * the note that has already arrived must not be sent for the second time in another one.
+   */
+  variants: readonly string[]
+}
+
 export interface UploadDeps extends Pick<
   FileLoaderDeps,
   'makePreview' | 'makeThumbnail' | 'cloud'
@@ -156,8 +166,7 @@ export interface UploadDeps extends Pick<
   onTrouble?: (error: unknown) => void
   /** How big the pieces of a file over the limit are. */
   partSize: number
-  /** What stands over the pieces in the topic: whose they are and how to put them together. */
-  describeParts: (file: { name: string; size: number; parts: number }) => string
+  describeParts: (file: { name: string; size: number; parts: number }) => PartsNote
   /** Called when something is over. Only for the log. */
   onPhase?: (phase: UploadPhase, ms: number) => void
   /** Called on every change; a copy that the receiver may keep. */
@@ -514,10 +523,11 @@ class Uploader {
     const { name, size } = file
     const sizes = this.record.cut(file, partSizes(size, this.deps.partSize))
     const note = this.deps.describeParts({ name, size, parts: sizes.length })
-    const text = { kind: 'text' as const, text: shortenText(note, MAX_TEXT_LENGTH) }
+    const text = textContent(note.text)
+    const variants = note.variants.map(textContent)
     const noteSlot = this.record.pieceSlot(file, 0)
     // The bytes matter more than the note, so they go without it when Telegram does not take it.
-    if (!(await this.hasArrived(topicId, noteSlot, text))) {
+    if (!(await this.hasArrived(topicId, noteSlot, text, ...variants))) {
       await this.trySend(topicId, noteSlot, text)
     }
     for (const [index, part] of nameParts(name, sizes).entries()) {
@@ -607,14 +617,17 @@ class Uploader {
     }
   }
 
-  /** The message is in Telegram; asks about it only when that is not known for sure. */
+  /**
+   * The message is in Telegram; asks about it only when that is not known for sure. Several looks
+   * are for a message that an earlier attempt may have sent in another form.
+   */
   private async hasArrived(
     topicId: number,
     slot: MessageSlot,
-    look: TopicMessage['content'],
+    ...looks: TopicMessage['content'][]
   ): Promise<boolean> {
     const { status } = slot.state
-    if (status === 'sending') return this.persist(() => this.findArrived(topicId, slot, look))
+    if (status === 'sending') return this.persist(() => this.findArrived(topicId, slot, ...looks))
     return status === 'done'
   }
 
@@ -626,7 +639,7 @@ class Uploader {
   private async findArrived(
     topicId: number,
     slot: MessageSlot,
-    look: TopicMessage['content'],
+    ...looks: TopicMessage['content'][]
   ): Promise<boolean> {
     const { signal } = this
     const messages = await this.deps.telegram
@@ -634,7 +647,8 @@ class Uploader {
       // Not worse than without this look: the number still protects from a second message.
       .catch(nullIfRefused)
     const found = messages?.find(
-      ({ id, isMine, content }) => isMine && looksLike(content, look) && !this.record.isTaken(id),
+      ({ id, isMine, content }) =>
+        isMine && looks.some((look) => looksLike(content, look)) && !this.record.isTaken(id),
     )
     if (!found) return false
     slot.confirm(found.id)
@@ -757,6 +771,10 @@ class Uploader {
 /** The server keeps an uploaded file only for a while, and a break may be longer than that. */
 function isUploadLost(error: unknown): boolean {
   return error instanceof TelegramRefusal && error.code.startsWith('FILE_PART')
+}
+
+function textContent(text: string): Extract<OutgoingContent, { kind: 'text' }> {
+  return { kind: 'text', text: shortenText(text, MAX_TEXT_LENGTH) }
 }
 
 function nullIfRefused(error: unknown): null {

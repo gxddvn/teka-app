@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { TelegramChat } from '../../core/telegram'
 import type { ChatListResult } from '../../core/types'
-import { texts } from '../../shared/texts'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
+import { useTexts } from './language'
 
 interface ChatPickerProps {
   onPick: (chatId: number) => void
@@ -15,6 +15,7 @@ type Listing = ChatListResult | 'loading' | 'crashed'
 
 /** Groups that the owner has created, with a search by name. */
 export function ChatPicker({ onPick, onBack }: ChatPickerProps) {
+  const texts = useTexts()
   const [attempt, setAttempt] = useState(0)
   const [listing, setListing] = useState<Listing>('loading')
   const [query, setQuery] = useState('')
@@ -88,6 +89,7 @@ interface ChatListProps {
 }
 
 function ChatList({ chats, query, onPick }: ChatListProps) {
+  const texts = useTexts()
   const wanted = toSearchKey(query)
   const found = chats.filter(({ title }) => toSearchKey(title).includes(wanted))
   if (found.length === 0) {

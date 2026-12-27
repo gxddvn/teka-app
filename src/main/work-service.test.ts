@@ -62,7 +62,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     journal: () => journal,
     makePreview: () => Promise.resolve(new Uint8Array([1])),
     makeThumbnail: () => Promise.resolve(null),
-    describeParts: ({ name, parts }) => `${name}: ${parts}`,
+    describeParts: ({ name, parts }) => ({ text: `${name}: ${parts}`, variants: [] }),
     pause: () => Promise.resolve(),
     onChange: (state) => states.push(state),
     log,

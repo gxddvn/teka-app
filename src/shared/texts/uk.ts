@@ -14,19 +14,37 @@ import type {
   UploadWait,
   WarningReason,
   WorkProblem,
-} from '../core/types'
-import { joinCommand } from '../core/file-parts'
-import type { TopicTarget } from '../core/topic-match'
-import {
-  formatCount,
-  formatDuration,
-  formatNumber,
-  formatSize,
-  formatTimeLeft,
-  plural,
-  type PluralForms,
-} from './format'
-import type { WorkResult } from './work-result'
+} from '../../core/types'
+import { joinCommand } from '../../core/file-parts'
+import type { TopicTarget } from '../../core/topic-match'
+import { formatDuration, numberFormat } from '../format'
+import type { WorkResult } from '../work-result'
+import type { StopQuestion } from './types'
+
+const plurals = new Intl.PluralRules('uk')
+
+/** For 1, 2–4 and 5+: «1 файл», «2 файли», «5 файлів». */
+type PluralForms = readonly [one: string, few: string, many: string]
+
+/** Only the word, for a number that stands apart. */
+function plural(count: number, [one, few, many]: PluralForms): string {
+  const rule = plurals.select(count)
+  return rule === 'one' ? one : rule === 'few' ? few : many
+}
+
+const format = numberFormat({
+  locale: 'uk',
+  units: ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'],
+  lessThanMinute: 'менше хвилини',
+  about: (time) => `приблизно ${time}`,
+  minutes: 'хв',
+  hours: 'год',
+  days: 'д',
+})
+
+function formatCount(count: number, forms: PluralForms): string {
+  return `${format.number(count)} ${plural(count, forms)}`
+}
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
 
@@ -61,16 +79,12 @@ function joinWords(parts: string[]): string {
   return parts.length < 2 ? last : `${parts.slice(0, -1).join(', ')} й ${last}`
 }
 
-export interface StopQuestion {
-  question: string
-  detail: string
-  keep: string
-  stop: string
-}
-
-/** Every text the owner sees lives here. */
-export const texts = {
+/** Every text the owner sees, in Ukrainian. `en.ts` says the same in English. */
+export const uk = {
   appName: 'Teka',
+  language: 'Мова',
+  /** The language by its own name, so it is found from any other one. */
+  languageName: 'Українська',
   version: (version: string) => `Teka ${version}`,
   log: 'Журнал',
   logHint: 'Що й коли робила Teka: без назв файлів і без паролів. Лежить лише на цьому Mac.',
@@ -202,7 +216,7 @@ export const texts = {
     unfinishedFiles: (sent: number, total: number) => {
       if (sent === total) return 'Усе вже в Telegram, лишилося перенести його в _done'
       const left = `Лишилося надіслати ${formatCount(total - sent, FILES)}`
-      return sent === 0 ? left : `${left}, ще ${formatNumber(sent)} уже в Telegram`
+      return sent === 0 ? left : `${left}, ще ${format.number(sent)} уже в Telegram`
     },
     goOn: 'Продовжити',
     remembers:
@@ -226,7 +240,7 @@ export const texts = {
       unpacking: (archive) => `Розпаковую «${archive}»`,
       comparing: () => 'Звіряю з тим, що вже в Telegram…',
     } satisfies Record<PrepareProgress['stage'], (archive: string) => string>,
-    bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
+    bytes: (done: number, total: number) => `${format.size(done)} з ${format.size(total)}`,
     cancel: 'Скасувати',
   },
   noSpace: {
@@ -234,30 +248,30 @@ export const texts = {
     text: ({ need, free, cloudSize }: { need: number; free: number; cloudSize: number }) => {
       const what =
         cloudSize > 0
-          ? `Щоб розпакувати архіви й завантажити файли з iCloud (${formatSize(cloudSize)}), потрібно`
+          ? `Щоб розпакувати архіви й завантажити файли з iCloud (${format.size(cloudSize)}), потрібно`
           : 'Щоб розпакувати архіви, потрібно'
-      return `${what} ${formatSize(need)}, а вільно лише ${formatSize(free)}. Звільніть ще ${formatSize(need - free)} і перевірте знову.`
+      return `${what} ${format.size(need)}, а вільно лише ${format.size(free)}. Звільніть ще ${format.size(need - free)} і перевірте знову.`
     },
     calm: 'Нічого ще не розпаковано й не надіслано.',
     free: 'вільно на диску',
-    need: (need: number) => `потрібно ${formatSize(need)}`,
+    need: (need: number) => `потрібно ${format.size(need)}`,
     checkAgain: 'Перевірити ще раз',
     back: 'Назад',
   },
   plan: {
     title: 'Що куди піде',
     inTopics: (files: number, topics: number, size: number) =>
-      `${plural(files, ['файл', 'файли', 'файлів'])} у ${formatCount(topics, ['гілці', 'гілках', 'гілках'])}, ${formatSize(size)}`,
+      `${plural(files, ['файл', 'файли', 'файлів'])} у ${formatCount(topics, ['гілці', 'гілках', 'гілках'])}, ${format.size(size)}`,
     willGo: (files: number, size: number) =>
       files === 0
         ? 'нових файлів'
-        : `${plural(files, ['файл піде', 'файли підуть', 'файлів піде'])}, ${formatSize(size)}`,
-    alreadySent: (count: number) => `${formatNumber(count)} уже в Telegram, удруге не підуть`,
+        : `${plural(files, ['файл піде', 'файли підуть', 'файлів піде'])}, ${format.size(size)}`,
+    alreadySent: (count: number) => `${format.number(count)} уже в Telegram, удруге не підуть`,
     nothingNew:
       'Усе це вже в Telegram. «Перенести» нічого не надсилатиме, лише перекладе файли в папку _done.',
     sendAgain: 'Надіслати ще раз і те, що вже в Telegram',
     topicSent: (sent: number, total: number) =>
-      sent === total ? 'усе вже в Telegram' : `${formatNumber(sent)} уже в Telegram`,
+      sent === total ? 'усе вже в Telegram' : `${format.number(sent)} уже в Telegram`,
     fileSent: 'уже в Telegram',
     sourceLabel: { archive: 'архів', folder: 'папка', loose: 'файли без папки' } satisfies Record<
       SourceKind,
@@ -280,15 +294,15 @@ export const texts = {
       'Гілка закрита, тому її файли не підуть. Відкрийте її в Telegram і натисніть «Перевірити ще раз».',
     twinTopics: 'У групі кілька гілок із такою назвою. Допишемо в найстарішу з відкритих.',
     more: (count: number) => `і ще ${formatCount(count, ['рядок', 'рядки', 'рядків'])}`,
-    missingTitle: (count: number) => `Зникло з папки: ${formatNumber(count)}`,
+    missingTitle: (count: number) => `Зникло з папки: ${format.number(count)}`,
     missing: 'Минулого разу це було в плані, а тепер його немає на місці. У Telegram не піде.',
     changedTitle: (count: number) => `Змінилося після відправки: ${formatCount(count, FILES)}`,
     changed: 'Це вже інша версія, тому вона йде окремо. Стара лишається в гілці.',
     inCloud: (count: number, size: number) =>
-      `${formatCount(count, FILES)} (${formatSize(size)}) ${plural(count, ['лежить', 'лежать', 'лежить'])} лише в iCloud. Teka завантажить їх на цей Mac по черзі, коли дійде до кожного. На диску вони й залишаться.`,
+      `${formatCount(count, FILES)} (${format.size(size)}) ${plural(count, ['лежить', 'лежать', 'лежить'])} лише в iCloud. Teka завантажить їх на цей Mac по черзі, коли дійде до кожного. На диску вони й залишаться.`,
     splitTitle: (count: number) => `Підуть частинами: ${formatCount(count, FILES)}`,
     split: (parts: number, maxFileSize: number) =>
-      `${formatCount(parts, PARTS)}, бо Telegram приймає файли до ${formatSize(maxFileSize)}. Над ними буде підказка, як зібрати файл назад.`,
+      `${formatCount(parts, PARTS)}, бо Telegram приймає файли до ${format.size(maxFileSize)}. Над ними буде підказка, як зібрати файл назад.`,
     skippedTitle: (count: number) => `Не підуть у Telegram: ${formatCount(count, FILES)}`,
     warningsTitle: (count: number) =>
       formatCount(count, ['попередження', 'попередження', 'попереджень']),
@@ -322,11 +336,11 @@ export const texts = {
     pause: 'Пауза',
     resume: 'Продовжити',
     progressLabel: 'Скільки вже перенесено',
-    percent: (share: number) => `${formatNumber(Math.floor(share * 100))}%`,
+    percent: (share: number) => `${format.number(Math.floor(share * 100))}%`,
     files: (done: number, total: number) =>
-      `${formatNumber(done)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}`,
-    bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
-    topicFiles: (done: number, total: number) => `${formatNumber(done)} з ${formatNumber(total)}`,
+      `${format.number(done)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}`,
+    bytes: (done: number, total: number) => `${format.size(done)} з ${format.size(total)}`,
+    topicFiles: (done: number, total: number) => `${format.number(done)} з ${format.number(total)}`,
     topicDone: (total: number) => `${formatCount(total, FILES)}, готово`,
     checking: 'Перевіряю групу…',
     pausing: 'Продовжу з цього самого місця, коли натиснете «Продовжити».',
@@ -338,7 +352,7 @@ export const texts = {
       'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
     } satisfies Record<Exclude<UploadWait['reason'], 'icloud'>, (time: string) => string>,
     pace: ({ bytesPerSecond, secondsLeft }: { bytesPerSecond: number; secondsLeft: number }) =>
-      `${formatSize(bytesPerSecond)}/с, лишилося ${formatTimeLeft(secondsLeft)}`,
+      `${format.size(bytesPerSecond)}/с, лишилося ${format.timeLeft(secondsLeft)}`,
     fromCloud: (path: string) => `Завантажую з iCloud: ${path}`,
     offline: 'Немає звʼязку з Telegram. Продовжу, щойно він зʼявиться.',
     time: formatDuration,
@@ -364,7 +378,7 @@ export const texts = {
       stopped: 'Перенесення зупинилося',
     } satisfies Record<WorkResult, string>,
     sent: (sent: number, total: number) =>
-      `У Telegram ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
+      `У Telegram ${format.number(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
     recalled: (count: number) =>
       `${formatCount(count, FILES)} не довелося надсилати: такі самі вже були в цих гілках.`,
     tidy: 'Перенесене лежить у папці _done, папку _temp очищено.',
@@ -388,7 +402,7 @@ export const texts = {
     waitingTitle: (count: number) => `Ще не дійшла черга: ${formatCount(count, FILES)}`,
     waiting: 'Перенесення зупинилося раніше. Файл лишається на місці.',
     // Files, and also whole folders and archives.
-    changedTitle: (count: number) => `Зʼявилося або змінилося: ${formatNumber(count)}`,
+    changedTitle: (count: number) => `Зʼявилося або змінилося: ${format.number(count)}`,
     changed: 'Це сталося після «Обробити», тому в Telegram цього ще немає. Обробіть папку ще раз.',
     showFolder: 'Показати у Finder',
     withoutPreviewTitle: (count: number) =>
@@ -421,7 +435,7 @@ export const texts = {
     parts: ({ name, size, parts }: { name: string; size: number; parts: number }) =>
       [
         `🧩 ${name}`,
-        `${formatSize(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,
+        `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,
         '',
         'Як зібрати його на Mac:',
         '1. Завантажте всі частини в одну папку.',
@@ -438,6 +452,25 @@ export const texts = {
     emptyHint: 'Подробиці видно у вікні Teka.',
     notPrepared: 'Папку не оброблено',
   },
-  size: formatSize,
+  /** The bar at the top of the screen. */
+  menu: {
+    about: 'Про Teka',
+    hide: 'Сховати Teka',
+    hideOthers: 'Сховати інші',
+    showAll: 'Показати всі',
+    quit: 'Завершити Teka',
+    edit: 'Редагування',
+    undo: 'Скасувати',
+    redo: 'Повторити',
+    cut: 'Вирізати',
+    copy: 'Скопіювати',
+    paste: 'Вставити',
+    selectAll: 'Вибрати все',
+    window: 'Вікно',
+    minimize: 'Згорнути',
+    close: 'Закрити',
+  },
+  number: format.number,
+  size: format.size,
   unexpectedError: 'Щось пішло не так. Спробуйте ще раз.',
 } as const
