@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { IpcArgs, IpcChannel, IpcEvent, IpcEvents, IpcResult } from '../shared/ipc'
+import { isLanguage, type Language } from '../shared/language'
 
 export interface IpcHandler<C extends IpcChannel> {
   /** Turns untrusted input into typed arguments, or throws. */
@@ -98,6 +99,12 @@ export function integerAndFlag(args: unknown[]): [value: number, flag: boolean] 
     throw new InvalidIpcArgsError('one whole number and yes or no')
   }
   return [value as number, flag]
+}
+
+export function oneLanguage(args: unknown[]): [language: Language] {
+  const [language] = args
+  if (args.length !== 1 || !isLanguage(language)) throw new InvalidIpcArgsError('one language')
+  return [language]
 }
 
 export function oneAbsolutePath(args: unknown[]): [path: string] {

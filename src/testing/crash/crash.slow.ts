@@ -3,6 +3,8 @@ import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { LANGUAGES } from '../../shared/language'
+import { TEXTS } from '../../shared/texts'
 import { listTree, writeTree } from '../temp-dir'
 import { openTelegramOnDisk } from '../telegram-on-disk'
 import { buildZip, UTF8_FLAG } from '../zip-builder'
@@ -34,6 +36,11 @@ const FILES = {
   '7.txt': 'і ще',
 }
 
+/** The note over the pieces is the only message that depends on the language of the app. */
+const NOTES = LANGUAGES.map((language) =>
+  TEXTS[language].inTopic.parts({ name: 'велике.bin', size: 110, parts: 3 }),
+)
+
 type Server = Pick<LaunchOptions, 'forgetsNumbers' | 'hidesHistory'>
 
 let worlds: string
@@ -46,10 +53,13 @@ async function makeWorld(earlier?: Awaited<ReturnType<typeof startWorld>>) {
   if (earlier) await cp(earlier.world, world, { recursive: true })
   const root = join(world, 'root')
   await writeTree(root, FILES)
-  const run = (killAt: number, server: Server = {}, lostAnswers = 0) =>
-    launch({ world, chatId, killAt, cancelAt: 0, lostAnswers, ...server })
+  // The launch that is killed speaks Ukrainian, and the one that finishes the work English.
+  const run = (killAt: number, server: Server = {}, lostAnswers = 0) => {
+    const language = killAt > 0 ? 'uk' : 'en'
+    return launch({ world, chatId, killAt, cancelAt: 0, lostAnswers, language, ...server })
+  }
   const runAndCancel = (cancelAt: number, server: Server) =>
-    launch({ world, chatId, killAt: 0, cancelAt, lostAnswers: 0, ...server })
+    launch({ world, chatId, killAt: 0, cancelAt, lostAnswers: 0, language: 'uk', ...server })
   /** What the group looks like, topic by topic. */
   const inTelegram = () => {
     const { telegram: now } = openTelegramOnDisk(join(world, 'telegram.json'))
@@ -57,7 +67,9 @@ async function makeWorld(earlier?: Awaited<ReturnType<typeof startWorld>>) {
       title,
       messages: now
         .messagesIn(chatId, title)
-        .map(({ kind, text, name, sha256 }) => [kind, text ?? name, sha256]),
+        .map(({ kind, text, name, sha256 }) =>
+          text !== undefined && NOTES.includes(text) ? 'note' : [kind, text ?? name, sha256],
+        ),
     }))
   }
   /** Every file of the owner by its content, wherever it is now. */
@@ -140,6 +152,7 @@ test('without a crash everything is sent and moved, and there are enough steps t
   const { count, steps, inTelegram, before, after } = calm
   expect(count).toBe(steps.length)
   expect(inTelegram.map(({ messages }) => messages.length)).toEqual([0, 10, 2, 3, 1])
+  expect(inTelegram.flatMap(({ messages }) => messages)).toContain('note')
   expect([...after.keys()]).toEqual(
     Object.keys(FILES)
       .map((path) => `_done/${path}`)

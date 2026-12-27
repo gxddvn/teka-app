@@ -1,7 +1,7 @@
 import type { WorkState } from '../../core/types'
-import { texts } from '../../shared/texts'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
+import { useTexts } from './language'
 
 type State<Step extends WorkState['step']> = Extract<WorkState, { step: Step }>
 
@@ -12,6 +12,7 @@ interface PreparingScreenProps {
 
 /** The archives are being unpacked, or files are being compared: the vessel fills up. */
 export function PreparingScreen({ state: { progress }, onCancel }: PreparingScreenProps) {
+  const texts = useTexts()
   const { stage, archive, size, bytesDone } = progress
   const share = size > 0 ? Math.min(1, bytesDone / size) : 0
   return (
@@ -54,6 +55,7 @@ const MARK = 0.84
 
 /** Not enough room on the disk: how much there is and how much is needed. */
 export function NoSpaceScreen({ state, onCheckAgain, onBack }: NoSpaceScreenProps) {
+  const texts = useTexts()
   const { need, free } = state
   const [number, unit] = texts.size(free).split(/\s(?=\D+$)/)
   return (

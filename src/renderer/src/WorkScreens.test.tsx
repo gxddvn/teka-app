@@ -10,7 +10,7 @@ import type {
   WorkState,
 } from '../../core/types'
 import type { TekaApi } from '../../shared/ipc'
-import { texts } from '../../shared/texts'
+import { uk as texts } from '../../shared/texts/uk'
 import { App } from './App'
 import { EMPTY_PLAN, installFakeApi, PHOTOS, SIGNED_IN } from './testing/fake-api'
 

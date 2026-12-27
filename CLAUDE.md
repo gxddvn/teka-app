@@ -16,7 +16,7 @@
 | План: 39 задач у 4 батчах | `$VAULT/plan/_plan.md` |
 | Задача | `$VAULT/plan/TEKA-NNN.md` — Goal, Scope, Done when, залежності |
 | Статус | `$VAULT/plan/board.md`, у нотах задач статусу немає |
-| Рішення | `$VAULT/decisions.md`, чинні ADR-016…022 |
+| Рішення | `$VAULT/decisions.md`, чинні ADR-016…026 |
 | Факти про Telegram | `/Users/gxddvn/GithubPersonal/obsidian-vault/50-knowledge/integrations/telegram-bot-api-limits.md`, розділ про MTProto |
 
 `spec.md`, `architecture.md`, `data-model.md`, `roadmap.md` описують стару ідею з ботом. За ними не будуємо.
@@ -42,7 +42,8 @@
 - Файли власника не видаляємо ніколи. Апка лише переносить їх у `_done` і чистить у `_temp` те, що сама розпакувала.
 - Тести працюють на тимчасових папках і фейковому Telegram. У справжній Telegram нічого не надсилаємо без згоди власника.
 - `api_id`, `api_hash`, сесія, пароль і номер телефону не потрапляють у код, логи, тести й коміти. Вводить їх лише власник.
-- Тексти інтерфейсу — українською, в одному файлі.
+- Тексти інтерфейсу — двома мовами, лише в `src/shared/texts`: `uk.ts` і `en.ts` мають однакову форму й однаковий зміст. Нема перекладу або український рядок лежить у коді деінде — `pnpm check` не пройде. У вікні тексти бере `useTexts()`, у системній частині `language.texts()`; повідомлення про помилку зберігаємо кодом, а не готовим текстом, інакше воно не перемкнеться.
+- Від мови інтерфейсу не залежить ніщо, що йде в Telegram або порівнюється: порядок файлів, назви гілок, підписи. Виняток один — підказка над частинами великого файла; після збою її впізнаємо обома мовами (ADR-026).
 - **Перед власником нічого не відкриваємо:** ні вікон Teka, ні Finder, ні образів `.dmg`. Teka, яку запускає сесія Claude, сама ховається й бере вигаданий Telegram і порожню теку `teka-hidden` (`src/main/launch-mode.ts`, за змінною `CLAUDECODE`). Екран дивимося через порт: `pnpm dev --remoteDebuggingPort <порт>`, у виводі має бути `hidden: window`. Окремі дані для перевірки: `-- --user-data-dir=<тека>`.
 - `/Applications/Teka.app` не чіпаємо: команда `open` вивела б наперед вікно, яке вже відкрив власник. Показати вікно (`env -u CLAUDECODE pnpm dev:demo`) можна лише тоді, коли власник сам про це попросив.
 
@@ -63,7 +64,7 @@
 
 Telegram: `src/core/telegram.ts` — межа, `src/main/telegram` — `mtcute`, `src/testing` — фейк для тестів і `dev:demo`.
 
-Теки: `src/core` — логіка, `src/shared` — спільне для вікна й системи (канали, тексти), `src/main` — система, `src/preload` — місток, `src/renderer` — вікно. `core` і `shared` не імпортують Electron і мережу, це перевіряє ESLint.
+Теки: `src/core` — логіка, `src/shared` — спільне для вікна й системи (канали, тексти двома мовами), `src/main` — система, `src/preload` — місток, `src/renderer` — вікно. `core` і `shared` не імпортують Electron і мережу, це перевіряє ESLint.
 
 dev-policy.default-mode: standard
 dev-policy.gates: pnpm check

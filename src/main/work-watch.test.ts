@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import type { PlanSummary, UploadProgress, UploadReport, WorkState } from '../core/types'
-import { texts } from '../shared/texts'
+import { TEXTS, type Texts } from '../shared/texts'
+import { uk as texts } from '../shared/texts/uk'
 import { WorkWatch } from './work-watch'
 
 const PLAN: PlanSummary = {
@@ -57,7 +58,7 @@ const finished = (report: Partial<UploadReport> = {}, plan: Partial<PlanSummary>
     report: { ...REPORT, ...report },
   }) satisfies WorkState
 
-function setup(isWatched = false) {
+function setup(isWatched = false, language: () => Texts = () => texts) {
   let awake = 0
   const notify = vi.fn()
   const keepAwake = vi.fn(() => {
@@ -65,7 +66,13 @@ function setup(isWatched = false) {
     return () => void (awake -= 1)
   })
   const prepareToNotify = vi.fn()
-  const watch = new WorkWatch({ keepAwake, isWatched: () => isWatched, prepareToNotify, notify })
+  const watch = new WorkWatch({
+    keepAwake,
+    isWatched: () => isWatched,
+    prepareToNotify,
+    notify,
+    texts: language,
+  })
   const follow = (...states: WorkState[]) => states.forEach((state) => watch.follow(state))
   return { follow, notify, prepareToNotify, keepAwake, isAwake: () => awake === 1 }
 }
@@ -152,6 +159,18 @@ describe('a notification', () => {
     const { follow, notify } = setup()
     follow(before, after, after)
     expect(notify).toHaveBeenCalledExactlyOnceWith({ title, body })
+  })
+
+  test('comes in the language that is chosen by then', () => {
+    let language: Texts = texts
+    const { follow, notify } = setup(false, () => language)
+    follow(moving())
+    language = TEXTS.en
+    follow(finished())
+    expect(notify).toHaveBeenCalledExactlyOnceWith({
+      title: 'Everything is in Telegram',
+      body: '5 of 5 files in Telegram.',
+    })
   })
 
   test('is asked for when the work begins, not when it ends', () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { findObstacle } from '../../core/chat-check'
 import type { TelegramChat } from '../../core/telegram'
 import type { ChatObstacle, ChatResult } from '../../core/types'
-import { texts } from '../../shared/texts'
+import { useTexts } from './language'
 
 export interface ChosenChat {
   /** Telegram is being asked about the chat. */
@@ -18,20 +18,23 @@ export interface ChosenChat {
   refresh: () => void
 }
 
+type Problem = Extract<ChatResult, { ok: false }>['problem'] | 'unexpected'
+
 /** The group the files go to. Mounted only while the account is signed in. */
 export function useChat(): ChosenChat {
   const [loading, setLoading] = useState(true)
   const [chat, setChat] = useState<TelegramChat | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const texts = useTexts()
+  const [problem, setProblem] = useState<Problem | null>(null)
 
   const show = useCallback((request: Promise<ChatResult>) => {
     return request
       .then(
         (result) => {
           if (result.ok) setChat(result.chat)
-          setError(result.ok ? null : texts.chat.problems[result.problem])
+          setProblem(result.ok ? null : result.problem)
         },
-        () => setError(texts.unexpectedError),
+        () => setProblem('unexpected'),
       )
       .finally(() => setLoading(false))
   }, [])
@@ -45,6 +48,8 @@ export function useChat(): ChosenChat {
     void show(request)
   }
 
+  const error =
+    problem && (problem === 'unexpected' ? texts.unexpectedError : texts.chat.problems[problem])
   const obstacle = chat && !error ? findObstacle(chat) : null
 
   return {

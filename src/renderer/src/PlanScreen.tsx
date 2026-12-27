@@ -2,12 +2,12 @@ import { useEffect, useId, useState } from 'react'
 import type { TelegramChat } from '../../core/telegram'
 import type { TopicTarget } from '../../core/topic-match'
 import type { PlanSummary, TopicContents, TopicSummary } from '../../core/types'
-import { formatNumber } from '../../shared/format'
-import { texts } from '../../shared/texts'
+import type { Texts } from '../../shared/texts'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
 import { IssueList, type Issue } from './IssueList'
+import { useTexts } from './language'
 import { PlanIssues } from './PlanIssues'
 import { SourceList } from './SourceList'
 import { useTopics } from './use-topics'
@@ -23,12 +23,13 @@ interface PlanScreenProps {
 
 /** What goes where. Nothing has been sent yet, and the owner decides. */
 export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenProps) {
+  const texts = useTexts()
   const { targetOf, loading, error: topicsError, refresh } = useTopics(chat?.id ?? null, plan)
   const [isAgain, setAgain] = useState(false)
   const topics = plan.sources.flatMap((source) => source.topics)
   if (topics.length === 0) return <EmptyPlan plan={plan} onBack={onBack} />
 
-  const topicIssues = targetOf ? findTopicIssues(topics, targetOf) : []
+  const topicIssues = targetOf ? findTopicIssues(topics, targetOf, texts) : []
   const known = isAgain ? 0 : plan.sentFiles
   const newFiles = plan.fileCount - known
   const newSize = plan.size - (isAgain ? 0 : plan.sentSize)
@@ -36,7 +37,7 @@ export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenPro
     <Glass
       inside={
         <>
-          <strong className="number">{formatNumber(newFiles)}</strong>
+          <strong className="number">{texts.number(newFiles)}</strong>
           <p>
             {known > 0
               ? texts.plan.willGo(newFiles, newSize)
@@ -100,6 +101,7 @@ export function PlanScreen({ plan, chat, error, onStart, onBack }: PlanScreenPro
 }
 
 function EmptyPlan({ plan, onBack }: { plan: PlanSummary; onBack: () => void }) {
+  const texts = useTexts()
   const hasReasons = plan.missing.length + plan.skipped.length + plan.warnings.length > 0
   return (
     <Glass calm inside={<Icon name="folder" />}>
@@ -118,6 +120,7 @@ function EmptyPlan({ plan, onBack }: { plan: PlanSummary; onBack: () => void }) 
 }
 
 function TopicRow({ topic, state }: { topic: TopicSummary; state?: TopicTarget['state'] }) {
+  const texts = useTexts()
   const [open, setOpen] = useState(false)
   const filesId = useId()
   return (
@@ -143,6 +146,7 @@ function TopicRow({ topic, state }: { topic: TopicSummary; state?: TopicTarget['
 
 /** Files in the order in which they will be sent, with a caption over every folder. */
 function TopicFiles({ id, topicId }: { id: string; topicId: number }) {
+  const texts = useTexts()
   const [contents, setContents] = useState<TopicContents | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -188,6 +192,7 @@ function TopicFiles({ id, topicId }: { id: string; topicId: number }) {
 function findTopicIssues(
   topics: TopicSummary[],
   targetOf: (title: string) => TopicTarget,
+  texts: Texts,
 ): Issue[] {
   return topics.flatMap(({ title }): Issue[] => {
     const { state, hasTwins } = targetOf(title)

@@ -23,6 +23,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'changeAppKey',
     'chooseFolder',
     'goOn',
+    'language',
     'lastFolder',
     'listChats',
     'listTopics',
@@ -38,6 +39,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'selectChat',
     'selectedChat',
     'sendPassword',
+    'setLanguage',
     'showLog',
     'showWorkFolder',
     'signIn',
@@ -52,6 +54,8 @@ test('every action calls its own channel', async () => {
   const { invoke, api } = setup()
   await api.appInfo()
   await api.showLog()
+  await api.language()
+  await api.setLanguage('en')
   await api.chooseFolder()
   await api.lastFolder()
   await api.openDroppedFolder({ path: '/Users/me/Фото' })
@@ -82,6 +86,8 @@ test('every action calls its own channel', async () => {
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
     ['app:show-log'],
+    ['app:language'],
+    ['app:set-language', 'en'],
     ['folder:choose'],
     ['folder:last'],
     ['folder:open', '/Users/me/Фото'],

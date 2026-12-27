@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { WorkState } from '../../core/types'
-import { texts } from '../../shared/texts'
+import { useTexts } from './language'
 
 export interface Work {
   /** Null until main has answered for the first time. */
@@ -26,32 +26,33 @@ export interface Work {
 /** Follows the work in main. It goes on by itself, whatever the window shows. */
 export function useWork(): Work {
   const [state, setState] = useState<WorkState | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const texts = useTexts()
+  const [hasFailed, setFailed] = useState(false)
 
   useEffect(() => {
     let hasEvent = false
     const unsubscribe = window.teka.onWorkState((next) => {
       hasEvent = true
       setState(next)
-      setError(null)
+      setFailed(false)
     })
     window.teka.workState().then(
       // An event that came first is newer than this answer.
       (first) => {
         if (!hasEvent) setState(first)
       },
-      () => setError(texts.unexpectedError),
+      () => setFailed(true),
     )
     return unsubscribe
   }, [])
 
   const ask = (action: Promise<unknown>) => {
-    action.catch(() => setError(texts.unexpectedError))
+    action.catch(() => setFailed(true))
   }
 
   return {
     state,
-    error,
+    error: hasFailed ? texts.unexpectedError : null,
     prepare: (chatId) => ask(window.teka.prepare(chatId)),
     prepareAgain: () => ask(window.teka.prepareAgain()),
     goOn: () => ask(window.teka.goOn()),

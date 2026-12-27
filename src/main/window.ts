@@ -1,12 +1,15 @@
 import { join } from 'node:path'
 import { BrowserWindow } from 'electron'
-import { texts } from '../shared/texts'
 import type { CloseGuard } from './close-guard'
 import { SECURE_WEB_PREFERENCES } from './security'
 
-export async function createMainWindow(appUrl: string, guard: CloseGuard): Promise<BrowserWindow> {
+export async function createMainWindow(
+  title: string,
+  appUrl: string,
+  guard: CloseGuard,
+): Promise<BrowserWindow> {
   const window = new BrowserWindow({
-    title: texts.appName,
+    title,
     width: 1080,
     height: 740,
     minWidth: 800,

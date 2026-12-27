@@ -8,6 +8,26 @@ import tseslint from 'typescript-eslint'
 const NETWORK_MODULES = ['http', 'https', 'http2', 'net', 'tls', 'dgram', 'dns', 'undici']
 const TELEGRAM_LIBRARY = ['@mtcute/*', '@fuman/*']
 
+const NO_DYNAMIC_IMPORT = {
+  selector: 'ImportExpression',
+  message: 'Use static imports here, so the import rules can check them.',
+}
+/** A text for the owner in the middle of the code would stay in one language. */
+const NO_UKRAINIAN = ['Literal[value', 'TemplateElement[value.raw', 'JSXText[value'].map(
+  (node) => ({
+    selector: `${node}=/[\\u0400-\\u04FF]/]`,
+    message: 'Texts live in src/shared/texts, in every language.',
+  }),
+)
+/** The texts themselves, a table of old letters, and what only tests and the demo show. */
+const MAY_BE_UKRAINIAN = [
+  'src/shared/texts/uk.ts',
+  'src/core/zip-names.ts',
+  'src/main/demo.ts',
+  'src/**/testing/**',
+  'src/**/*.test.{ts,tsx}',
+]
+
 export default defineConfig(
   { ignores: ['out/', 'dist/', 'release/', 'coverage/'] },
   js.configs.recommended,
@@ -28,6 +48,11 @@ export default defineConfig(
     files: ['**/*.mjs'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: MAY_BE_UKRAINIAN,
+    rules: { 'no-restricted-syntax': ['error', ...NO_UKRAINIAN] },
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
@@ -83,14 +108,13 @@ export default defineConfig(
         },
       ],
       'no-restricted-globals': ['error', 'fetch', 'WebSocket', 'XMLHttpRequest', 'require'],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'ImportExpression',
-          message: 'Use static imports here, so the import rules can check them.',
-        },
-      ],
+      'no-restricted-syntax': ['error', NO_DYNAMIC_IMPORT],
     },
+  },
+  {
+    files: ['src/core/**/*.ts', 'src/shared/**/*.ts'],
+    ignores: MAY_BE_UKRAINIAN,
+    rules: { 'no-restricted-syntax': ['error', NO_DYNAMIC_IMPORT, ...NO_UKRAINIAN] },
   },
   prettier,
 )

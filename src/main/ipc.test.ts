@@ -5,6 +5,7 @@ import {
   oneAbsolutePath,
   integerAndFlag,
   oneInteger,
+  oneLanguage,
   oneText,
   registerIpc,
   sendToWindows,
@@ -23,12 +24,15 @@ function setup(options: { trusted?: boolean } = {}) {
     name: 'x',
     contents: { archives: 0, folders: 0, files: 0 },
   }))
+  const setLanguage = vi.fn()
   const saveKey = vi.fn()
   const sendPassword = vi.fn()
   const selectChat = vi.fn(() => ({ ok: true as const, chat: null }))
   const handlers: IpcHandlers = {
     'app:info': { parse: noArgs, handle },
     'app:show-log': { parse: noArgs, handle: () => undefined },
+    'app:language': { parse: noArgs, handle: () => 'uk' },
+    'app:set-language': { parse: oneLanguage, handle: setLanguage },
     'folder:choose': { parse: noArgs, handle: () => null },
     'folder:open': { parse: oneAbsolutePath, handle: openFolder },
     'folder:last': { parse: noArgs, handle: () => null },
@@ -67,7 +71,17 @@ function setup(options: { trusted?: boolean } = {}) {
     if (!listener) throw new Error(`No handler registered for '${channel}'`)
     return await listener({} as IpcMainInvokeEvent, ...args)
   }
-  return { listeners, handlers, handle, openFolder, saveKey, sendPassword, selectChat, invoke }
+  return {
+    listeners,
+    handlers,
+    handle,
+    setLanguage,
+    openFolder,
+    saveKey,
+    sendPassword,
+    selectChat,
+    invoke,
+  }
 }
 
 test('registers exactly the listed channels', async () => {
@@ -86,6 +100,16 @@ test('wrong arguments give an error and the action does not run', async () => {
   const { invoke, handle } = setup()
   await expect(invoke('app:info', { extra: true })).rejects.toThrow('Invalid arguments')
   expect(handle).not.toHaveBeenCalled()
+})
+
+test('app:set-language takes only a language that Teka knows', async () => {
+  const { invoke, setLanguage } = setup()
+  for (const args of [[], ['de'], ['toString'], [null], [['en']], ['en', 'uk']]) {
+    await expect(invoke('app:set-language', ...args)).rejects.toThrow('Invalid arguments')
+  }
+  expect(setLanguage).not.toHaveBeenCalled()
+  await invoke('app:set-language', 'en')
+  expect(setLanguage).toHaveBeenCalledExactlyOnceWith('en')
 })
 
 test.each([[], [''], ['relative/path'], [42], [null], [['/a']], ['/a\0b'], ['/a', '/b']])(

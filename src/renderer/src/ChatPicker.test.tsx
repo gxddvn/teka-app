@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { TelegramChat } from '../../core/telegram'
 import type { ChatListResult, ChatObstacle, ChatResult } from '../../core/types'
 import type { TekaApi } from '../../shared/ipc'
-import { texts } from '../../shared/texts'
+import { uk as texts } from '../../shared/texts/uk'
 import { App } from './App'
 import { FAMILY_CHAT, installFakeApi } from './testing/fake-api'
 

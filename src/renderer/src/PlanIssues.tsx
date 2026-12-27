@@ -1,6 +1,6 @@
 import type { PlanSummary } from '../../core/types'
-import { texts } from '../../shared/texts'
 import { IssueList } from './IssueList'
+import { useTexts } from './language'
 
 interface PlanIssuesProps {
   plan: PlanSummary
@@ -9,6 +9,7 @@ interface PlanIssuesProps {
 
 /** What cannot go to Telegram at all, and why; what is not as it was the last time. */
 export function PlanIssues({ plan, isOpen = false }: PlanIssuesProps) {
+  const texts = useTexts()
   const { changed, missing, inCloud, split, skipped, warnings, maxFileSize } = plan
   return (
     <>

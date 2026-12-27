@@ -295,6 +295,31 @@ form {
   margin-left: auto;
 }
 
+/* In the strip above the screens, where nothing else stands. */
+.language {
+  position: fixed;
+  top: 10px;
+  right: 24px;
+  display: flex;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.language button {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.language button[aria-pressed='true'] {
+  background: var(--glass-strong);
+  color: var(--ink);
+}
+
 /* ---------- The vessel ---------- */
 
 .vessel {

@@ -1,4 +1,4 @@
-import { texts } from '../../shared/texts'
+import { useTexts } from './language'
 
 export interface Issue {
   path: string[]
@@ -16,6 +16,7 @@ interface IssueListProps {
 }
 
 export function IssueList({ title, items, isOpen = false }: IssueListProps) {
+  const texts = useTexts()
   return (
     <details className="pane issues" open={isOpen}>
       <summary>{title}</summary>

@@ -55,6 +55,8 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
   window.teka = {
     appInfo: () => Promise.resolve({ version: '1.0.0' }),
     showLog: unexpected,
+    language: () => Promise.resolve('uk'),
+    setLanguage: () => Promise.resolve(),
     chooseFolder: () => Promise.resolve(null),
     openDroppedFolder: unexpected,
     lastFolder: () => Promise.resolve(null),

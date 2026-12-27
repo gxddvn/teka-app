@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import type { AppKeyProblem } from '../../core/types'
 import { links } from '../../shared/links'
-import { texts } from '../../shared/texts'
+import { useTexts } from './language'
 
 interface KeyFormProps {
   problem: AppKeyProblem | null
@@ -10,6 +10,7 @@ interface KeyFormProps {
 
 /** Explains where to get the app key and takes it. The fields disappear once it is saved. */
 export function KeyForm({ problem, onSave }: KeyFormProps) {
+  const texts = useTexts()
   const [apiId, setApiId] = useState('')
   const [apiHash, setApiHash] = useState('')
   const problemId = useId()
