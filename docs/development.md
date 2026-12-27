@@ -14,6 +14,7 @@ pnpm check      # formatting, ESLint, types, tests
 | `pnpm dev:demo` | The same with a made-up Telegram and data of its own |
 | `TEKA_HIDDEN=1 pnpm dev` | The demo without a window on the screen, with data of its own, for automatic checks |
 | `pnpm test:crash` | Kills the app at every step and checks that nothing is lost or sent twice |
+| `node scripts/readme-pictures/draw.mjs` | Draws the banner and the explaining pictures of the README, without a window |
 | `pnpm app` | Builds `release/mac-arm64/Teka.app` and `release/Teka-<version>.dmg` |
 
 ## Where things are
