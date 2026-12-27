@@ -18,6 +18,7 @@ export interface Work {
   /** Stops the sending; main asks the owner first. */
   abandon: () => void
   retry: () => void
+  showFolder: () => void
 }
 
 /** Follows the work in main. It goes on by itself, whatever the window shows. */
@@ -58,5 +59,6 @@ export function useWork(): Work {
     resume: () => ask(window.teka.resumeUpload()),
     abandon: () => ask(window.teka.abandonUpload()),
     retry: () => ask(window.teka.retryUpload()),
+    showFolder: () => ask(window.teka.showWorkFolder()),
   }
 }

@@ -27,6 +27,7 @@ async function setup(tree: Record<string, string | Uint8Array>) {
   )
   if (!result.ok) throw new Error('No space')
   const { sources } = result.plan
+  const skipped = result.plan.skipped.map(({ file }) => file)
   const done = new DoneFolder(root, () => new Date(2026, 11, 26))
   const all = (source: PlannedSource) => source.topics.flatMap(filesOf)
   /** Everything was sent except the files with these names. */
@@ -34,14 +35,18 @@ async function setup(tree: Record<string, string | Uint8Array>) {
     const source = sources.find((item) => item.name === name)
     if (!source) throw new Error(`No source ${name}`)
     const sent = new Set<TopicFile>(all(source).filter((file) => !unsent.includes(file.name)))
-    return done.take(source, sent)
+    return done.take(source, sent, skipped)
   }
   const inDone = () => listTree(join(root, '_done'))
   return { root, take, inDone }
 }
 
 const MOVED = { moved: true }
-const stays = (reason: string) => ({ moved: false, reason })
+const stays = (reason: string, ...changed: string[][]) => ({
+  moved: false,
+  reason,
+  ...(changed.length > 0 ? { changed } : {}),
+})
 
 describe('a folder', () => {
   const tree = { 'Дача/а.jpg': 'а', 'Дача/2020/б.jpg': 'бб', 'Дача/.DS_Store': 'х' }
@@ -73,13 +78,13 @@ describe('a folder', () => {
   test('stays when something new has appeared in it', async () => {
     const { root, take } = await setup(tree)
     await writeTree(root, { 'Дача/Нова/в.jpg': 'в' })
-    await expect(take('Дача')).resolves.toEqual(stays('changed'))
+    await expect(take('Дача')).resolves.toEqual(stays('changed', ['Дача', 'Нова', 'в.jpg']))
   })
 
   test('stays when a file was changed after it was sent', async () => {
     const { root, take } = await setup(tree)
     await appendFile(join(root, 'Дача/а.jpg'), '!')
-    await expect(take('Дача')).resolves.toEqual(stays('not-all-sent'))
+    await expect(take('Дача')).resolves.toEqual(stays('not-all-sent', ['Дача', 'а.jpg']))
   })
 
   test('a file that the owner has deleted does not hold it', async () => {
@@ -166,7 +171,7 @@ describe('loose files', () => {
   test('one that has changed stays', async () => {
     const { root, take, inDone } = await setup({ 'а.txt': 'а', 'б.txt': 'б' })
     await appendFile(join(root, 'а.txt'), '!')
-    await expect(take('Корінь')).resolves.toEqual(stays('changed'))
+    await expect(take('Корінь')).resolves.toEqual(stays('changed', ['а.txt']))
     await expect(inDone()).resolves.toEqual(['б.txt'])
   })
 })

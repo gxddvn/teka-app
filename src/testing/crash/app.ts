@@ -86,7 +86,7 @@ let state = await goThrough()
 if (isCancelled && state?.step === 'idle') state = await goThrough()
 if (
   state &&
-  (state.step !== 'finished' || state.report?.stoppedBy !== null || state.report.failed.length)
+  (state.step !== 'finished' || state.report.stoppedBy !== null || state.report.failed.length)
 ) {
   throw new Error(`It did not finish: ${JSON.stringify(state)}`)
 }

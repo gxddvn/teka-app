@@ -58,6 +58,8 @@ export interface IpcContract {
   'work:abandon': { args: []; result: void }
   /** Sends once more what has not got through. */
   'work:retry': { args: []; result: void }
+  /** Shows the folder of the report in Finder, with everything that is done and that has stayed. */
+  'work:show-folder': { args: []; result: void }
   /** Files of one topic of the plan; null when there is no such topic. */
   'work:topic-files': { args: [topicId: number]; result: TopicContents | null }
 }
@@ -109,5 +111,6 @@ export interface TekaApi<TFile = unknown> {
   resumeUpload(): Promise<void>
   abandonUpload(): Promise<void>
   retryUpload(): Promise<void>
+  showWorkFolder(): Promise<void>
   topicFiles(topicId: number): Promise<TopicContents | null>
 }

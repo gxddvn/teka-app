@@ -57,6 +57,7 @@ export function App() {
           setSigningIn(false)
           work.retry()
         }}
+        onShowFolder={work.showFolder}
         onClose={work.cancel}
       />
     )

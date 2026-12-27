@@ -15,6 +15,7 @@ import type {
   UnfinishedUpload,
   UploadPlan,
   UploadReport,
+  UploadStop,
   WorkProblem,
   WorkState,
 } from '../core/types'
@@ -22,6 +23,7 @@ import {
   newJob,
   progressOf,
   refreshPlan,
+  reportOf,
   uploadPlan,
   type UploadDeps,
   type UploadJob,
@@ -210,6 +212,11 @@ export class WorkService {
     this.set({ ...this.current, isPaused: false })
   }
 
+  /** The folder with everything that has left for `_done` and everything that has stayed. */
+  root(): string | null {
+    return this.prepared?.root ?? null
+  }
+
   topicFiles(topicId: number): TopicContents | null {
     const topic = this.prepared && plannedTopics(this.prepared.plan)[topicId]
     return topic ? topicContents(topic, FILES_TO_SHOW) : null
@@ -322,6 +329,7 @@ export class WorkService {
     const { account, makePreview, makeThumbnail, messageGap, pause } = this.deps
     const pace = new UploadPace(this.deps.log)
     let report: UploadReport | null = null
+    let stoppedBy: UploadStop = 'signed-out'
     try {
       prepared.plan = job.plan = await refreshPlan(job, prepared.rules)
       const left = job.plan.sources.filter((_source, index) => !job.outcomes[index]?.moved)
@@ -352,10 +360,14 @@ export class WorkService {
       })
     } catch (error) {
       if (signal.aborted) return
-      if (!(error instanceof SignedOutError)) console.error('The upload has failed', error)
-      // The account was signed out before the first request.
-      else report ??= signedOutReport(job)
+      if (!(error instanceof SignedOutError)) {
+        console.error('The upload has failed', error)
+        stoppedBy = 'crashed'
+        report = null
+      }
     }
+    // Without a report it ended before the first request or in the middle of something.
+    report ??= reportOf(job, stoppedBy)
     if (this.current.step !== 'moving') return
     const progress = { ...this.current.progress, current: null, wait: null }
     pace.finish(progress, report)
@@ -389,11 +401,12 @@ export class WorkService {
 
 /** The source leaves the root, and what was unpacked from it is not needed any more. */
 async function finishSource(
-  { temp, done }: Prepared,
+  { temp, done, plan }: Prepared,
   source: PlannedSource,
   sent: ReadonlySet<TopicFile>,
 ) {
-  const outcome = await done.take(source, sent)
+  const skipped = plan.skipped.map(({ file }) => file)
+  const outcome = await done.take(source, sent, skipped)
   if (outcome.moved && source.kind === 'archive') {
     await temp.remove(source.diskPath).catch((error: unknown) => {
       // The next launch will try again.
@@ -401,9 +414,4 @@ async function finishSource(
     })
   }
   return outcome
-}
-
-function signedOutReport({ sent, withoutPreview, withoutCaption }: UploadJob): UploadReport {
-  const sentFiles = sent.size
-  return { sentFiles, failed: [], withoutPreview, withoutCaption, stoppedBy: 'signed-out' }
 }

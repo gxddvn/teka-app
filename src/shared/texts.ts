@@ -345,6 +345,11 @@ export const texts = {
     remembers:
       'Teka памʼятає, що вже надіслано. Наступного разу з того, що лишилося на місці, піде лише решта.',
     failedTitle: (count: number) => `Не надіслано: ${formatCount(count, FILES)}`,
+    waitingTitle: (count: number) => `Ще не дійшла черга: ${formatCount(count, FILES)}`,
+    waiting: 'Перенесення зупинилося раніше. Файл лишається на місці.',
+    changedTitle: (count: number) => `Зʼявилося або змінилося: ${formatCount(count, FILES)}`,
+    changed: 'Це сталося після «Обробити», тому в Telegram цього ще немає. Обробіть папку ще раз.',
+    showFolder: 'Показати у Finder',
     withoutPreviewTitle: (count: number) =>
       `Без превʼю: ${formatCount(count, ['фото', 'фото', 'фото'])}`,
     withoutPreview: 'Оригінал надіслано, а зменшену картинку зробити не вдалося.',
@@ -365,8 +370,8 @@ export const texts = {
       'chat-gone': 'Цієї групи вже немає серед ваших чатів.',
       'signed-out': 'Вхід у Telegram завершено. Увійдіть ще раз.',
       refused: 'Telegram кілька разів поспіль відмовився приймати файли. Спробуйте пізніше.',
+      crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
     } satisfies Record<UploadStop, string>,
-    crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
   },
   size: formatSize,
   unexpectedError: 'Щось пішло не так. Спробуйте ще раз.',

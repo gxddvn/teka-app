@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bytesContent } from './bytes-content'
 import { findObstacle } from './chat-check'
+import type { TakeResult } from './done-folder'
 import {
   FileProblemError,
   isSameStamp,
@@ -48,8 +49,12 @@ export interface UploadJob {
   plan: UploadPlan
   /** Files that are in Telegram already. Grows with every file, so another attempt can go on. */
   sent: Set<TopicFile>
+  /** What the last attempt could not send, and why. */
+  failed: Map<TopicFile, UploadIssue>
   /** What became of every source of the plan. */
   outcomes: (SourceOutcome | null)[]
+  /** Files in every source that the owner has added or changed since the plan was made. */
+  changed: string[][][]
   /** Files and folders that arrived, but not quite as planned. They are for the report. */
   withoutPreview: string[][]
   withoutCaption: string[][]
@@ -64,10 +69,34 @@ export function newJob(
     chatId,
     plan,
     sent: new Set(sent),
+    failed: new Map(),
     outcomes: plan.sources.map(() => null),
+    changed: plan.sources.map(() => []),
     withoutPreview: [],
     withoutCaption: [],
   }
+}
+
+/** Where every file of the plan is now: sent, failed or still waiting for its turn. */
+export function reportOf(job: UploadJob, stoppedBy: UploadStop | null): UploadReport {
+  const { plan, sent, failed, changed, withoutPreview, withoutCaption } = job
+  return {
+    sentFiles: sent.size,
+    failed: [...failed.values()],
+    waiting: plannedTopics(plan).flatMap((topic) =>
+      filesOf(topic)
+        .filter((file) => !sent.has(file) && !failed.has(file))
+        .map((file) => pathOf(topic, file)),
+    ),
+    changed: changed.flat(),
+    withoutPreview,
+    withoutCaption,
+    stoppedBy,
+  }
+}
+
+function pathOf({ title }: PlannedTopic, { folder, name }: TopicFile): string[] {
+  return [title, ...folder, name]
 }
 
 /**
@@ -111,7 +140,7 @@ export interface UploadDeps {
     'getChat' | 'listTopics' | 'getTopic' | 'createTopic' | 'upload' | 'send' | 'messagesAfter'
   >
   /** Called when every file of a source had its turn; moves it away if nothing was left behind. */
-  finishSource: (source: PlannedSource, sent: ReadonlySet<TopicFile>) => Promise<SourceOutcome>
+  finishSource: (source: PlannedSource, sent: ReadonlySet<TopicFile>) => Promise<TakeResult>
   /** Resolves at once, or when the owner ends the pause. */
   passGate?: (signal: AbortSignal) => Promise<void>
   /** Called before every message. */
@@ -176,7 +205,6 @@ class TopicLost extends Error {
 }
 
 class Uploader {
-  private readonly failed: UploadIssue[] = []
   private stoppedBy: UploadStop | null = null
   private readonly topics: ChatTopics
   private readonly pause: NonNullable<UploadDeps['pause']>
@@ -198,6 +226,7 @@ class Uploader {
   }
 
   async run(): Promise<UploadReport> {
+    this.job.failed.clear()
     this.update({})
     try {
       await this.checkChat()
@@ -211,9 +240,7 @@ class Uploader {
       else throw error
     }
     this.update({ current: null, wait: null })
-    const { failed, stoppedBy } = this
-    const { sent, withoutPreview, withoutCaption } = this.job
-    return { sentFiles: sent.size, failed, withoutPreview, withoutCaption, stoppedBy }
+    return reportOf(this.job, this.stoppedBy)
   }
 
   /** The group may have changed since the owner chose it. */
@@ -230,9 +257,10 @@ class Uploader {
     if (outcomes[index]?.moved) return
     for (const topic of source.topics.toReversed()) await this.uploadTopic(topic)
     this.update({ current: null })
-    const outcome = await this.deps.finishSource(source, sent)
+    const { changed = [], ...outcome } = await this.deps.finishSource(source, sent)
     this.record.finishSource(source, outcome)
     outcomes[index] = outcome
+    this.job.changed[index] = changed
     this.update({ sources: [...outcomes] })
   }
 
@@ -358,7 +386,7 @@ class Uploader {
   ): Promise<void> {
     if (type === 'photo') {
       const hasPreview = await this.uploadPhoto(topicId, topic, file)
-      if (!hasPreview) this.job.withoutPreview.push([topic.title, ...file.folder, file.name])
+      if (!hasPreview) this.job.withoutPreview.push(pathOf(topic, file))
     } else if (type === 'video') {
       await this.uploadVideo(topicId, topic, file)
     } else {
@@ -614,7 +642,7 @@ class Uploader {
   }
 
   private fail(topic: PlannedTopic, file: TopicFile, reason: UploadIssueReason): void {
-    this.failed.push({ path: [topic.title, ...file.folder, file.name], reason })
+    this.job.failed.set(file, { path: pathOf(topic, file), reason })
     this.record.fail(file)
     this.finishFile(topic, file)
   }

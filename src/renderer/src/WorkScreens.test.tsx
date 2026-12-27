@@ -54,6 +54,8 @@ const PROGRESS: UploadProgress = {
 const REPORT: UploadReport = {
   sentFiles: 340,
   failed: [],
+  waiting: [],
+  changed: [],
   withoutPreview: [],
   withoutCaption: [],
   stoppedBy: null,
@@ -69,14 +71,11 @@ const moving = (
   isPaused,
 })
 
-const finished = (
-  report: Partial<UploadReport> | null,
-  sources: (SourceOutcome | null)[],
-): WorkState => ({
+const finished = (report: Partial<UploadReport>, sources: (SourceOutcome | null)[]): WorkState => ({
   step: 'finished',
   plan: PLAN,
   progress: { ...PROGRESS, sources, current: null },
-  report: report && { ...REPORT, ...report },
+  report: { ...REPORT, ...report },
 })
 
 async function setup(state: WorkState, api: Partial<TekaApi<File>> = {}) {
@@ -195,7 +194,7 @@ describe('the report', () => {
       cancelWork,
     })
     expect(screen.getByRole('heading', { name: texts.finished.allDone })).toBeTruthy()
-    expect(screen.getByText(texts.finished.tidy)).toBeTruthy()
+    expect(page()).toContain(texts.finished.tidy)
     expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
     await press(texts.finished.more)
     expect(cancelWork).toHaveBeenCalledOnce()
@@ -230,7 +229,7 @@ describe('the report', () => {
     expect(screen.getByText(texts.finished.reasons['topic-closed'])).toBeTruthy()
     expect(screen.getByText(texts.finished.withoutPreviewTitle(1))).toBeTruthy()
     expect(screen.getByText(texts.finished.withoutCaptionTitle(1))).toBeTruthy()
-    expect(screen.getByText(texts.finished.remembers)).toBeTruthy()
+    expect(page()).toContain(texts.finished.remembers)
     await press(texts.finished.again)
     expect(retryUpload).toHaveBeenCalledOnce()
   })
@@ -256,7 +255,7 @@ describe('the report', () => {
     expect(screen.getByText('зламаний.zip')).toBeTruthy()
   })
 
-  test.each<UploadStop>(['topics-off', 'chat-gone', 'refused'])(
+  test.each<UploadStop>(['topics-off', 'chat-gone', 'refused', 'crashed'])(
     'of a stopped work says why and can go on: %s',
     async (stoppedBy) => {
       const retryUpload = action()
@@ -269,10 +268,29 @@ describe('the report', () => {
     },
   )
 
-  test('of a work that broke down', async () => {
-    await setup(finished(null, [null, null]))
-    expect(screen.getByRole('alert').textContent).toBe(texts.finished.crashed)
-    expect(page()).toContain('Надіслано 112 з 340 файлів.')
+  test('names what is still waiting and what is new in the folder', async () => {
+    const report: Partial<UploadReport> = {
+      sentFiles: 337,
+      stoppedBy: 'refused',
+      waiting: [
+        ['Сімʼя', '1.jpg'],
+        ['Сімʼя', 'Море', '2.jpg'],
+      ],
+      changed: [['Дача', 'нове.jpg']],
+    }
+    await setup(finished(report, [null, { moved: false, reason: 'changed' }]))
+    expect(screen.getByText('Ще не дійшла черга: 2 файли')).toBeTruthy()
+    expect(screen.getByText('Сімʼя / Море / 2.jpg')).toBeTruthy()
+    expect(screen.getAllByText(texts.finished.waiting)).toHaveLength(2)
+    expect(screen.getByText('Зʼявилося або змінилося: 1 файл')).toBeTruthy()
+    expect(screen.getByText('Дача / нове.jpg').closest('details')?.open).toBe(true)
+  })
+
+  test('opens the folder in Finder', async () => {
+    const showWorkFolder = action()
+    await setup(finished({}, [{ moved: true }, { moved: true }]), { showWorkFolder })
+    await press(texts.finished.showFolder)
+    expect(showWorkFolder).toHaveBeenCalledOnce()
   })
 
   test('stays when the account is signed out, and leads to the sign-in and back', async () => {

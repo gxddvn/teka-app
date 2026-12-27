@@ -38,6 +38,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'selectChat',
     'selectedChat',
     'sendPassword',
+    'showWorkFolder',
     'signIn',
     'signOut',
     'topicFiles',
@@ -74,6 +75,7 @@ test('every action calls its own channel', async () => {
   await api.resumeUpload()
   await api.abandonUpload()
   await api.retryUpload()
+  await api.showWorkFolder()
   await api.topicFiles(3)
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
@@ -102,6 +104,7 @@ test('every action calls its own channel', async () => {
     ['work:resume'],
     ['work:abandon'],
     ['work:retry'],
+    ['work:show-folder'],
     ['work:topic-files', 3],
   ])
 })

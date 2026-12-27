@@ -11,6 +11,7 @@ import {
   session,
   shell,
 } from 'electron'
+import { DONE_FOLDER } from '../core/names'
 import { openStateDb } from '../core/state-db'
 import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
@@ -176,6 +177,7 @@ registerIpc(
       handle: () => work.abandon(() => ask(texts.moving.cancelling)),
     },
     'work:retry': { parse: noArgs, handle: () => work.retry() },
+    'work:show-folder': { parse: noArgs, handle: showWorkFolder },
     'work:topic-files': { parse: oneInteger, handle: (topicId) => work.topicFiles(topicId) },
   },
   (event) =>
@@ -196,6 +198,12 @@ void app.whenReady().then(async () => {
   void account.start()
   await createMainWindow(appUrl, closeGuard)
 })
+
+/** Finder opens the folder with `_done` marked in it. The window never names a path itself. */
+function showWorkFolder(): void {
+  const root = work.root()
+  if (root !== null) shell.showItemInFolder(join(root, DONE_FOLDER))
+}
 
 /** A question about the sending that goes on; true when the owner wants to stop it. */
 async function ask({ question, detail, keep, stop }: StopQuestion): Promise<boolean> {

@@ -419,6 +419,102 @@ describe('at any request to Telegram', () => {
   })
 })
 
+describe('the report', () => {
+  /** A folder with everything that can go wrong. */
+  async function trouble() {
+    const world = await setup({ rules: () => ({ ...uploadRules(), maxFileSize: 60 }) })
+    const { root, work, telegram, chat, reaches } = world
+    await writeTree(root, {
+      'Дача/велике.txt': 'х'.repeat(61),
+      'Дача/порожнє.txt': '',
+      'Дача/Сад/5.txt': '5',
+      'Дача/змінене.txt': 'було',
+      'Закрита/6.txt': '6',
+      'Закрита/7.txt': '7',
+      'зламаний.zip': 'не архів',
+    })
+    const { id } = telegram.addTopic(chat.id, { title: 'Закрита' })
+    telegram.closeTopic(chat.id, id)
+    await world.prepare()
+    // The owner goes on with the folder while the plan is on the screen, and during the sending.
+    await writeTree(root, { 'Дача/Сад/нове.txt': 'н' })
+    const send = telegram.send.bind(telegram)
+    telegram.send = async (message, options) => {
+      const answer = await send(message, options)
+      const { content } = message
+      if (content.kind === 'document' && content.file.name === 'змінене.txt')
+        await writeTree(root, { 'Дача/змінене.txt': 'стало інакше' })
+      return answer
+    }
+    return {
+      ...world,
+      /** Every file that is not in `_done` and not named in the report. */
+      forgotten: async () => {
+        work.begin(chat.id)
+        await reaches('finished')
+        const state = work.state()
+        if (state.step !== 'finished') throw new Error('Not finished')
+        const { plan, report } = state
+        const named = [
+          ...report.failed.map(({ path }) => path),
+          ...report.waiting,
+          ...report.changed,
+          ...plan.skipped.map(({ path }) => path),
+          ...plan.warnings.map(({ path }) => path),
+        ].map((path) => path.join('/'))
+        expect(new Set(named).size, named.join(', ')).toBe(named.length)
+        const left = (await listTree(root)).filter((path) => !/^_(done|temp)\//.test(path))
+        // Topics of an archive have names of their own, loose files stand under the root.
+        const places = named.map((path) => path.replace(`${basename(root)}/`, ''))
+        return { report, left: left.filter((path) => !places.includes(path)) }
+      },
+    }
+  }
+
+  test('names every file that is not in Telegram, with the reason', async () => {
+    const { forgotten } = await trouble()
+    const { report, left } = await forgotten()
+    expect(report).toMatchObject({
+      failed: [
+        { path: ['Закрита', '6.txt'], reason: 'topic-closed' },
+        { path: ['Закрита', '7.txt'], reason: 'topic-closed' },
+      ],
+      waiting: [],
+      changed: [
+        ['Дача', 'змінене.txt'],
+        ['Дача', 'Сад', 'нове.txt'],
+      ],
+    })
+    // It has arrived, and its folder stays only because of the others.
+    expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/5.txt'])
+  })
+
+  test.each([new SignedOutError(), new Error('boom')])(
+    'names what is still waiting after a stop: %s',
+    async (error) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const { forgotten, telegram } = await trouble()
+      // The closed topic is passed by, «4.txt» and one more file get through.
+      const send = telegram.send.bind(telegram)
+      let count = 0
+      telegram.send = (...args) => {
+        count += 1
+        if (count === 3) telegram.failNext('send', error)
+        return send(...args)
+      }
+      const { report, left } = await forgotten()
+      expect(report.failed).toHaveLength(2)
+      expect(report.sentFiles + report.failed.length + report.waiting.length).toBe(8)
+      expect(report.waiting).toContainEqual(['Фото', '1.txt'])
+      expect(report.waiting).toContainEqual(['Море', '2.txt'])
+      // The archive is named by its files. The folder was not looked at again, so nobody has seen
+      // the new file yet; the source itself is shown as one that is still waiting.
+      expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/нове.txt', 'Фото.zip'])
+      log.mockRestore()
+    },
+  )
+})
+
 describe('another attempt', () => {
   test('sends the rest, and the archive leaves too', async () => {
     const { work, prepare, root, telegram, chat, reaches, inTemp } = await setup()
@@ -480,7 +576,14 @@ describe('another attempt', () => {
     telegram.failNext('send', new Error('boom'))
     work.begin(chat.id)
     await reaches('finished')
-    expect(work.state()).toMatchObject({ report: null })
+    expect(work.state()).toMatchObject({
+      report: {
+        sentFiles: 0,
+        failed: [],
+        waiting: expect.objectContaining({ length: 4 }) as unknown,
+        stoppedBy: 'crashed',
+      },
+    })
     expect(log).toHaveBeenCalledOnce()
     work.retry()
     await reaches('finished')

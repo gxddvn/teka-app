@@ -4,7 +4,17 @@ import { isSameStamp, readStamp } from './local-files'
 import { DONE_FOLDER } from './names'
 import { filesOf } from './plan'
 import { scanSubfolder } from './scan'
-import type { FileStamp, PlannedSource, SourceOutcome, TopicFile, WarningReason } from './types'
+import type {
+  FileStamp,
+  PlannedSource,
+  SourceOutcome,
+  StayReason,
+  TopicFile,
+  WarningReason,
+} from './types'
+
+/** `changed` names files that lie there now, but are not the ones that were planned. */
+export type TakeResult = SourceOutcome & { changed?: string[][] }
 
 /** Nothing is lost when one of these does not get to Telegram: there are no bytes behind it. */
 const EMPTY_HANDED: ReadonlySet<WarningReason> = new Set(['link', 'not-a-file'])
@@ -30,14 +40,19 @@ export class DoneFolder {
     this.path = join(root, DONE_FOLDER)
   }
 
-  async take(source: PlannedSource, sent: ReadonlySet<TopicFile>): Promise<SourceOutcome> {
+  /** `skipped` are files the owner already knows about: the plan has said that they stay. */
+  async take(
+    source: PlannedSource,
+    sent: ReadonlySet<TopicFile>,
+    skipped: readonly TopicFile[] = [],
+  ): Promise<TakeResult> {
     const files = source.topics.flatMap(filesOf)
     try {
       switch (source.kind) {
         case 'archive':
           return await this.takeArchive(source, files, sent)
         case 'folder':
-          return await this.takeFolder(source, files, sent)
+          return await this.takeFolder(source, files, sent, skipped)
         case 'loose':
           return await this.takeLoose(source, files, sent)
       }
@@ -62,7 +77,8 @@ export class DoneFolder {
     { diskPath, name, hasGaps }: PlannedSource,
     files: TopicFile[],
     sent: ReadonlySet<TopicFile>,
-  ): Promise<SourceOutcome> {
+    skipped: readonly TopicFile[],
+  ): Promise<TakeResult> {
     const now = await scanSubfolder(diskPath, name)
     const planned = new Map(files.map((file) => [file.diskPath, file]))
     const left = now.files.filter((file) => {
@@ -71,7 +87,16 @@ export class DoneFolder {
     })
     if (left.length > 0 || now.warnings.some(({ reason }) => isGap(reason))) {
       const isExpected = hasGaps || left.some((file) => planned.has(file.diskPath))
-      return stays(isExpected ? 'not-all-sent' : 'changed')
+      const known = new Set(skipped.map((file) => file.diskPath))
+      const changed = left.filter((file) => {
+        const before = planned.get(file.diskPath)
+        // One that was not sent is in the report anyway.
+        return before ? sent.has(before) : !known.has(file.diskPath)
+      })
+      return stays(
+        isExpected ? 'not-all-sent' : 'changed',
+        changed.map(({ path }) => path),
+      )
     }
     await this.move(diskPath)
     return { moved: true }
@@ -82,8 +107,9 @@ export class DoneFolder {
     { hasGaps }: PlannedSource,
     files: TopicFile[],
     sent: ReadonlySet<TopicFile>,
-  ): Promise<SourceOutcome> {
-    let outcome: SourceOutcome = hasGaps ? stays('not-all-sent') : { moved: true }
+  ): Promise<TakeResult> {
+    let outcome: TakeResult = hasGaps ? stays('not-all-sent') : { moved: true }
+    const changed: string[][] = []
     for (const file of files) {
       if (this.gone.has(file)) continue
       if (!sent.has(file)) {
@@ -96,12 +122,13 @@ export class DoneFolder {
           this.gone.add(file)
         } else {
           outcome = stays('changed')
+          changed.push([file.name])
         }
       } catch {
         outcome = stays('move-failed')
       }
     }
-    return outcome
+    return outcome.moved ? outcome : stays(outcome.reason, changed)
   }
 
   private async move(from: string): Promise<void> {
@@ -127,8 +154,8 @@ export class DoneFolder {
   }
 }
 
-function stays(reason: Extract<SourceOutcome, { moved: false }>['reason']): SourceOutcome {
-  return { moved: false, reason }
+function stays(reason: StayReason, changed: string[][] = []): TakeResult {
+  return { moved: false, reason, ...(changed.length > 0 ? { changed } : {}) }
 }
 
 /** Not every disk can do that, and the move itself has succeeded. */
