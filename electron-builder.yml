@@ -49,7 +49,7 @@ dmg:
     - { x: 130, y: 224 }
     - { x: 410, y: 224, type: link, path: /Applications }
     # Without an Apple certificate another Mac does not open the app at the first double click.
-    - { x: 270, y: 80, type: file, path: build/first-open.txt, name: Як відкрити вперше.txt }
+    - { x: 270, y: 80, type: file, path: build/first-open.txt, name: How to open · Як відкрити.txt }
 
 # The app holds a Telegram session, so nobody may run their own code inside it.
 electronFuses:
