@@ -24,6 +24,9 @@ test('the names stay in order when there are very many', () => {
   expect(names.toSorted()).toEqual(names)
 })
 
+// The Terminal of the owner runs zsh; the server that checks a pull request has no such shell.
+const SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh'
+
 test.each([
   ["Сім'я на морі $(1).mov", 12],
   ['звичайне.bin', 1003],
@@ -36,6 +39,6 @@ test.each([
   }
   // Something of the owner's lies next to the pieces.
   await writeFile(join(folder, `${name}.txt`), 'чуже')
-  await promisify(execFile)('/bin/zsh', ['-c', joinCommand(name, count)], { cwd: folder })
+  await promisify(execFile)(SHELL, ['-c', joinCommand(name, count)], { cwd: folder })
   expect((await readFile(join(folder, name))).equals(bytes)).toBe(true)
 })
