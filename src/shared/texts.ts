@@ -338,7 +338,7 @@ export const texts = {
       'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
     } satisfies Record<Exclude<UploadWait['reason'], 'icloud'>, (time: string) => string>,
     pace: ({ bytesPerSecond, secondsLeft }: { bytesPerSecond: number; secondsLeft: number }) =>
-      `${formatSize(bytesPerSecond)}/с, лишилося приблизно ${formatTimeLeft(secondsLeft)}`,
+      `${formatSize(bytesPerSecond)}/с, лишилося ${formatTimeLeft(secondsLeft)}`,
     fromCloud: (path: string) => `Завантажую з iCloud: ${path}`,
     offline: 'Немає звʼязку з Telegram. Продовжу, щойно він зʼявиться.',
     time: formatDuration,
@@ -364,9 +364,9 @@ export const texts = {
       stopped: 'Перенесення зупинилося',
     } satisfies Record<WorkResult, string>,
     sent: (sent: number, total: number) =>
-      `Надіслано ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
+      `У Telegram ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
     recalled: (count: number) =>
-      `З них ${formatCount(count, FILES)} Teka не надсилала: такі самі вже були в цих гілках.`,
+      `${formatCount(count, FILES)} не довелося надсилати: такі самі вже були в цих гілках.`,
     tidy: 'Перенесене лежить у папці _done, папку _temp очищено.',
     outcomes: {
       moved: 'у папці _done',

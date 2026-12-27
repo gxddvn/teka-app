@@ -105,20 +105,20 @@ describe('sleep', () => {
 
 describe('a notification', () => {
   test.each<[string, WorkState, WorkState, string, string]>([
-    ['the end', moving(), finished(), 'Усе в Telegram', 'Надіслано 5 з 5 файлів.'],
+    ['the end', moving(), finished(), 'Усе в Telegram', 'У Telegram 5 з 5 файлів.'],
     [
       'something that has stayed',
       moving(),
       finished({ sentFiles: 4 }, { leavesBehind: true }),
       'Майже все перенесено',
-      `Надіслано 4 з 5 файлів. ${texts.notification.seeReport}`,
+      `У Telegram 4 з 5 файлів. ${texts.notification.seeReport}`,
     ],
     [
       'a stop, even when it was paused',
       moving(true),
       finished({ sentFiles: 1, stoppedBy: 'signed-out' }),
       'Перенесення зупинилося',
-      `Надіслано 1 з 5 файлів. ${texts.finished.stops['signed-out']}`,
+      `У Telegram 1 з 5 файлів. ${texts.finished.stops['signed-out']}`,
     ],
     [
       'the plan',

@@ -696,8 +696,11 @@ button.topic .number,
   font-size: 14px;
 }
 
+/* The usual box of the system, not the look of a text field. */
 .choice input {
-  width: 16px;
-  height: 16px;
+  all: revert;
+  width: 18px;
+  height: 18px;
   margin: 0;
+  accent-color: var(--ink);
 }

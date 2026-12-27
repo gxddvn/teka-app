@@ -246,7 +246,7 @@ describe('the report', () => {
     )
     expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
     // 338 of 340 is not everything, so it is never shown as 100%.
-    expect(page()).toContain('99%Надіслано 338 з 340 файлів.')
+    expect(page()).toContain('99%У Telegram 338 з 340 файлів.')
     expect(page()).toContain(`Сімʼя.zip${texts.finished.stays['not-all-sent']}`)
     expect(page()).toContain(`Дача${texts.finished.outcomes.moved}`)
     expect(screen.getByText(texts.finished.failedTitle(2))).toBeTruthy()
