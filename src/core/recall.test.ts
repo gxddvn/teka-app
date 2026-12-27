@@ -58,7 +58,7 @@ async function setup(text = 'привіт') {
 
 test('nobody is asked when nothing is remembered', async () => {
   const { recall, telegram } = await setup()
-  await expect(recall([])).resolves.toEqual({ recalled: new Map(), lost: new Set() })
+  await expect(recall([])).resolves.toEqual({ recalled: new Map(), lost: new Map() })
   expect(telegram.calls).toEqual([])
 })
 

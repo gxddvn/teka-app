@@ -311,7 +311,7 @@ describe('what is in the group for good', () => {
     const { randomId } = record.slotOf(planned, 'main').start(1, 'aa')
     record.slotOf(planned, 'main').confirm(2)
     const sources = plan([photo])
-    const reset = new Set(all(sources))
+    const reset = new Map(all(sources).map((file) => [file, null]))
     journal.begin(ROOT, CHAT, sources, null, { reset, isAgain: true })
     const [known] = journal.load(ROOT, CHAT).sources[0]?.files ?? []
     expect(known).toMatchObject({ isAgain: true, messages: { main: { status: 'waiting' } } })

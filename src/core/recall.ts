@@ -13,6 +13,7 @@ import { topicMatcher } from './topic-match'
 import type { PlannedSource, TopicFile } from './types'
 import {
   deliveredPath,
+  type ContentState,
   type DeliveredFile,
   type DeliveredPart,
   type KnownFile,
@@ -30,13 +31,16 @@ export interface RecallDeps {
   pause: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
-export type RecallTelegram = Pick<Telegram, 'getChat' | 'listTopics' | 'messagesById'>
+export type RecallTelegram = Pick<Telegram, 'getChat' | 'listTopics' | 'getTopic' | 'messagesById'>
 
 export interface Recall {
   /** Files that another copy of the folder has brought to the same topic, byte for byte. */
   recalled: Map<TopicFile, DeliveredFile>
-  /** This folder has sent them, but somebody has deleted them in Telegram since then. */
-  lost: Set<TopicFile>
+  /**
+   * This folder has sent them, but somebody has deleted them in Telegram since then. With the
+   * messages that are gone; null when the whole topic is.
+   */
+  lost: Map<TopicFile, ReadonlySet<number> | null>
 }
 
 /** What is said about one topic of the plan before anybody has asked Telegram. */
@@ -45,7 +49,7 @@ interface Question {
   /** The topic in the group that got files of this one before. */
   chatTopicId: number | null
   /** Files that this folder has sent, at least in part, with all their messages. */
-  sent: { file: TopicFile; messageIds: number[] }[]
+  sent: { file: TopicFile; messageIds: number[]; extraIds: number[] }[]
   candidates: { file: TopicFile; delivered: DeliveredFile[] }[]
 }
 
@@ -70,7 +74,7 @@ export async function recallSent(
   deps: RecallDeps,
   signal: AbortSignal,
 ): Promise<Recall> {
-  const recall: Recall = { recalled: new Map(), lost: new Set() }
+  const recall: Recall = { recalled: new Map(), lost: new Map() }
   const questions = collectQuestions(chatId, sources, known, deps.journal)
   if (questions.length === 0) return recall
   try {
@@ -81,7 +85,7 @@ export async function recallSent(
   } catch (error) {
     signal.throwIfAborted()
     // The upload itself will find out what is wrong with the group.
-    if (error instanceof TelegramRefusal) return { recalled: new Map(), lost: new Set() }
+    if (error instanceof TelegramRefusal) return { recalled: new Map(), lost: new Map() }
     // What this folder has sent is in its journal anyway.
     const isNeeded = questions.some(({ candidates }) => candidates.length > 0)
     if (isNeeded) throw error
@@ -103,12 +107,9 @@ function collectQuestions(
       const question: Question = { title: topic.title, chatTopicId, sent: [], candidates: [] }
       for (const file of filesOf(topic)) {
         const same = known.find(id, file)
-        const messageIds = same ? messagesOf(same) : []
-        if (same?.messages.main?.status === 'done') {
-          if (messageIds.length > 0) question.sent.push({ file, messageIds })
-          continue
-        }
-        if (messageIds.length > 0) question.sent.push({ file, messageIds })
+        const { messageIds, extraIds } = messagesOf(same)
+        if (messageIds.length > 0) question.sent.push({ file, messageIds, extraIds })
+        if (same?.messages.main?.status === 'done') continue
         // The upload looks for a message on its way by itself, and the wish of the owner comes first.
         if (same?.isAgain || same?.messages.main?.status === 'sending') continue
         // Nobody can compare it without downloading, and that may take hours.
@@ -122,12 +123,22 @@ function collectQuestions(
   return questions
 }
 
-/** Messages with the bytes of the file. The preview of a photo is not worth another copy. */
-function messagesOf({ messages, pieces }: KnownFile): number[] {
-  const parts = pieces.filter(({ number }) => number > 0)
-  return [messages.main, ...parts].flatMap((state) =>
-    state?.status === 'done' && state.messageId !== null ? [state.messageId] : [],
-  )
+/**
+ * Messages with the bytes of the file, and apart from them the preview of a photo and the note over
+ * pieces: those are not worth another copy, but come back together with what has to go again.
+ */
+function messagesOf(
+  known: KnownFile | undefined,
+): Pick<Question['sent'][number], 'messageIds' | 'extraIds'> {
+  const idsOf = (states: (ContentState | undefined)[]) =>
+    states.flatMap((state) =>
+      state?.status === 'done' && state.messageId !== null ? [state.messageId] : [],
+    )
+  const { messages = {}, pieces = [] } = known ?? {}
+  return {
+    messageIds: idsOf([messages.main, ...pieces.filter(({ number }) => number > 0)]),
+    extraIds: idsOf([messages.preview, ...pieces.filter(({ number }) => number === 0)]),
+  }
 }
 
 /** Files whose messages are all in place, with everything that is known about their bytes. */
@@ -148,23 +159,27 @@ async function askTelegram(
   const topics = await ask(() => telegram.listTopics(chatId, { signal }))
   const findByTitle = topicMatcher(topics)
 
-  const open = questions.flatMap(({ title, chatTopicId, sent, candidates }) => {
+  const open: Pick<Question, 'sent' | 'candidates'>[] = []
+  for (const { title, chatTopicId, sent, candidates } of questions) {
     if (chatTopicId !== null && !topics.some(({ id }) => id === chatTopicId)) {
-      // Everything that was in the topic has gone with it.
-      for (const { file } of sent) lost.add(file)
-      return []
+      // The list comes in pages, and a topic that moves between them at that moment is in none.
+      if (!(await ask(() => telegram.getTopic(chatId, chatTopicId, { signal })))) {
+        // Everything that was in the topic has gone with it.
+        for (const { file } of sent) lost.set(file, null)
+        continue
+      }
     }
     const topicId = chatTopicId ?? findByTitle(title).topic?.id
     const here = candidates.flatMap(({ file, delivered }) => {
       const inTopic = delivered.filter((item) => item.chatTopicId === topicId)
       return inTopic.length > 0 ? [{ file, delivered: inTopic }] : []
     })
-    return [{ sent, candidates: here }]
-  })
+    open.push({ sent, candidates: here })
+  }
 
   const ids = new Set(
     open.flatMap(({ sent, candidates }) => [
-      ...sent.flatMap(({ messageIds }) => messageIds),
+      ...sent.flatMap(({ messageIds, extraIds }) => [...messageIds, ...extraIds]),
       ...candidates.flatMap(({ delivered }) =>
         delivered.flatMap(({ parts }) => parts.map(({ messageId }) => messageId)),
       ),
@@ -177,9 +192,11 @@ async function askTelegram(
   }
 
   for (const { sent, candidates } of open) {
-    for (const { file, messageIds } of sent) {
+    for (const { file, messageIds, extraIds } of sent) {
       // Only a clear «it was deleted» counts: without an answer the journal knows better.
-      if (messageIds.some((id) => messages.get(id) === null)) lost.add(file)
+      const isGone = (id: number) => messages.get(id) === null
+      if (messageIds.some(isGone))
+        lost.set(file, new Set([...messageIds, ...extraIds].filter(isGone)))
     }
     for (const { file, delivered } of candidates) {
       const there = delivered.filter(({ parts }) =>

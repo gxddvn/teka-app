@@ -12,7 +12,7 @@ import {
 } from '../core/telegram'
 import type { WorkState } from '../core/types'
 import { uploadRules } from '../core/upload-rules'
-import { FakeTelegram } from '../testing/fake-telegram'
+import { FakeTelegram, type FakeMessage } from '../testing/fake-telegram'
 import { memoryLog } from '../testing/memory-log'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
@@ -866,8 +866,12 @@ describe('a folder that is in Telegram already', () => {
 
 describe('after a sudden end', () => {
   /** Sends so many messages, and then nothing more happens in this launch. */
-  async function interrupted(messages: number, chosen?: World) {
-    const { world, work, prepare, telegram, chat } = await setup({}, chosen)
+  async function interrupted(
+    messages: number,
+    chosen?: World,
+    deps: Partial<WorkServiceDeps> = {},
+  ) {
+    const { world, work, prepare, telegram, chat } = await setup(deps, chosen)
     await prepare()
     const send = telegram.send.bind(telegram)
     let count = 0
@@ -934,6 +938,69 @@ describe('after a sudden end', () => {
     work.begin(chat.id)
     await reaches('finished')
     expect(everything(world)).toEqual(['1.txt', '2.txt', '3.txt', '4.txt'])
+  })
+
+  /** Stops after so many messages, deletes one of them and sends the folder in a new launch. */
+  async function withoutOne(
+    tree: Parameters<typeof writeTree>[1],
+    messages: number,
+    deleted: (message: FakeMessage) => boolean,
+    { isAgain = false, ...deps }: Partial<WorkServiceDeps> & { isAgain?: boolean } = {},
+  ) {
+    const root = await makeTempDir()
+    await writeTree(root, tree)
+    const world = await interrupted(messages, { ...(await makeWorld()), root }, deps)
+    const { telegram, chat } = world
+    const inTopic = () => telegram.messagesIn(chat.id, 'Дача')
+    expect(inTopic()).toHaveLength(messages)
+    telegram.deleteMessage(chat.id, inTopic().find(deleted)?.id ?? 0)
+    expect(inTopic()).toHaveLength(messages - 1)
+    const { work, reaches, prepare } = await setup(deps, world)
+    await prepare()
+    work.begin(chat.id, isAgain)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { failed: [], stoppedBy: null } })
+    await expect(listTree(root)).resolves.toEqual(Object.keys(tree).map((path) => `_done/${path}`))
+    return inTopic().map(({ name, text }) => name ?? text)
+  }
+  const PIECES = { rules: () => ({ ...uploadRules(), maxFileSize: 10, partSize: 4 }) }
+
+  test('«send again» also sends what was deleted in Telegram', async () => {
+    const tree = { 'Дача/1.txt': '1', 'Дача/2.txt': '2', 'Дача/3.txt': '3' }
+    const names = await withoutOne(tree, 2, ({ name }) => name === '2.txt', { isAgain: true })
+    expect(names).toEqual(['1.txt', '1.txt', '2.txt', '3.txt'])
+  })
+
+  test('of a file in pieces only the deleted one goes again', async () => {
+    const tree = { 'Дача/а.bin': '0123456789ab' }
+    const isSecond = ({ name }: FakeMessage) => name === 'а.bin.002'
+    const names = await withoutOne(tree, 3, isSecond, PIECES)
+    expect(names).toEqual(['а.bin: 3', 'а.bin.001', 'а.bin.002', 'а.bin.003'])
+    // And everything when the owner wants that: the first piece is there twice.
+    const all = await withoutOne(tree, 3, isSecond, { ...PIECES, isAgain: true })
+    expect(all.filter((name) => name === 'а.bin.002')).toHaveLength(1)
+  })
+
+  test('a photo without its original gets it back, but no second picture', async () => {
+    const tree = { 'Дача/1.jpg': '1', 'Дача/2.txt': '2' }
+    const names = await withoutOne(tree, 2, ({ name }) => name === '1.jpg')
+    expect(names).toEqual(['preview.jpg', '1.jpg', '2.txt'])
+  })
+
+  test('a topic that is missing only from the list has not been deleted', async () => {
+    const world = await interrupted(3)
+    const { telegram, chat } = world
+    const { work, prepare } = await setup({}, world)
+    telegram.listTopics = () => Promise.resolve([])
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 2, sentFiles: 1 } })
+    telegram.deleteTopic(
+      chat.id,
+      telegram.topicsOf(chat.id).find((t) => t.title === 'Море')?.id ?? 0,
+    )
+    await work.stop()
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 2, sentFiles: 0 } })
   })
 
   test('without a connection the journal is believed', async () => {

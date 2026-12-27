@@ -102,8 +102,11 @@ export interface DeliveredFile {
 export interface PlanChanges {
   /** These are in Telegram already, though this folder has not sent them. */
   recalled?: ReadonlyMap<TopicFile, DeliveredFile>
-  /** These are taken for sent, but have to go once more. */
-  reset?: ReadonlySet<TopicFile>
+  /**
+   * These are taken for sent, but have to go once more: only what was in these messages, or
+   * everything when it says null.
+   */
+  reset?: ReadonlyMap<TopicFile, ReadonlySet<number> | null>
   /** That is the wish of the owner, so nobody may recall them. */
   isAgain?: boolean
 }
@@ -118,6 +121,11 @@ export class UploadJournal {
     private readonly db: DatabaseSync,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** Nothing is left beside the file then, so the owner may copy or replace it alone. */
+  close(): void {
+    this.db.close()
+  }
 
   /** Everything known about the files of this folder in this group. */
   load(root: string, chatId: number): KnownUpload {
@@ -539,29 +547,50 @@ export class UploadRecord {
     this.captions.delete(chatTopicId)
   }
 
-  /** Nothing of the file is in Telegram, or it has to go once more. Its numbers are new. */
-  private reset(entry: FileEntry): void {
+  /**
+   * Nothing of the file is in Telegram, or it has to go once more. Its numbers are new. With `gone`
+   * only these messages are missing, and what is still there does not go twice.
+   */
+  private reset(entry: FileEntry, gone: ReadonlySet<number> | null = null): void {
+    const isGone = ({ messageId }: ContentState) => messageId !== null && gone?.has(messageId)
     const update = this.db.prepare(
       `update message
          set status = 'waiting', random_id = ?, after_id = null, message_id = null, sha256 = null
        where file_id = ? and part = ?`,
     )
-    for (const part of Object.keys(entry.states) as MessagePart[]) {
+    const isCut = entry.pieces.length > 0
+    for (const [part, last] of Object.entries(entry.states) as [MessagePart, ContentState][]) {
+      // The main row of a file in pieces only says that all of them have arrived.
+      if (gone && !isGone(last) && !(isCut && part === 'main')) continue
       const state = waitingState()
       update.run(String(state.randomId), entry.id, part)
       entry.states[part] = state
     }
-    this.db.prepare('delete from piece where file_id = ?').run(entry.id)
-    entry.pieces = []
+    if (!gone) {
+      this.db.prepare('delete from piece where file_id = ?').run(entry.id)
+      entry.pieces = []
+      return
+    }
+    const again = this.db.prepare(
+      `update piece
+         set status = 'waiting', random_id = ?, after_id = null, message_id = null, sha256 = null
+       where file_id = ? and number = ?`,
+    )
+    entry.pieces = entry.pieces.map((piece) => {
+      if (!isGone(piece)) return piece
+      const next = { ...piece, ...waitingState() }
+      again.run(String(next.randomId), entry.id, piece.number)
+      return next
+    })
   }
 
   /** Called by the journal, once and in one transaction with the plan. */
-  apply({ recalled = new Map(), reset = new Set(), isAgain = false }: PlanChanges): void {
+  apply({ recalled = new Map(), reset = new Map(), isAgain = false }: PlanChanges): void {
     const mark = this.db.prepare('update file set is_again = 1 where id = ?')
-    for (const file of reset) {
+    for (const [file, gone] of reset) {
       const entry = this.files.get(file)
       if (!entry) continue
-      this.reset(entry)
+      this.reset(entry, gone)
       if (isAgain) mark.run(entry.id)
     }
     for (const [file, delivered] of recalled) {

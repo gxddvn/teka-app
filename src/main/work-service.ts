@@ -213,8 +213,10 @@ export class WorkService {
     // What is known about one group says nothing about another one.
     const recall = chatId === prepared.chatId ? prepared.recall : NOTHING_RECALLED
     const sent = findSent(this.deps.journal().load(root, chatId), plan, recall)
+    // What was deleted in Telegram goes in any case, or it would stay «sent» in the journal.
+    const all = [...sent, ...recall.lost.keys()].map((file) => [file, null] as const)
     const changes: PlanChanges = isAgain
-      ? { reset: sent, isAgain }
+      ? { reset: new Map(all), isAgain }
       : { recalled: recall.recalled, reset: recall.lost }
     return (this.job = newJob(chatId, plan, isAgain ? [] : sent, changes))
   }
@@ -477,7 +479,7 @@ export class WorkService {
   }
 }
 
-const NOTHING_RECALLED: Recall = { recalled: new Map(), lost: new Set() }
+const NOTHING_RECALLED: Recall = { recalled: new Map(), lost: new Map() }
 
 /** Everything of the plan that is in the group right now. */
 function findSent(known: KnownUpload, plan: UploadPlan, { recalled, lost }: Recall) {
