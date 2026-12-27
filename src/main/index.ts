@@ -188,6 +188,8 @@ const closeGuard = new CloseGuard({
   quit: () => app.quit(),
 })
 app.on('before-quit', () => closeGuard.beforeQuit())
+// Every window is closed and the work has stopped.
+app.on('will-quit', () => journal?.close())
 
 registerIpc(
   ipcMain,

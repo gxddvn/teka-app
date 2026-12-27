@@ -1,9 +1,10 @@
 import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { describe, expect, test } from 'vitest'
 import { makeTempDir } from '../testing/temp-dir'
 import { inTransaction, MIGRATIONS, NewerStateError, openStateDb } from './state-db'
+import { UploadJournal } from './upload-journal'
 
 const makeFile = async () => join(await makeTempDir(), 'Teka', 'state.db')
 const ADD_UPLOAD = `insert into upload (root, chat_id, touched_at) values ('/Фото', -1001234567890, 1)`
@@ -15,7 +16,9 @@ test('keeps everything between launches, and only for this user', async () => {
   const db = openStateDb(file)
   db.exec(ADD_UPLOAD)
   for (const name of [file, `${file}-wal`]) expect((await stat(name)).mode & 0o777).toBe(0o600)
-  db.close()
+  new UploadJournal(db).close()
+  // The owner may put another copy in its place, and nothing of this one would get into it.
+  await expect(readdir(dirname(file))).resolves.toEqual([basename(file)])
 
   const again = openStateDb(file)
   expect({ ...again.prepare('select root, chat_id from upload').get() }).toEqual({
