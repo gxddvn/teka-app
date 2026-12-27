@@ -225,6 +225,40 @@ describe('sending', () => {
     expect(telegram.messagesIn(chat.id, 'Море')).toHaveLength(1)
   })
 
+  test('names that the disk cannot take reach Telegram as they are, and only once', async () => {
+    const names = [
+      'Гра: літо/10:30?.txt',
+      'Гра: літо/10_30_.txt',
+      'Гра: літо/nul.txt',
+      'Дім./*.txt',
+    ]
+    const makeRoot = async () => {
+      const root = await makeTempDir()
+      const zip = buildZip(names.map((name) => utf8({ name, data: `це ${name}` })))
+      await writeTree(root, { 'Архів.zip': zip })
+      return root
+    }
+    const world = { ...(await makeWorld()), root: await makeRoot() }
+    const { work, prepare, telegram, chat, reaches } = await setup({}, world)
+    await prepare()
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 4, failed: [] } })
+    const inTelegram = () =>
+      telegram.topicsOf(chat.id).flatMap(({ title }) =>
+        telegram
+          .messagesIn(chat.id, title)
+          .map(({ name = '' }) => `${title}/${name}`)
+          .sort(),
+      )
+    expect(inTelegram().sort()).toEqual([...names].sort())
+    await expect(listTree(world.root)).resolves.toEqual(['_done/Архів.zip'])
+
+    const copy = await setup({}, { ...world, root: await makeRoot() })
+    await copy.prepare()
+    expect(copy.work.state()).toMatchObject({ plan: { fileCount: 4, sentFiles: 4 } })
+  })
+
   test('every message gets its own random number', async () => {
     const { work, prepare, telegram, chat, reaches } = await setup()
     await prepare()

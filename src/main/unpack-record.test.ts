@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { expect, test } from 'vitest'
+import { isWindows } from '../testing/windows'
 import { makeTempDir } from '../testing/temp-dir'
 import { UnpackRecordFile } from './unpack-record'
 
@@ -33,3 +34,12 @@ test.each([
   await writeFile(path, typeof content === 'string' ? content : JSON.stringify(content))
   await expect(new UnpackRecordFile(path).read()).resolves.toEqual([])
 })
+
+test.runIf(isWindows).each(['..\\..\\Фото\\а.jpg', 'C:/Windows/а.txt', 'а.txt:потік'])(
+  'ignores %j, which leads away on Windows',
+  async (name) => {
+    const path = join(await makeTempDir(), 'unpacked.json')
+    await writeFile(path, JSON.stringify([{ path: X, files: [file(name)] }]))
+    await expect(new UnpackRecordFile(path).read()).resolves.toEqual([])
+  },
+)

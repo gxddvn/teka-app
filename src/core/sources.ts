@@ -75,7 +75,9 @@ export function buildSources({ root, files, archives, titles }: SourcesInput): S
       folder = draft('folder', name, diskPath)
       folders.set(diskPath, folder)
     }
-    addFile(folder, folder.title, file.path.slice(1, -1), file, relative(diskPath, file.diskPath))
+    // The journal keeps it, so it looks the same on every system.
+    const place = relative(diskPath, file.diskPath).split(sep).join('/')
+    addFile(folder, folder.title, file.path.slice(1, -1), file, place)
   }
   const drafts = [...archives.map(draftArchive), ...folders.values(), loose]
   return nameTopics(

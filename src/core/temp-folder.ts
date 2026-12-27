@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, rename, rm, rmdir, stat, unlink, utimes } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isSystemJunk, TEMP_FOLDER } from './names'
-import { cleanTitle, shortenText } from './topic-title'
+import { cleanTitle } from './topic-title'
 import type {
   ArchivedFile,
   FileStamp,
@@ -10,7 +10,7 @@ import type {
   UnpackedArchive,
   WarningReason,
 } from './types'
-import { layOutFiles, PART_NAME } from './unpack-layout'
+import { folderName, layOutFiles, PART_NAME } from './unpack-layout'
 import { ArchiveReader } from './zip-extract'
 
 /** A folder that the app has made in `_temp`, with everything it was going to put there. */
@@ -43,7 +43,6 @@ export function isDiskFull(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOSPC'
 }
 
-const MAX_NAME_LENGTH = 200
 /** Some disks keep the time of a file only to two seconds. */
 const SAME_TIME_MS = 2000
 
@@ -128,7 +127,7 @@ export class TempFolder {
 
   /** Never uses a folder that is already there: it belongs to somebody else. */
   private async makeFolder(archiveName: string): Promise<string> {
-    const name = shortenText(cleanTitle(archiveName.replace(/\.zip$/i, '')), MAX_NAME_LENGTH)
+    const name = folderName(cleanTitle(archiveName.replace(/\.zip$/i, '')))
     for (let copy = 1; ; copy += 1) {
       const folder = join(this.path, copy === 1 ? name : `${name} (${copy})`)
       try {

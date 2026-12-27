@@ -1,5 +1,5 @@
 import { rename, symlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { expect, test } from 'vitest'
 import { forbid } from '../testing/access'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
@@ -33,6 +33,12 @@ test('counts what waits in the folder, without the own folders of the app', asyn
   await expect(checkRootFolder(root)).resolves.toMatchObject({
     contents: { archives: 2, folders: 2, files: 1 },
   })
+})
+
+test('a whole disk is called by its letter or stays a slash', async () => {
+  const { root } = parse(process.cwd())
+  const name = root.replace(/(?<=.)[\\/]$/, '')
+  await expect(checkRootFolder(root)).resolves.toMatchObject({ ok: true, name })
 })
 
 test('a file instead of a folder', async () => {

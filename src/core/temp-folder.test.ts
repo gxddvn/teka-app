@@ -99,6 +99,19 @@ describe('unpacking', () => {
     })
   })
 
+  test('names that not every system can take keep their content and their real names', async () => {
+    const names = ['10:30?.txt', '10_30_.txt', 'nul.txt', 'Дача./а*.txt', 'Дача /б|.txt', 'в...']
+    const { temp, unpack, tree } = await setup(names.map((name) => entry(name, `це ${name}`)))
+    const { archive, warnings } = await unpack()
+    expect(warnings).toEqual([])
+    expect(archive.files.map(({ path }) => path.join('/'))).toEqual(names)
+    const contents = archive.files.map(({ diskPath }) => readFile(diskPath, 'utf8'))
+    await expect(Promise.all(contents)).resolves.toEqual(names.map((name) => `це ${name}`))
+    await expect(tree()).resolves.toHaveLength(names.length)
+    await clearUnpacked(temp.record)
+    await expect(readdir(temp.path)).resolves.toEqual([])
+  })
+
   test('a folder that is already there is not touched', async () => {
     const { root, unpack, tree } = await setup([entry('а.txt', 'з архіву')])
     await writeTree(root, { '_temp/архів/а.txt': 'моє' })

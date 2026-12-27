@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { isServiceFolder, isSystemJunk, normalizeName } from './names'
+import { normalizeName } from './names'
+import { isPassedOverInRoot } from './root-items'
 import { filesOf } from './plan'
 import type { SourceOutcome, UploadPlan } from './types'
 
@@ -8,7 +9,7 @@ import type { SourceOutcome, UploadPlan } from './types'
 export async function listRoot(root: string): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
   return entries
-    .filter(({ name }) => !isSystemJunk(name) && !isServiceFolder(name))
+    .filter(({ name }) => !isPassedOverInRoot(name))
     .filter((entry) => entry.isDirectory() || entry.isFile())
     .map(({ name }) => name)
 }

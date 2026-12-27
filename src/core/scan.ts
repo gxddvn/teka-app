@@ -2,7 +2,8 @@ import { constants, type Dirent } from 'node:fs'
 import { access, lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { placeholderFor, type CloudFiles } from './cloud-files'
-import { compareNames, isServiceFolder, isSystemJunk, isZipName, normalizeName } from './names'
+import { compareNames, isSystemJunk, isZipName, normalizeName } from './names'
+import { isPassedOverInRoot } from './root-items'
 import type { ScannedFile, ScanResult, WarningReason } from './types'
 
 /** Enough to keep the disk busy without holding thousands of open requests. */
@@ -45,7 +46,7 @@ async function scan(start: string, startPath: string[], signal?: AbortSignal): P
     const isRoot = path.length === 0
     const items = entries
       .map((entry) => ({ entry, name: normalizeName(entry.name) }))
-      .filter(({ name }) => !isSystemJunk(name) && !(isRoot && isServiceFolder(name)))
+      .filter(({ name }) => !(isRoot ? isPassedOverInRoot(name) : isSystemJunk(name)))
       .sort((a, b) => compareNames(a.name, b.name) || compareNames(a.entry.name, b.entry.name))
 
     const files = items.filter(({ entry }) => !entry.isDirectory())
