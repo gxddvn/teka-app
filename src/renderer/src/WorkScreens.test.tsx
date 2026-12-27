@@ -22,15 +22,15 @@ const PLAN: PlanSummary = {
       name: 'Сімʼя.zip',
       hasGaps: false,
       topics: [
-        { id: 0, title: 'Сімʼя', fileCount: 40, size: 1_000_000_000 },
-        { id: 1, title: 'Подорожі', fileCount: 200, size: 3_000_000_000 },
+        { id: 0, title: 'Сімʼя', fileCount: 40, size: 1_000_000_000, sentFiles: 0 },
+        { id: 1, title: 'Подорожі', fileCount: 200, size: 3_000_000_000, sentFiles: 0 },
       ],
     },
     {
       kind: 'folder',
       name: 'Дача',
       hasGaps: false,
-      topics: [{ id: 2, title: 'Дача', fileCount: 100, size: 1_000_000_000 }],
+      topics: [{ id: 2, title: 'Дача', fileCount: 100, size: 1_000_000_000, sentFiles: 0 }],
     },
   ],
   fileCount: 340,
@@ -49,10 +49,12 @@ const PROGRESS: UploadProgress = {
   sources: [null, { moved: true }],
   current: { topicId: 1, folder: ['Львів', 'Ніч'], name: 'їжак.jpg' },
   wait: null,
+  pace: null,
 }
 
 const REPORT: UploadReport = {
   sentFiles: 340,
+  recalledFiles: 0,
   failed: [],
   waiting: [],
   changed: [],
@@ -95,14 +97,21 @@ describe('the preparation', () => {
   test('shows the archive and how much is unpacked, and can be stopped', async () => {
     const cancelWork = action()
     const { changeWork } = await setup(
-      { step: 'preparing', progress: { archive: null, size: 0, bytesDone: 0 } },
+      { step: 'preparing', progress: { stage: 'scanning', archive: null, size: 0, bytesDone: 0 } },
       { cancelWork },
     )
-    expect(screen.getByRole('status').textContent).toBe(texts.preparing.scanning)
-    const progress = { archive: 'Сімʼя.zip', size: 2_000_000_000, bytesDone: 500_000_000 }
+    expect(screen.getByRole('status').textContent).toBe('Дивлюся, що в папці…')
+    const progress = {
+      stage: 'unpacking' as const,
+      archive: 'Сімʼя.zip',
+      size: 2_000_000_000,
+      bytesDone: 500_000_000,
+    }
     changeWork({ step: 'preparing', progress })
     expect(screen.getByRole('status').textContent).toBe('Розпаковую «Сімʼя.zip»')
     expect(page()).toContain('25%500 МБ з 2 ГБ')
+    changeWork({ step: 'preparing', progress: { ...progress, stage: 'downloading' } })
+    expect(screen.getByRole('status').textContent).toBe('Завантажую з iCloud «Сімʼя.zip»…')
     await press(texts.preparing.cancel)
     expect(cancelWork).toHaveBeenCalledOnce()
   })
@@ -110,14 +119,21 @@ describe('the preparation', () => {
   test('without space on the disk says how much to free', async () => {
     const prepareAgain = action()
     const cancelWork = action()
-    await setup(
-      { step: 'no-space', need: 48_200_000_000, free: 12_600_000_000 },
-      { prepareAgain, cancelWork },
-    )
+    const state = {
+      step: 'no-space' as const,
+      need: 48_200_000_000,
+      free: 12_600_000_000,
+      cloudSize: 0,
+    }
+    const { changeWork } = await setup(state, { prepareAgain, cancelWork })
     expect(screen.getByRole('alert').textContent.replace(/\s/g, ' ')).toBe(
       'Щоб розпакувати архіви, потрібно 48,2 ГБ, а вільно лише 12,6 ГБ. Звільніть ще 35,6 ГБ і перевірте знову.',
     )
     expect(page()).toContain('12,6ГБ вільно на диску')
+    changeWork({ ...state, cloudSize: 40_000_000_000 })
+    expect(screen.getByRole('alert').textContent.replace(/\s/g, ' ')).toContain(
+      'Щоб розпакувати архіви й завантажити файли з iCloud (40 ГБ), потрібно 48,2 ГБ',
+    )
     await press(texts.noSpace.checkAgain)
     expect(prepareAgain).toHaveBeenCalledOnce()
     await press(texts.noSpace.back)
@@ -136,8 +152,14 @@ describe('the sending', () => {
     expect(page()).toContain('Подорожі / Львів / Ніч / їжак.jpg')
     expect(page()).toContain('Подорожі12 з 200')
     expect(page()).toContain('Дача100 файлів, готово')
+    expect(page()).not.toContain('МБ/с')
     expect(screen.getByText(texts.finished.outcomes.moved)).toBeTruthy()
     expect(screen.getByRole<HTMLProgressElement>('progressbar').position).toBeCloseTo(0.24)
+  })
+
+  test('says how fast it goes and how much time is left', async () => {
+    await setup(moving({ pace: { bytesPerSecond: 4_200_000, secondsLeft: 7700 } }))
+    expect(page().replace(/\s/g, ' ')).toContain('4,2 МБ/с, лишилося приблизно 2 год 10 хв')
   })
 
   test('counts down while Telegram asks to wait', async () => {
@@ -149,6 +171,8 @@ describe('the sending', () => {
     changeWork(moving({ wait: { reason: 'no-connection', until: null } }))
     expect(screen.queryByRole('timer')).toBeNull()
     expect(screen.getByRole('status').textContent).toBe(texts.moving.offline)
+    changeWork(moving({ wait: { reason: 'icloud', until: null } }))
+    expect(page()).toContain('Завантажую з iCloud: Подорожі / Львів / Ніч / їжак.jpg')
     changeWork(moving())
     expect(screen.queryByText(texts.moving.offline)).toBeNull()
   })
@@ -208,6 +232,7 @@ describe('the report', () => {
       finished(
         {
           sentFiles: 338,
+          recalledFiles: 0,
           failed: [
             { path: ['Подорожі', 'а.jpg'], reason: 'changed' },
             { path: ['Подорожі', 'б.pdf'], reason: 'topic-closed' },
@@ -221,7 +246,7 @@ describe('the report', () => {
     )
     expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
     // 338 of 340 is not everything, so it is never shown as 100%.
-    expect(page()).toContain('99%Надіслано 338 з 340 файлів.')
+    expect(page()).toContain('99%У Telegram 338 з 340 файлів.')
     expect(page()).toContain(`Сімʼя.zip${texts.finished.stays['not-all-sent']}`)
     expect(page()).toContain(`Дача${texts.finished.outcomes.moved}`)
     expect(screen.getByText(texts.finished.failedTitle(2))).toBeTruthy()

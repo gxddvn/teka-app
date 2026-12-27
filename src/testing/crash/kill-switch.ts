@@ -17,6 +17,7 @@ const REQUESTS = [
   'upload',
   'send',
   'messagesAfter',
+  'messagesById',
 ] as const
 
 /**

@@ -221,7 +221,10 @@ describe('the start', () => {
     async (problem) => {
       const { changeWork } = setup(ready)
       await button(texts.home.start)
-      changeWork({ step: 'preparing', progress: { archive: null, size: 0, bytesDone: 0 } })
+      changeWork({
+        step: 'preparing',
+        progress: { stage: 'scanning', archive: null, size: 0, bytesDone: 0 },
+      })
       expect(screen.queryByRole('button', { name: texts.home.start })).toBeNull()
       changeWork({ step: 'idle', problem })
       expect((await screen.findByRole('alert')).textContent).toBe(texts.home.problems[problem])

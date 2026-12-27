@@ -35,6 +35,20 @@ export interface MessageState {
   afterId: number | null
 }
 
+/** A message with something of a file in it. */
+export interface ContentState extends MessageState {
+  /** Null while it is not in Telegram, and when only that is known. */
+  messageId: number | null
+  /** The bytes that went with it; null when they are not known for sure. */
+  sha256: string | null
+}
+
+/** One message of a file that is too big for one. Number 0 is the note that stands over them. */
+export interface PieceState extends ContentState {
+  number: number
+  size: number
+}
+
 export interface CaptionState extends MessageState {
   status: 'sending' | 'done'
   text: string
@@ -48,7 +62,11 @@ export interface KnownFile extends FileStamp {
   place: string
   crc32: number | null
   isPlanned: boolean
-  messages: Partial<Record<MessagePart, MessageState>>
+  /** The owner wants it in Telegram once more, though it is there already. */
+  isAgain: boolean
+  messages: Partial<Record<MessagePart, ContentState>>
+  /** Empty for a file that goes as a whole and for one whose turn has not come. */
+  pieces: PieceState[]
 }
 
 export interface KnownTopic {
@@ -66,16 +84,48 @@ export interface KnownSource extends SourceId {
   files: KnownFile[]
 }
 
+/** A message that carries a file or a piece of it. */
+export interface DeliveredPart {
+  size: number
+  sha256: string
+  messageId: number
+}
+
+/** A file that has got to a group from any folder. */
+export interface DeliveredFile {
+  chatTopicId: number
+  /** More than one only for a file that went in pieces. */
+  parts: DeliveredPart[]
+}
+
+/** What the journal has to learn before the first message, besides the plan itself. */
+export interface PlanChanges {
+  /** These are in Telegram already, though this folder has not sent them. */
+  recalled?: ReadonlyMap<TopicFile, DeliveredFile>
+  /**
+   * These are taken for sent, but have to go once more: only what was in these messages, or
+   * everything when it says null.
+   */
+  reset?: ReadonlyMap<TopicFile, ReadonlySet<number> | null>
+  /** That is the wish of the owner, so nobody may recall them. */
+  isAgain?: boolean
+}
+
 /**
- * Remembers on the disk what is in Telegram already and what is on its way. Holds only what is
- * still in the root: a source that has left for `_done` is forgotten, so the owner can send it
- * once more by putting it back.
+ * Remembers on the disk what is in Telegram already and what is on its way. The steps of the work
+ * are kept only for what is still in the root: a source that has left for `_done` is forgotten.
+ * What has arrived is remembered for good, so a copy of the folder does not go once more.
  */
 export class UploadJournal {
   constructor(
     private readonly db: DatabaseSync,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** Nothing is left beside the file then, so the owner may copy or replace it alone. */
+  close(): void {
+    this.db.close()
+  }
 
   /** Everything known about the files of this folder in this group. */
   load(root: string, chatId: number): KnownUpload {
@@ -94,6 +144,7 @@ export class UploadJournal {
     chatId: number,
     sources: readonly PlannedSource[],
     rootStamp: string | null = null,
+    changes: PlanChanges = {},
   ): UploadRecord {
     return inTransaction(this.db, () => {
       const upload = this.db
@@ -115,6 +166,7 @@ export class UploadJournal {
 
       const record = new UploadRecord(this.db, uploadId, root, chatId)
       for (const source of sources) this.planSource(uploadId, source, known, record)
+      record.apply(changes)
       this.dropUntouched(uploadId)
       for (const row of this.db.prepare('select * from caption where upload_id = ?').all(uploadId))
         record.captions.set(Number(row['chat_topic_id']), {
@@ -125,6 +177,33 @@ export class UploadJournal {
         })
       return record
     })
+  }
+
+  /**
+   * Files that have got to this group under this path in any topic, the latest first. Whether
+   * their messages are still there only Telegram knows.
+   */
+  findDelivered(chatId: number, path: string, size: number): DeliveredFile[] {
+    const rows = this.db
+      .prepare(
+        `select id, chat_topic_id, part.size, sha256, message_id from delivered
+           join delivered_part part on delivered_id = delivered.id
+         where chat_id = ? and path = ? and delivered.size = ?
+         order by delivered.id desc, number`,
+      )
+      .all(chatId, path, size)
+    const files = new Map<number, DeliveredFile>()
+    for (const row of rows) {
+      const id = Number(row['id'])
+      const file = files.get(id) ?? { chatTopicId: Number(row['chat_topic_id']), parts: [] }
+      file.parts.push({
+        size: Number(row['size']),
+        sha256: String(row['sha256']),
+        messageId: Number(row['message_id']),
+      })
+      files.set(id, file)
+    }
+    return [...files.values()]
   }
 
   /** The folder has this path now. Without that everything in a renamed one would go once more. */
@@ -209,15 +288,14 @@ export class UploadJournal {
         .get(sourceRow, topic.name, topic.title)
       const topicRow = Number(kept?.['id'])
       const chatTopicId = kept?.['chat_topic_id'] ?? null
-      record.topics.set(topic, {
-        id: topicRow,
-        chatTopicId: chatTopicId === null ? null : Number(chatTopicId),
-      })
+      const entry = { id: topicRow, chatTopicId: chatTopicId === null ? null : Number(chatTopicId) }
+      record.topics.set(topic, entry)
       for (const message of topic.messages) {
         if (message.kind === 'caption') continue
         const { file, type } = message
         const same = known.find(id, file)
         const states: KnownFile['messages'] = { ...same?.messages }
+        const pieces = [...(same?.pieces ?? [])]
         let fileRow = same?.id
         if (fileRow === undefined) {
           const { place, size, modifiedAt, crc32 = null } = file
@@ -231,7 +309,7 @@ export class UploadJournal {
           addMessage.run(fileRow, part, String(state.randomId))
           states[part] = state
         }
-        record.files.set(file, { id: fileRow, states })
+        record.files.set(file, { id: fileRow, topic: entry, states, pieces })
       }
     }
   }
@@ -244,6 +322,8 @@ export class UploadJournal {
         `delete from file where not is_planned
            and topic_id in (select id from topic where ${ofUpload})
            and not exists (select 1 from message
+             where file_id = file.id and status in ('sending', 'done'))
+           and not exists (select 1 from piece
              where file_id = file.id and status in ('sending', 'done'))`,
       )
       .run(uploadId)
@@ -293,7 +373,7 @@ export class UploadJournal {
     }
     const files = new Map<number, KnownFile>()
     const messages = this.db.prepare(
-      `select file.*, part, status, random_id, after_id from file
+      `select file.*, part, status, random_id, after_id, message_id, sha256 from file
          join message on file_id = file.id
          join topic on topic.id = topic_id
          join source on source.id = source_id
@@ -312,16 +392,27 @@ export class UploadJournal {
           modifiedAt: Number(row['modified_at']),
           crc32: row['crc32'] === null ? null : Number(row['crc32']),
           isPlanned: row['is_planned'] === 1,
+          isAgain: row['is_again'] === 1,
           messages: {},
+          pieces: [],
         }
         files.set(id, file)
         sourceOfTopic.get(topicId)?.files.push(file)
       }
-      file.messages[row['part'] as MessagePart] = {
-        status: row['status'] as MessageStatus,
-        randomId: BigInt(String(row['random_id'])),
-        afterId: row['after_id'] === null ? null : Number(row['after_id']),
-      }
+      file.messages[row['part'] as MessagePart] = readState(row)
+    }
+    const pieces = this.db.prepare(
+      `select piece.* from piece
+         join file on file.id = file_id
+         join topic on topic.id = topic_id
+         join source on source.id = source_id
+       where upload_id = ? order by file_id, number`,
+    )
+    for (const row of pieces.iterate(uploadId)) {
+      const { number, size } = row
+      files
+        .get(Number(row['file_id']))
+        ?.pieces.push({ ...readState(row), number: Number(number), size: Number(size) })
     }
     return [...sources.values()]
   }
@@ -345,8 +436,11 @@ export class KnownUpload {
     }
   }
 
-  readonly titleOf: KnownTitles = (source, topicName) =>
-    this.bySource.get(sourceKey(source))?.topics.find(({ name }) => name === topicName)?.title
+  readonly titleOf: KnownTitles = (source, topicName) => this.topicOf(source, topicName)?.title
+
+  topicOf(source: SourceId, topicName: string): KnownTopic | undefined {
+    return this.bySource.get(sourceKey(source))?.topics.find(({ name }) => name === topicName)
+  }
 
   /** The same file as it was then; undefined for a new or a changed one. */
   find(source: SourceId, file: Pick<TopicFile, 'place' | 'crc32' | keyof FileStamp>) {
@@ -363,8 +457,8 @@ export class KnownUpload {
   }
 }
 
-interface FileEntry {
-  id: number
+interface FileEntry extends Pick<KnownFile, 'id' | 'pieces'> {
+  topic: TopicEntry
   states: KnownFile['messages']
 }
 
@@ -379,9 +473,10 @@ export interface MessageSlot {
   /**
    * Has to be called before the message is given to Telegram. A message whose fate is not known
    * keeps its number, one that was refused gets a new one. `afterId` is the newest message of the
-   * topic; the caller has made sure that this one is not among the messages before it.
+   * topic; the caller has made sure that this one is not among the messages before it. `sha256`
+   * is what the message carries.
    */
-  start(afterId: number): MessageState
+  start(afterId: number, sha256?: string | null): MessageState
   /** Telegram has it. The id is null when only that is known. */
   confirm(messageId: number | null): void
   /** Telegram has clearly said no. */
@@ -439,7 +534,6 @@ export class UploadRecord {
     const entry = this.topics.get(topic)
     if (!entry || entry.chatTopicId === null) return
     const { chatTopicId } = entry
-    const files = filesOf(topic).flatMap((file) => this.files.get(file) ?? [])
     inTransaction(this.db, () => {
       this.db.prepare('update topic set chat_topic_id = null where id = ?').run(entry.id)
       // Earlier versions of changed files were there too.
@@ -447,55 +541,241 @@ export class UploadRecord {
       this.db
         .prepare('delete from caption where upload_id = ? and chat_topic_id = ?')
         .run(this.uploadId, chatTopicId)
-      const reset = this.db.prepare(
-        `update message set status = 'waiting', random_id = ?, after_id = null, message_id = null
-         where file_id = ? and part = ?`,
-      )
-      for (const file of files) {
-        for (const part of Object.keys(file.states) as MessagePart[]) {
-          const state = waitingState()
-          reset.run(String(state.randomId), file.id, part)
-          file.states[part] = state
-        }
-      }
+      for (const file of filesOf(topic)) if (this.files.has(file)) this.reset(this.entryOf(file))
     })
     entry.chatTopicId = null
     this.captions.delete(chatTopicId)
   }
 
-  slotOf(file: TopicFile, part: MessagePart): MessageSlot {
-    const entry = this.files.get(file)
-    const state = entry?.states[part]
-    if (!entry || !state) throw new Error('The file is not in the plan that was written down')
-    const set = (next: MessageState, messageId: number | null = null) => {
-      this.db
-        .prepare(
-          `update message set status = ?, random_id = ?, after_id = ?, message_id = ?
-           where file_id = ? and part = ?`,
-        )
-        .run(next.status, String(next.randomId), next.afterId, messageId, entry.id, part)
-      entry.states[part] = next
-      return next
+  /**
+   * Nothing of the file is in Telegram, or it has to go once more. Its numbers are new. With `gone`
+   * only these messages are missing, and what is still there does not go twice.
+   */
+  private reset(entry: FileEntry, gone: ReadonlySet<number> | null = null): void {
+    const isGone = ({ messageId }: ContentState) => messageId !== null && gone?.has(messageId)
+    const update = this.db.prepare(
+      `update message
+         set status = 'waiting', random_id = ?, after_id = null, message_id = null, sha256 = null
+       where file_id = ? and part = ?`,
+    )
+    const isCut = entry.pieces.length > 0
+    for (const [part, last] of Object.entries(entry.states) as [MessagePart, ContentState][]) {
+      // The main row of a file in pieces only says that all of them have arrived.
+      if (gone && !isGone(last) && !(isCut && part === 'main')) continue
+      const state = waitingState()
+      update.run(String(state.randomId), entry.id, part)
+      entry.states[part] = state
     }
-    const now = () => entry.states[part] ?? state
+    if (!gone) {
+      this.db.prepare('delete from piece where file_id = ?').run(entry.id)
+      entry.pieces = []
+      return
+    }
+    const again = this.db.prepare(
+      `update piece
+         set status = 'waiting', random_id = ?, after_id = null, message_id = null, sha256 = null
+       where file_id = ? and number = ?`,
+    )
+    entry.pieces = entry.pieces.map((piece) => {
+      if (!isGone(piece)) return piece
+      const next = { ...piece, ...waitingState() }
+      again.run(String(next.randomId), entry.id, piece.number)
+      return next
+    })
+  }
+
+  /** Called by the journal, once and in one transaction with the plan. */
+  apply({ recalled = new Map(), reset = new Map(), isAgain = false }: PlanChanges): void {
+    const mark = this.db.prepare('update file set is_again = 1 where id = ?')
+    for (const [file, gone] of reset) {
+      const entry = this.files.get(file)
+      if (!entry) continue
+      this.reset(entry, gone)
+      if (isAgain) mark.run(entry.id)
+    }
+    for (const [file, delivered] of recalled) {
+      if (this.files.has(file)) this.recall(this.entryOf(file), delivered)
+    }
+  }
+
+  /** The file looks as if this folder had sent it, so everything else goes on as usual. */
+  private recall(entry: FileEntry, { chatTopicId, parts }: DeliveredFile): void {
+    const { main, preview } = entry.states
+    // Something of it may be on its way, and that has to be cleared up first.
+    if (main?.status !== 'waiting' && main?.status !== 'failed') return
+    if (entry.topic.chatTopicId !== null && entry.topic.chatTopicId !== chatTopicId) return
+    this.reset(entry)
+    if (preview) this.settleEntry(entry, 'preview', 'skipped')
+    const [first] = parts
+    const whole = parts.length === 1 && first ? first : { messageId: null, sha256: null }
+    const { messageId, sha256 } = whole
+    this.db
+      .prepare(
+        `update message set status = 'done', message_id = ?, sha256 = ?
+         where file_id = ? and part = 'main'`,
+      )
+      .run(messageId, sha256, entry.id)
+    entry.states.main = { ...waitingState(), status: 'done', messageId, sha256 }
+    if (parts.length > 1) {
+      const add = this.db.prepare(
+        `insert into piece (file_id, number, size, status, random_id, message_id, sha256)
+         values (?, ?, ?, 'done', ?, ?, ?)`,
+      )
+      const note = { size: 0, messageId: null, sha256: null }
+      entry.pieces = [note, ...parts].map((part, number) => {
+        const piece: PieceState = { ...waitingState(), ...part, status: 'done', number }
+        const { size, randomId } = piece
+        add.run(entry.id, number, size, String(randomId), piece.messageId, piece.sha256)
+        return piece
+      })
+    }
+    this.db
+      .prepare('update topic set chat_topic_id = ? where id = ?')
+      .run(chatTopicId, entry.topic.id)
+    entry.topic.chatTopicId = chatTopicId
+  }
+
+  slotOf(file: TopicFile, part: MessagePart): MessageSlot {
+    const entry = this.entryOf(file)
+    const state = entry.states[part]
+    if (!state) throw new Error('The file has no such message')
+    const update = this.db.prepare(
+      `update message
+         set status = ?, random_id = ?, after_id = ?, message_id = ?, sha256 = ?
+       where file_id = ? and part = ?`,
+    )
+    return this.slot(
+      () => entry.states[part] ?? state,
+      (next) => {
+        const { status, randomId, afterId, messageId, sha256 } = next
+        update.run(status, String(randomId), afterId, messageId, sha256, entry.id, part)
+        entry.states[part] = next
+        if (part === 'main' && status === 'done') this.remember(file, entry, [{ ...file, ...next }])
+      },
+    )
+  }
+
+  /** Some of it may be in Telegram already, so it has to go on in the same pieces. */
+  isCut(file: TopicFile): boolean {
+    return this.entryOf(file).pieces.length > 0
+  }
+
+  /**
+   * Writes down how the file is cut and returns the sizes. A file that was cut before keeps its
+   * pieces: they have to fit those that are in Telegram.
+   */
+  cut(file: TopicFile, sizes: readonly number[]): number[] {
+    const entry = this.entryOf(file)
+    if (entry.pieces.length === 0) {
+      const pieces = [0, ...sizes].map((size, number) => ({ ...waitingState(), number, size }))
+      const add = this.db.prepare(
+        `insert into piece (file_id, number, size, status, random_id)
+         values (?, ?, ?, 'waiting', ?)`,
+      )
+      inTransaction(this.db, () => {
+        for (const { number, size, randomId } of pieces) {
+          add.run(entry.id, number, size, String(randomId))
+        }
+      })
+      entry.pieces = pieces
+    }
+    return entry.pieces.slice(1).map(({ size }) => size)
+  }
+
+  /** The message with one piece; number 0 is the note over them. */
+  pieceSlot(file: TopicFile, number: number): MessageSlot {
+    const entry = this.entryOf(file)
+    const piece = entry.pieces[number]
+    if (!piece) throw new Error('The file has no such piece')
+    const update = this.db.prepare(
+      `update piece set status = ?, random_id = ?, after_id = ?, message_id = ?, sha256 = ?
+       where file_id = ? and number = ?`,
+    )
+    return this.slot(
+      () => entry.pieces[number] ?? piece,
+      (next) => {
+        const { status, randomId, afterId, messageId, sha256 } = next
+        update.run(status, String(randomId), afterId, messageId, sha256, entry.id, number)
+        entry.pieces[number] = { ...piece, ...next }
+      },
+    )
+  }
+
+  /** Every piece is in Telegram, and so is the file. Throws when one of them is not. */
+  joinPieces(file: TopicFile): void {
+    const entry = this.entryOf(file)
+    const { pieces } = entry
+    const { main } = entry.states
+    if (!main || !isWhole(file, pieces)) throw new Error('Not every piece has arrived')
+    inTransaction(this.db, () => {
+      this.db
+        .prepare(`update message set status = 'done' where file_id = ? and part = 'main'`)
+        .run(entry.id)
+      this.remember(file, entry, pieces.slice(1))
+    })
+    entry.states.main = { ...main, status: 'done' }
+  }
+
+  /**
+   * The file is in the group for good, whatever becomes of its folder. Without the bytes and the
+   * number of every message nobody could tell it from another one, so then it is not remembered.
+   */
+  private remember(
+    { folder, name, size }: TopicFile,
+    { topic }: FileEntry,
+    parts: readonly (ContentState & { size: number })[],
+  ): void {
+    if (topic.chatTopicId === null) return
+    if (parts.some(({ messageId, sha256 }) => messageId === null || sha256 === null)) return
+    const row = this.db
+      .prepare(
+        `insert into delivered (chat_id, chat_topic_id, path, size) values (?, ?, ?, ?)
+         returning id`,
+      )
+      .get(this.chatId, topic.chatTopicId, deliveredPath({ folder, name }), size)
+    const add = this.db.prepare(
+      `insert into delivered_part (delivered_id, number, size, sha256, message_id)
+       values (?, ?, ?, ?, ?)`,
+    )
+    for (const [index, part] of parts.entries()) {
+      add.run(Number(row?.['id']), index + 1, part.size, part.sha256, part.messageId)
+    }
+  }
+
+  private entryOf(file: TopicFile): FileEntry {
+    const entry = this.files.get(file)
+    if (!entry) throw new Error('The file is not in the plan that was written down')
+    return entry
+  }
+
+  /** `set` puts the state on the disk. */
+  private slot(now: () => ContentState, set: (next: ContentState) => void): MessageSlot {
     return {
       get state() {
         return now()
       },
-      start: (afterId) => {
-        const { status, randomId } = now()
-        const number = status === 'failed' ? newRandomId() : randomId
-        return set({ status: 'sending', randomId: number, afterId })
+      start: (afterId, sha256 = null) => {
+        const last = now()
+        const next: ContentState = {
+          status: 'sending',
+          randomId: last.status === 'failed' ? newRandomId() : last.randomId,
+          afterId,
+          messageId: null,
+          // An earlier attempt may have arrived, and nobody knows which of the two it will be.
+          sha256: last.status === 'sending' && last.sha256 !== sha256 ? null : sha256,
+        }
+        set(next)
+        return next
       },
       confirm: (messageId) =>
         inTransaction(this.db, () => {
-          set({ ...now(), status: 'done' }, messageId)
+          set({ ...now(), status: 'done', messageId })
           if (messageId === null) return
           this.db
             .prepare('insert or ignore into arrived (chat_id, message_id) values (?, ?)')
             .run(this.chatId, messageId)
         }),
-      refuse: () => void set({ ...now(), status: 'failed' }),
+      refuse: () => set({ ...now(), status: 'failed', messageId: null }),
     }
   }
 
@@ -512,8 +792,12 @@ export class UploadRecord {
   /** Never touches a message that may be in Telegram already. */
   private settle(file: TopicFile, part: MessagePart, status: 'failed' | 'skipped'): void {
     const entry = this.files.get(file)
-    const state = entry?.states[part]
-    if (!entry || state?.status !== 'waiting') return
+    if (entry) this.settleEntry(entry, part, status)
+  }
+
+  private settleEntry(entry: FileEntry, part: MessagePart, status: 'failed' | 'skipped'): void {
+    const state = entry.states[part]
+    if (state?.status !== 'waiting') return
     this.db
       .prepare('update message set status = ? where file_id = ? and part = ?')
       .run(status, entry.id, part)
@@ -583,8 +867,39 @@ function dropEmptyUploads(db: DatabaseSync): void {
   db.exec('delete from upload where not exists (select 1 from source where upload_id = upload.id)')
 }
 
-function waitingState(): MessageState {
-  return { status: 'waiting', randomId: newRandomId(), afterId: null }
+/** The sizes are checked too: nothing may be taken for sent because of a wrong row. */
+function isWhole({ size }: FileStamp, pieces: readonly PieceState[]): boolean {
+  const parts = pieces.filter(({ number }) => number > 0)
+  return (
+    parts.length > 0 &&
+    parts.every(({ status }) => status === 'done') &&
+    parts.reduce((sum, part) => sum + part.size, 0) === size
+  )
+}
+
+function readState(row: Record<string, unknown>): ContentState {
+  return {
+    status: row['status'] as MessageStatus,
+    randomId: BigInt(String(row['random_id'])),
+    afterId: row['after_id'] === null ? null : Number(row['after_id']),
+    messageId: row['message_id'] === null ? null : Number(row['message_id']),
+    sha256: (row['sha256'] ?? null) as string | null,
+  }
+}
+
+function waitingState(): ContentState {
+  return {
+    status: 'waiting',
+    randomId: newRandomId(),
+    afterId: null,
+    messageId: null,
+    sha256: null,
+  }
+}
+
+/** How a file is found again in any copy of its folder: as the owner sees it in the topic. */
+export function deliveredPath({ folder, name }: Pick<TopicFile, 'folder' | 'name'>): string {
+  return [...folder, name].join('/')
 }
 
 export function newRandomId(): bigint {

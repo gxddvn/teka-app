@@ -10,6 +10,7 @@ const PROGRESS: UploadProgress = {
   sources: [null],
   current: { topicId: 0, folder: ['Море'], name: 'таємниця.jpg' },
   wait: null,
+  pace: null,
 }
 
 test('writes every wait once and the total, without any names', () => {
@@ -27,8 +28,12 @@ test('writes every wait once and the total, without any names', () => {
   pace.note({ ...PROGRESS, wait })
   pace.note(PROGRESS)
   time += 30_000
+  pace.countPhase('upload', 2600)
+  pace.countPhase('upload', 1000)
+  pace.countPhase('gap', 900)
   pace.finish(PROGRESS, {
     sentFiles: 2,
+    recalledFiles: 0,
     failed: [],
     waiting: [],
     changed: [],
@@ -39,5 +44,6 @@ test('writes every wait once and the total, without any names', () => {
   expect(lines).toEqual([
     'Upload: flood wait of 30 s after 5 s, 2 messages, 2 files, 40 bytes',
     'Upload: finished, sent 2 files, 35 s, 2 messages, 2 files, 40 bytes',
+    'Upload: time went to preview 0 s, upload 4 s, gap 1 s, send 0 s',
   ])
 })

@@ -3,6 +3,7 @@ import { chmod, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { expect, test } from 'vitest'
+import { FakeCloud } from '../testing/fake-cloud'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { scanFolder } from './scan'
 
@@ -130,4 +131,45 @@ test('10 000 files are scanned without blocking the process', { timeout: 60_000 
   expect(files[10]?.path).toEqual(['Папка 0', 'файл 10.jpg'])
   // The window stops responding only when main is busy for much longer than this.
   expect(delay.max / 1e6).toBeLessThan(250)
+})
+
+test('marks files whose bytes are only in the cloud, and asks about nothing else', async () => {
+  const root = await makeTempDir()
+  await writeTree(root, {
+    'А/тут.jpg': 'x',
+    'А/там.jpg': 'xyz',
+    'А/порожній.txt': '',
+    'Б.zip': 'zip',
+  })
+  const cloud = new FakeCloud()
+  await cloud.takeAway(join(root, 'А/там.jpg'), join(root, 'Б.zip'))
+  const asked: string[] = []
+  const { files, archives } = await scanFolder(root, undefined, (paths) => {
+    asked.push(...paths)
+    return cloud.find(paths)
+  })
+  expect(asked).toEqual([join(root, 'Б.zip'), join(root, 'А/там.jpg')])
+  expect(files.map(({ path, size, isInCloud }) => [path.at(-1), size, isInCloud])).toEqual([
+    ['порожній.txt', 0, undefined],
+    ['там.jpg', 3, true],
+    ['тут.jpg', 1, undefined],
+  ])
+  expect(archives).toMatchObject([{ isInCloud: true }])
+  expect(cloud.asked).toEqual([])
+})
+
+test('names a file that older systems replace with a hidden note', async () => {
+  const root = await makeTempDir()
+  await writeTree(root, {
+    'А/.кіт.jpg.icloud': 'note',
+    '.Архів.zip.icloud': 'note',
+    'А/б.jpg': 'x',
+  })
+  const { files, archives, warnings } = await scanFolder(root)
+  expect(paths(files)).toEqual(['А/б.jpg'])
+  expect(archives).toEqual([])
+  expect(warnings).toEqual([
+    { path: ['Архів.zip'], reason: 'not-downloaded' },
+    { path: ['А', 'кіт.jpg'], reason: 'not-downloaded' },
+  ])
 })

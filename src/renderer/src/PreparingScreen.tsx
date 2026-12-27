@@ -10,16 +10,16 @@ interface PreparingScreenProps {
   onCancel: () => void
 }
 
-/** The archives are being unpacked: the vessel fills up for the first time. */
+/** The archives are being unpacked, or files are being compared: the vessel fills up. */
 export function PreparingScreen({ state: { progress }, onCancel }: PreparingScreenProps) {
-  const { archive, size, bytesDone } = progress
+  const { stage, archive, size, bytesDone } = progress
   const share = size > 0 ? Math.min(1, bytesDone / size) : 0
   return (
     <Glass
       calm
       level={share}
       inside={
-        archive === null ? (
+        size === 0 ? (
           <Icon name="folder" />
         ) : (
           <>
@@ -31,7 +31,7 @@ export function PreparingScreen({ state: { progress }, onCancel }: PreparingScre
     >
       <h1>{texts.preparing.title}</h1>
       <p role="status" className="wrap">
-        {archive === null ? texts.preparing.scanning : texts.preparing.unpacking(archive)}
+        {texts.preparing.stages[stage](archive ?? '')}
       </p>
       <p className="quiet">{texts.home.safe}</p>
       <div className="actions">
@@ -53,7 +53,8 @@ interface NoSpaceScreenProps {
 const MARK = 0.84
 
 /** Not enough room on the disk: how much there is and how much is needed. */
-export function NoSpaceScreen({ state: { need, free }, onCheckAgain, onBack }: NoSpaceScreenProps) {
+export function NoSpaceScreen({ state, onCheckAgain, onBack }: NoSpaceScreenProps) {
+  const { need, free } = state
   const [number, unit] = texts.size(free).split(/\s(?=\D+$)/)
   return (
     <Glass
@@ -71,7 +72,7 @@ export function NoSpaceScreen({ state: { need, free }, onCheckAgain, onBack }: N
     >
       <h1>{texts.noSpace.title}</h1>
       <section className="pane" role="alert">
-        <p>{texts.noSpace.text(need, free)}</p>
+        <p>{texts.noSpace.text(state)}</p>
       </section>
       <p className="quiet">{texts.noSpace.calm}</p>
       <div className="actions">

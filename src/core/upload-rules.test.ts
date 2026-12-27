@@ -21,16 +21,20 @@ test.each([
   ['jpg', 'other'],
   ['a.', 'other'],
 ])('fileType(%s) → %s', (name, expected) => {
-  expect(fileType(name, standard)).toBe(expected)
+  expect(fileType({ name, size: 1 }, standard)).toBe(expected)
 })
 
 test.each([
-  ['empty', 0, standard, 'empty'],
-  ['one byte', 1, standard, null],
-  ['exactly at the limit', 2000 * MB, standard, null],
-  ['one byte over the limit', 2000 * MB + 1, standard, 'too-big'],
-  ['the same file with Premium', 2000 * MB + 1, premium, null],
-  ['over the Premium limit', 4000 * MB + 1, premium, 'too-big'],
-])('skipReason: %s', (_case, size, rules, expected) => {
-  expect(skipReason(size, rules)).toBe(expected)
+  ['exactly at the limit', 2000 * MB, standard, 'video'],
+  ['one byte over the limit', 2000 * MB + 1, standard, 'split'],
+  ['the same file with Premium', 2000 * MB + 1, premium, 'video'],
+  ['over the Premium limit', 4000 * MB + 1, premium, 'split'],
+])('a big file: %s', (_case, size, rules, expected) => {
+  expect(fileType({ name: 'a.mov', size }, rules)).toBe(expected)
+  expect(rules.partSize).toBe(2000 * MB)
+})
+
+test('only an empty file is left out', () => {
+  expect(skipReason(0)).toBe('empty')
+  expect(skipReason(1)).toBeNull()
 })

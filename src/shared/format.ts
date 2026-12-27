@@ -28,6 +28,21 @@ export function formatDuration(seconds: number): string {
   return `${String(Math.floor(minutes / 60))}:${pad(minutes % 60)}:${rest}`
 }
 
+/** «менше хвилини», «приблизно 7 хв», «… 2 год 15 хв» or «… 1 д 3 год»: the further, the rougher. */
+export function formatTimeLeft(seconds: number): string {
+  const minutes = Math.ceil(seconds / 60)
+  if (minutes <= 1) return 'менше хвилини'
+  if (minutes < 60) return `приблизно ${String(minutes)} хв`
+  const rough = Math.ceil(minutes / 5) * 5
+  const hours = Math.floor(rough / 60)
+  const [big, small] =
+    hours < 24
+      ? [`${String(hours)} год`, rough % 60]
+      : [`${String(Math.floor(hours / 24))} д`, hours % 24]
+  const rest = small === 0 ? '' : ` ${String(small)} ${hours < 24 ? 'хв' : 'год'}`
+  return `приблизно ${big}${rest}`
+}
+
 const UNITS = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'] as const
 
 /** Counts by 1000, as Finder does, so the numbers match what the owner sees there. */

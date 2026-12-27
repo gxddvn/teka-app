@@ -1,4 +1,5 @@
 import { open, stat, type FileHandle } from 'node:fs/promises'
+import type { FilePart } from './file-parts'
 import type { FileContent } from './telegram'
 import type { FileProblem, FileStamp, TopicFile } from './types'
 
@@ -20,9 +21,15 @@ export interface OpenContent extends FileContent {
   close(): Promise<void>
 }
 
-/** Opens the file for sending. Reading fails when the file is not the one from the plan any more. */
-export async function openContent(file: LocalFile): Promise<OpenContent> {
-  const { name, size, diskPath } = file
+/**
+ * Opens the file, or one piece of it, for sending. Reading fails when the file is not the one from
+ * the plan any more.
+ */
+export async function openContent(
+  file: LocalFile,
+  { name, offset, size }: FilePart = { name: file.name, offset: 0, size: file.size },
+): Promise<OpenContent> {
+  const { diskPath } = file
   let handle: FileHandle
   try {
     handle = await open(diskPath, 'r')
@@ -49,7 +56,7 @@ export async function openContent(file: LocalFile): Promise<OpenContent> {
       const length = Math.min(into.length, size - position)
       if (length === 0) return 0
       try {
-        const { bytesRead } = await handle.read(into, 0, length, position)
+        const { bytesRead } = await handle.read(into, 0, length, offset + position)
         position += bytesRead
         // Somebody may write to the file while it is being sent.
         if (bytesRead === 0 || position === size) await check()
@@ -81,10 +88,16 @@ const PROBLEMS: Partial<Record<string, FileProblem>> = {
   ENOTDIR: 'missing',
   EACCES: 'no-access',
   EPERM: 'no-access',
+  // Some clouds give a file bit by bit, so it may also stop in the middle.
+  ETIMEDOUT: 'not-downloaded',
+  EDEADLK: 'not-downloaded',
 }
+/** Node does not know the name of `EDEADLK` on a Mac. */
+const NO_BYTES = -11
 
 function toFileProblem(error: unknown): FileProblemError {
   if (error instanceof FileProblemError) return error
-  const { code } = error as NodeJS.ErrnoException
-  return new FileProblemError(PROBLEMS[code ?? ''] ?? 'unreadable', { cause: error })
+  const { code, errno } = error as NodeJS.ErrnoException
+  const problem = errno === NO_BYTES ? 'not-downloaded' : PROBLEMS[code ?? '']
+  return new FileProblemError(problem ?? 'unreadable', { cause: error })
 }

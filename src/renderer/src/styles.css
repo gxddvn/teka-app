@@ -685,3 +685,22 @@ button.topic .number,
     padding: 0 18px;
   }
 }
+
+/* ---------- A choice of the owner ---------- */
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+/* The usual box of the system, not the look of a text field. */
+.choice input {
+  all: revert;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}

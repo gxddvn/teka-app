@@ -43,13 +43,15 @@
 - Тести працюють на тимчасових папках і фейковому Telegram. У справжній Telegram нічого не надсилаємо без згоди власника.
 - `api_id`, `api_hash`, сесія, пароль і номер телефону не потрапляють у код, логи, тести й коміти. Вводить їх лише власник.
 - Тексти інтерфейсу — українською, в одному файлі.
+- **Перед власником нічого не відкриваємо:** ні вікон Teka, ні Finder, ні образів `.dmg`. Teka, яку запускає сесія Claude, сама ховається й бере вигаданий Telegram і порожню теку `teka-hidden` (`src/main/launch-mode.ts`, за змінною `CLAUDECODE`). Екран дивимося через порт: `pnpm dev --remoteDebuggingPort <порт>`, у виводі має бути `hidden: window`. Окремі дані для перевірки: `-- --user-data-dir=<тека>`.
+- `/Applications/Teka.app` не чіпаємо: команда `open` вивела б наперед вікно, яке вже відкрив власник. Показати вікно (`env -u CLAUDECODE pnpm dev:demo`) можна лише тоді, коли власник сам про це попросив.
 
 ## Commands
 
 | Команда | Що робить |
 |---|---|
 | `pnpm install` | ставить пакети; сам Electron завантажується при першому `pnpm dev` |
-| `pnpm dev` | відкриває вікно Teka, зміни у вікні видно одразу |
+| `pnpm dev` | відкриває вікно Teka, зміни у вікні видно одразу; у сесії Claude — приховане демо |
 | `pnpm dev:demo` | те саме з вигаданим Telegram: окремі дані, без акаунта й мережі, пароль `1234`; надіслане пам'ятає між запусками |
 | `pnpm check` | усі перевірки паралельно: формат, ESLint, типи, тести |
 | `pnpm format` | форматує код |
@@ -57,7 +59,7 @@
 | `pnpm test:crash` | вбиває апку на кожному кроці й перевіряє, що нічого не зникло і не подвоїлося; пів хвилини |
 | `pnpm build` | збирає код у `out/` |
 | `pnpm probe` | проба TEKA-025 у **справжньому** Telegram, лише зі згоди власника й коли Teka закрита |
-| `pnpm app` | збирає `release/mac-arm64/Teka.app` і `release/Teka-<версія>.dmg` для іншого Mac; потрібен Xcode 26+, бо іконка у форматі Icon Composer (`build/Teka.icon`) |
+| `pnpm app` | збирає `release/mac-arm64/Teka.app` і `release/Teka-<версія>.dmg` для іншого Mac; потрібен Xcode 26+, бо іконка у форматі Icon Composer (`build/Teka.icon`); підписує сертифікатом Apple Development із Keychain, якщо він є |
 
 Telegram: `src/core/telegram.ts` — межа, `src/main/telegram` — `mtcute`, `src/testing` — фейк для тестів і `dev:demo`.
 

@@ -122,6 +122,15 @@ export interface Telegram {
     messageId: number,
     options?: CallOptions,
   ): Promise<TopicMessage[]>
+  /**
+   * These very messages, up to 100 of them; null stands for one that was deleted. A message about
+   * which nothing is known is not in the answer.
+   */
+  messagesById(
+    chatId: number,
+    messageIds: readonly number[],
+    options?: CallOptions,
+  ): Promise<Map<number, TopicMessage | null>>
 }
 
 /** Too many requests: nothing was done, repeat after so many seconds. */

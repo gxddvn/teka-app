@@ -23,7 +23,7 @@ export function buildSequence(files: TopicFile[], rules: UploadRules): PlannedMe
     // The sort is stable: equal names keep the order they came in.
     const sorted = node.files.toSorted((a, b) => compareNames(a.name, b.name))
     for (const file of sorted) {
-      messages.push({ kind: 'file', file, type: fileType(file.name, rules) })
+      messages.push({ kind: 'file', file, type: fileType(file, rules) })
     }
     const children = [...node.children].sort(([a], [b]) => compareNames(a, b))
     for (const [name, child] of children) visit(child, [...folder, name])

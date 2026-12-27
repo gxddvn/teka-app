@@ -92,6 +92,14 @@ export function oneInteger(args: unknown[]): [value: number] {
   return [value]
 }
 
+export function integerAndFlag(args: unknown[]): [value: number, flag: boolean] {
+  const [value, flag] = args
+  if (args.length !== 2 || !Number.isSafeInteger(value) || typeof flag !== 'boolean') {
+    throw new InvalidIpcArgsError('one whole number and yes or no')
+  }
+  return [value as number, flag]
+}
+
 export function oneAbsolutePath(args: unknown[]): [path: string] {
   const [path] = args
   if (args.length !== 1 || typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) {

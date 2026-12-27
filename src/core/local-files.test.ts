@@ -35,6 +35,28 @@ describe('a file on the disk', () => {
     await content.close()
   })
 
+  test('is read piece by piece, and the pieces make the whole', async () => {
+    const { file, diskPath } = await setup('0123456789')
+    const read = async (offset: number, size: number) => {
+      const content = await openContent(file, { name: `лист.txt.${offset}`, offset, size })
+      expect(content).toMatchObject({ name: `лист.txt.${offset}`, size })
+      const text = await readAll(content, 3)
+      await content.close()
+      return text
+    }
+    await expect(Promise.all([read(0, 4), read(4, 4), read(8, 2)])).resolves.toEqual([
+      '0123',
+      '4567',
+      '89',
+    ])
+    // A change after the piece still makes another version of the whole file.
+    const first = await openContent(file, { name: '1', offset: 0, size: 4 })
+    await appendFile(diskPath, '!')
+    await expect(readAll(first)).rejects.toEqual(problem('changed'))
+    await first.close()
+    await expect(read(4, 4)).rejects.toEqual(problem('changed'))
+  })
+
   test('one that is not like in the plan is not opened', async () => {
     const { file, diskPath } = await setup()
     await expect(openContent({ ...file, modifiedAt: 5 })).rejects.toEqual(problem('changed'))

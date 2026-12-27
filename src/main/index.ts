@@ -1,3 +1,4 @@
+import { launch } from './launch'
 import { existsSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,10 +25,12 @@ import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
 import { CloseGuard } from './close-guard'
+import { macCloudFiles } from './cloud-files'
 import { FolderService } from './folder-service'
 import {
   noArgs,
   oneAbsolutePath,
+  integerAndFlag,
   oneInteger,
   oneText,
   registerIpc,
@@ -71,12 +74,10 @@ app.on('activate', () => {
 })
 
 // `pnpm dev:demo`: the whole app with a made-up Telegram. Not a part of the built app.
-const demo =
-  import.meta.env.DEV && process.env['TEKA_DEMO'] ? (await import('./demo')).startDemo() : null
+const demo = import.meta.env.DEV && launch.isDemo ? (await import('./demo')).startDemo() : null
 
 // `pnpm probe`: a few test messages to the real Telegram. Not a part of the built app either.
-const probe =
-  import.meta.env.DEV && process.env['TEKA_PROBE'] ? (await import('./probe')).startProbe : null
+const probe = import.meta.env.DEV && launch.isProbe ? (await import('./probe')).startProbe : null
 
 // Two copies would clear up each other's unpacked files.
 if (!app.requestSingleInstanceLock()) app.exit()
@@ -163,10 +164,12 @@ const work = new WorkService({
     const free = bavail * bsize
     return demo?.freeSpace(free) ?? free
   },
+  cloud: macCloudFiles(),
   record: new UnpackRecordFile(dataFile('unpacked.json')),
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
+  describeParts: texts.inTopic.parts,
   messageGap: MESSAGE_GAP_MS,
   onChange: (state) => {
     stateLog.work(state)
@@ -184,6 +187,8 @@ const closeGuard = new CloseGuard({
   quit: () => app.quit(),
 })
 app.on('before-quit', () => closeGuard.beforeQuit())
+// Every window is closed and the work has stopped.
+app.on('will-quit', () => journal?.close())
 
 registerIpc(
   ipcMain,
@@ -211,7 +216,10 @@ registerIpc(
     'work:go-on': { parse: noArgs, handle: () => work.goOn() },
     'work:unfinished': { parse: noArgs, handle: () => work.unfinished() },
     'work:cancel': { parse: noArgs, handle: () => work.cancel() },
-    'work:begin': { parse: oneInteger, handle: (chatId) => work.begin(chatId) },
+    'work:begin': {
+      parse: integerAndFlag,
+      handle: (chatId, isAgain) => work.begin(chatId, isAgain),
+    },
     'work:pause': { parse: noArgs, handle: () => work.pause() },
     'work:resume': { parse: noArgs, handle: () => work.resume() },
     'work:abandon': {

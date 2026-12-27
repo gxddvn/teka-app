@@ -17,9 +17,10 @@ interface MovingScreenProps {
 export function MovingScreen(props: MovingScreenProps) {
   const { state, error, onPause, onResume, onCancel } = props
   const { sources, progress, isPaused } = state
-  const { fileCount, size, done, current, wait } = progress
+  const { fileCount, size, done, current, wait, pace } = progress
   const share = size > 0 ? done.bytes / size : 0
   const titles = sources.flatMap(({ topics }) => topics.map(({ title }) => title))
+  const path = current && [titles[current.topicId], ...current.folder, current.name].join(' / ')
 
   return (
     <Glass
@@ -50,17 +51,21 @@ export function MovingScreen(props: MovingScreenProps) {
         </SourceList>
       </div>
       <div className="now">
-        {wait && !isPaused ? (
+        {wait && wait.reason !== 'icloud' && !isPaused ? (
           <Wait wait={wait} />
         ) : (
           <p className="wrap">
             {isPaused
               ? texts.moving.pausing
-              : current
-                ? [titles[current.topicId], ...current.folder, current.name].join(' / ')
+              : path
+                ? wait
+                  ? texts.moving.fromCloud(path)
+                  : path
                 : texts.moving.checking}
           </p>
         )}
+        {/* The line is there from the start, so the buttons do not move when the speed is known. */}
+        <p className="quiet number">{pace ? texts.moving.pace(pace) : '\u00a0'}</p>
         <p className="quiet">{texts.moving.order}</p>
       </div>
       <div className="actions">
@@ -112,13 +117,15 @@ function Tube({ topic: { title, fileCount, size }, done, isCurrent }: TubeProps)
   )
 }
 
-function Wait({ wait: { reason, until } }: { wait: UploadWait }) {
+type TelegramWait = Exclude<UploadWait, { reason: 'icloud' }>
+
+function Wait({ wait: { reason, until } }: { wait: TelegramWait }) {
   if (until !== null) return <Countdown key={until} reason={reason} until={until} />
   return <p role="status">{texts.moving.offline}</p>
 }
 
 /** Counts down to the moment when the upload goes on. */
-function Countdown({ reason, until }: { reason: UploadWait['reason']; until: number }) {
+function Countdown({ reason, until }: { reason: TelegramWait['reason']; until: number }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 250)

@@ -66,6 +66,7 @@ async function setup() {
     journal: () => journal,
     makePreview: () => Promise.resolve(null),
     makeThumbnail: () => Promise.resolve(null),
+    describeParts: ({ name, parts }) => `${name}: ${parts}`,
     pause: () => Promise.resolve(),
     onChange: (state) => stateLog.work(state),
     log,

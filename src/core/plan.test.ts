@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
-import { buildPlan } from './plan'
-import { topicContents } from './plan-summary'
+import { buildPlan, filesOf } from './plan'
+import { summarizePlan, topicContents } from './plan-summary'
 import type { Source, Topic, TopicFile } from './types'
 import { uploadRules } from './upload-rules'
 
-const rules = { ...uploadRules(), maxFileSize: 100 }
+const rules = { ...uploadRules(), maxFileSize: 100, partSize: 50 }
 
 const file = (path: string, size = 10): TopicFile => {
   const folder = path.split('/')
@@ -21,16 +21,21 @@ const source = (name: string, ...topics: Topic[]): Source => ({
   topics,
 })
 
-test('a file over the limit is skipped with a reason, and its source has a gap', () => {
+test('a file over the limit goes in pieces and leaves no gap', () => {
   const big = file('відео/big.mov', 101)
-  const plan = buildPlan(
-    [source('Фото', topic('Фото', file('a.jpg', 30), file('b.pdf', 20), big))],
-    rules,
-  )
+  const plan = buildPlan([source('Фото', topic('Фото', file('a.jpg', 30), big))], rules)
   expect(plan.sources).toMatchObject([
-    { name: 'Фото', hasGaps: true, topics: [{ title: 'Фото', fileCount: 2, size: 50 }] },
+    { name: 'Фото', hasGaps: false, topics: [{ title: 'Фото', fileCount: 2, size: 131 }] },
   ])
-  expect(plan.skipped).toEqual([{ topic: 'Фото', file: big, reason: 'too-big' }])
+  expect(plan.sources[0]?.topics[0]?.messages.at(-1)).toEqual({
+    kind: 'file',
+    file: big,
+    type: 'split',
+  })
+  expect(plan.skipped).toEqual([])
+  expect(summarizePlan(plan, [], rules).split).toEqual([
+    { path: ['Фото', 'відео', 'big.mov'], size: 101, parts: 3 },
+  ])
 })
 
 test('an empty file is skipped with a reason, but it is not a gap', () => {
@@ -71,10 +76,14 @@ test('topics are numbered through the whole plan', () => {
   expect(plan.sources.map(({ topics }) => topics.map(({ id }) => id))).toEqual([[0, 1], [2]])
 })
 
-test('Premium lets the same file through', () => {
+test('Premium sends the same file as a whole', () => {
   const sources = [source('Відео', topic('Відео', file('a.mov', 3000 * 1024 * 1024)))]
-  expect(buildPlan(sources, uploadRules()).skipped).toHaveLength(1)
-  expect(buildPlan(sources, uploadRules({ premium: true })).skipped).toHaveLength(0)
+  const typeWith = (premium: boolean) => {
+    const plan = buildPlan(sources, uploadRules({ premium }))
+    return plan.sources[0]?.topics[0]?.messages[0]
+  }
+  expect(typeWith(false)).toMatchObject({ type: 'split' })
+  expect(typeWith(true)).toMatchObject({ type: 'video' })
 })
 
 test('a look inside a topic shows the first files in the order of the upload', () => {
@@ -82,10 +91,11 @@ test('a look inside a topic shows the first files in the order of the upload', (
   const [planned] = buildPlan([source('Фото', topic('Фото', ...files))], rules).sources
   const [first] = planned?.topics ?? []
   if (!first) throw new Error('No topic')
-  expect(topicContents(first, 2)).toEqual({
+  const sent = new Set(filesOf(first).filter(({ name }) => name === 'б.jpg'))
+  expect(topicContents(first, 2, sent)).toEqual({
     files: [
-      { folder: [], name: 'а.jpg', size: 1 },
-      { folder: [], name: 'б.jpg', size: 2 },
+      { folder: [], name: 'а.jpg', size: 1, isSent: false },
+      { folder: [], name: 'б.jpg', size: 2, isSent: true },
     ],
     total: 3,
   })

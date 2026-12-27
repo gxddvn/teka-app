@@ -52,8 +52,8 @@ export interface IpcContract {
   'work:unfinished': { args: []; result: UnfinishedUpload | null }
   /** Leaves the plan or the report, or stops the preparation. */
   'work:cancel': { args: []; result: void }
-  /** Sends the plan that is on the screen. */
-  'work:begin': { args: [chatId: number]; result: void }
+  /** Sends the plan that is on the screen; `isAgain`: also what is in Telegram already. */
+  'work:begin': { args: [chatId: number, isAgain: boolean]; result: void }
   'work:pause': { args: []; result: void }
   'work:resume': { args: []; result: void }
   /** Asks the owner and stops the sending. What is in Telegram stays there. */
@@ -109,7 +109,7 @@ export interface TekaApi<TFile = unknown> {
   goOn(): Promise<void>
   unfinishedUpload(): Promise<UnfinishedUpload | null>
   cancelWork(): Promise<void>
-  beginUpload(chatId: number): Promise<void>
+  beginUpload(chatId: number, isAgain: boolean): Promise<void>
   pauseUpload(): Promise<void>
   resumeUpload(): Promise<void>
   abandonUpload(): Promise<void>

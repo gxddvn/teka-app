@@ -4,10 +4,15 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { checkRootFolder } from '../core/root-folder'
 import { prepareFolder } from '../core/prepare'
 import { TempFolder } from '../core/temp-folder'
-import { FloodWaitError, SignedOutError, TelegramRefusal } from '../core/telegram'
+import {
+  ConnectionLostError,
+  FloodWaitError,
+  SignedOutError,
+  TelegramRefusal,
+} from '../core/telegram'
 import type { WorkState } from '../core/types'
 import { uploadRules } from '../core/upload-rules'
-import { FakeTelegram } from '../testing/fake-telegram'
+import { FakeTelegram, type FakeMessage } from '../testing/fake-telegram'
 import { memoryLog } from '../testing/memory-log'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
@@ -57,6 +62,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     journal: () => journal,
     makePreview: () => Promise.resolve(new Uint8Array([1])),
     makeThumbnail: () => Promise.resolve(null),
+    describeParts: ({ name, parts }) => `${name}: ${parts}`,
     pause: () => Promise.resolve(),
     onChange: (state) => states.push(state),
     log,
@@ -124,7 +130,7 @@ describe('preparation', () => {
     const { work, chat, reaches, inTemp } = await setup({ freeSpace })
     work.prepare(chat.id)
     await reaches('no-space')
-    expect(work.state()).toEqual({ step: 'no-space', need: 500_008_192, free: 1000 })
+    expect(work.state()).toEqual({ step: 'no-space', need: 500_008_192, free: 1000, cloudSize: 0 })
     await expect(inTemp()).resolves.toEqual([])
     freeSpace.mockResolvedValue(1e12)
     work.prepareAgain()
@@ -198,7 +204,7 @@ test('a look inside a topic', async () => {
   expect(work.topicFiles(0)).toBeNull()
   await prepare()
   expect(work.topicFiles(1)).toEqual({
-    files: [{ folder: [], name: '2.txt', size: 14 }],
+    files: [{ folder: [], name: '2.txt', size: 14, isSent: false }],
     total: 1,
   })
   expect(work.topicFiles(99)).toBeNull()
@@ -343,7 +349,8 @@ describe('a cancelled sending', () => {
   })
 })
 
-describe('at any request to Telegram', () => {
+// Dozens of whole transfers, one after another: a busy server needs more than the usual 5 seconds.
+describe('at any request to Telegram', { timeout: 60_000 }, () => {
   const REQUESTS = ['getChat', 'listTopics', 'createTopic', 'upload', 'send'] as const
   /** Long enough for everything that does not wait for anything. */
   const moment = () => new Promise((resolve) => setTimeout(resolve, 2))
@@ -421,7 +428,8 @@ describe('at any request to Telegram', () => {
 describe('the report', () => {
   /** A folder with everything that can go wrong. */
   async function trouble() {
-    const world = await setup({ rules: () => ({ ...uploadRules(), maxFileSize: 60 }) })
+    const rules = { ...uploadRules(), maxFileSize: 60, partSize: 60 }
+    const world = await setup({ rules: () => rules })
     const { root, work, telegram, chat, reaches } = world
     await writeTree(root, {
       'Дача/велике.txt': 'х'.repeat(61),
@@ -485,7 +493,9 @@ describe('the report', () => {
       ],
     })
     // It has arrived, and its folder stays only because of the others.
-    expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/5.txt'])
+    expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/5.txt', 'Дача/велике.txt'])
+    // A file in pieces is one file: 1, 2, 3, 4, 5, the changed one and the big one.
+    expect(report.sentFiles).toBe(7)
   })
 
   test.each([new SignedOutError(), new Error('boom')])(
@@ -502,7 +512,7 @@ describe('the report', () => {
       }
       const { report, left } = await forgotten()
       expect(report.failed).toHaveLength(2)
-      expect(report.sentFiles + report.failed.length + report.waiting.length).toBe(8)
+      expect(report.sentFiles + report.failed.length + report.waiting.length).toBe(9)
       expect(report.waiting).toContainEqual(['Фото', '1.txt'])
       expect(report.waiting).toContainEqual(['Море', '2.txt'])
       // The archive is named by its files. The folder was not looked at again, so nobody has seen
@@ -653,10 +663,216 @@ describe('another attempt', () => {
   })
 })
 
+describe('a folder that is in Telegram already', () => {
+  const TREE = { 'Фото.zip': ZIP, 'Дача/3.txt': '3', 'Дача/Сад/5.jpg': '5', '4.txt': '4' }
+  const ORIGINALS = ['1.txt', '2.txt', '3.txt', '4.txt', '5.jpg']
+
+  /** A folder with the same name on another disk. */
+  async function makeCopy(world: World, tree: Parameters<typeof writeTree>[1] = TREE) {
+    const root = join(await makeTempDir(), 'Архів')
+    await writeTree(root, tree)
+    return { ...world, root, record: memoryRecord() }
+  }
+  async function sent(deps: Partial<WorkServiceDeps> = {}, tree = TREE) {
+    const world = await makeCopy(await makeWorld(), tree)
+    const { prepare, work, reaches } = await setup(deps, world)
+    await prepare()
+    work.begin(world.chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { failed: [], stoppedBy: null } })
+    await work.stop()
+    world.telegram.calls.length = 0
+    return world
+  }
+  /** Files in the group, without previews. */
+  const originals = ({ telegram, chat }: World) =>
+    telegram
+      .topicsOf(chat.id)
+      .flatMap(({ title }) => telegram.messagesIn(chat.id, title))
+      .flatMap(({ kind, name }) => (kind === 'document' ? [name] : []))
+      .sort()
+  const idOf = ({ telegram, chat }: World, title: string, file: string) => {
+    const messages = telegram.messagesIn(chat.id, title)
+    return messages.find(({ kind, name }) => kind === 'document' && name === file)?.id ?? 0
+  }
+
+  test('a copy of it has nothing new and only moves to _done', async () => {
+    const world = await sent()
+    const copy = await makeCopy(world)
+    const { prepare, work, reaches } = await setup({}, copy)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 5, sentFiles: 5, sentSize: 22 } })
+    expect(work.topicFiles(2)).toMatchObject({ files: [{ isSent: true }, { isSent: true }] })
+    work.begin(world.chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({
+      progress: { done: { files: 5, bytes: 22 } },
+      report: { sentFiles: 5, recalledFiles: 5, failed: [], stoppedBy: null },
+    })
+    expect(world.telegram.calls).not.toContain('send')
+    expect(world.telegram.calls).not.toContain('upload')
+    expect(world.telegram.calls).not.toContain('createTopic')
+    await expect(listTree(copy.root)).resolves.toEqual([
+      '_done/4.txt',
+      '_done/Дача/3.txt',
+      '_done/Дача/Сад/5.jpg',
+      '_done/Фото.zip',
+    ])
+    await expect(work.unfinished()).resolves.toBeNull()
+  })
+
+  test('so does the same folder that was put back', async () => {
+    const world = await sent()
+    await writeTree(world.root, TREE)
+    const { prepare, work, reaches } = await setup({}, world)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { sentFiles: 5 } })
+    work.begin(world.chat.id)
+    await reaches('finished')
+    expect(originals(world)).toEqual(ORIGINALS)
+  })
+
+  test('only what is new in a copy goes, whatever its name and size are', async () => {
+    const world = await sent()
+    const changed = { ...TREE, 'Дача/3.txt': 'z', 'Дача/нове.txt': 'н', 'Сад/3.txt': '3' }
+    const copy = await makeCopy(world, changed)
+    const { prepare, work, reaches } = await setup({}, copy)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 7, sentFiles: 4 } })
+    work.begin(world.chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 7, recalledFiles: 4, failed: [] } })
+    expect(originals(world)).toEqual([...ORIGINALS, '3.txt', '3.txt', 'нове.txt'].sort())
+    // Both versions are known from now on.
+    const next = await setup({}, await makeCopy(world, changed))
+    await next.prepare()
+    expect(next.work.state()).toMatchObject({ plan: { fileCount: 7, sentFiles: 7 } })
+  })
+
+  test('a file whose message was deleted goes again, and so does a whole topic', async () => {
+    const world = await sent()
+    const { telegram, chat } = world
+    telegram.deleteMessage(chat.id, idOf(world, 'Дача', '3.txt'))
+    telegram.deleteTopic(
+      chat.id,
+      telegram.topicsOf(chat.id).find((t) => t.title === 'Море')?.id ?? 0,
+    )
+    const copy = await makeCopy(world)
+    const { prepare, work, reaches } = await setup({}, copy)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 5, sentFiles: 3 } })
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(originals(world)).toEqual(ORIGINALS)
+    expect(work.state()).toMatchObject({ report: { sentFiles: 5, recalledFiles: 3 } })
+  })
+
+  test('another group knows nothing about it', async () => {
+    const world = await sent()
+    const other = world.telegram.addChat({ title: 'Інша' })
+    const copy = { ...(await makeCopy(world)), chat: other }
+    const { prepare, work, reaches } = await setup({}, copy)
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { sentFiles: 0 } })
+    // Nothing to compare, so nobody was asked.
+    expect(world.telegram.calls).toEqual([])
+    work.begin(other.id)
+    await reaches('finished')
+    expect(originals(copy)).toEqual(ORIGINALS)
+  })
+
+  test('goes once more when the owner wants that, also after a sudden end', async () => {
+    const world = await sent()
+    const copy = await makeCopy(world)
+    const { prepare, work, reaches } = await setup({}, copy)
+    await prepare()
+    world.telegram.failNext('send', new SignedOutError())
+    work.begin(world.chat.id, true)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 0, recalledFiles: 0 } })
+    await work.stop()
+
+    const next = await setup({}, copy)
+    next.work.goOn()
+    await next.reaches('finished')
+    expect(next.work.state()).toMatchObject({ report: { sentFiles: 5, recalledFiles: 0 } })
+    expect(originals(world)).toEqual([...ORIGINALS, ...ORIGINALS].sort())
+  })
+
+  test('without a connection there is no plan that would send it twice', async () => {
+    const world = await sent()
+    const copy = await makeCopy(world)
+    const { work, reaches, chat, telegram, inTemp } = await setup({}, copy)
+    for (let count = 0; count < 3; count += 1)
+      telegram.failNext('listTopics', new ConnectionLostError())
+    work.prepare(chat.id)
+    await reaches('idle')
+    expect(work.state()).toEqual({ step: 'idle', problem: 'not-compared' })
+    await vi.waitFor(async () => expect(await inTemp()).toEqual([]))
+    // One failure is no reason to give up, and neither is a request to wait.
+    telegram.failNext('listTopics', new ConnectionLostError())
+    telegram.failNext('messagesById', new FloodWaitError(5))
+    work.prepareAgain()
+    await reaches('plan')
+    expect(work.state()).toMatchObject({ plan: { sentFiles: 5 } })
+  })
+
+  test('goes again when Telegram does not show what is there', async () => {
+    const world = await sent()
+    const { prepare, work, telegram } = await setup({}, await makeCopy(world))
+    telegram.failNext('messagesById', new TelegramRefusal('CHANNEL_PRIVATE'))
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 5, sentFiles: 0 } })
+  })
+
+  test('a topic that disappears after the plan takes its files with it', async () => {
+    const world = await sent()
+    const { prepare, work, reaches, telegram, chat } = await setup({}, await makeCopy(world))
+    await prepare()
+    telegram.failNext('getChat', new SignedOutError())
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 5, stoppedBy: 'signed-out' } })
+    telegram.deleteTopic(
+      chat.id,
+      telegram.topicsOf(chat.id).find((t) => t.title === 'Дача')?.id ?? 0,
+    )
+    // The second attempt does not take the word of the plan once more.
+    work.retry()
+    await vi.waitFor(() =>
+      expect(work.state()).toMatchObject({ step: 'finished', report: { stoppedBy: null } }),
+    )
+    expect(work.state()).toMatchObject({ report: { sentFiles: 5, recalledFiles: 3, failed: [] } })
+    expect(originals(world)).toEqual(ORIGINALS)
+  })
+
+  test('a file in pieces is known by all of them', async () => {
+    const rules = { ...uploadRules(), maxFileSize: 10, partSize: 4 }
+    const tree = { 'Відео/а.bin': '0123456789ab' }
+    const world = await sent({ rules: () => rules }, tree as unknown as typeof TREE)
+    expect(originals(world)).toHaveLength(3)
+    const look = async (content: string) => {
+      const copy = await makeCopy(world, { 'Відео/а.bin': content })
+      const next = await setup({ rules: () => rules }, copy)
+      await next.prepare()
+      return next.work.state()
+    }
+    // It is not among those that will go in pieces.
+    await expect(look('0123456789ab')).resolves.toMatchObject({ plan: { sentFiles: 1, split: [] } })
+    await expect(look('0123456789aX')).resolves.toMatchObject({ plan: { sentFiles: 0 } })
+    world.telegram.deleteMessage(world.chat.id, idOf(world, 'Відео', 'а.bin.002'))
+    await expect(look('0123456789ab')).resolves.toMatchObject({ plan: { sentFiles: 0 } })
+  })
+})
+
 describe('after a sudden end', () => {
   /** Sends so many messages, and then nothing more happens in this launch. */
-  async function interrupted(messages: number, chosen?: World) {
-    const { world, work, prepare, telegram, chat } = await setup({}, chosen)
+  async function interrupted(
+    messages: number,
+    chosen?: World,
+    deps: Partial<WorkServiceDeps> = {},
+  ) {
+    const { world, work, prepare, telegram, chat } = await setup(deps, chosen)
     await prepare()
     const send = telegram.send.bind(telegram)
     let count = 0
@@ -709,6 +925,93 @@ describe('after a sudden end', () => {
     await expect(readdir(world.root)).resolves.toEqual(['_done', '_temp'])
     await work.cancel()
     await expect(work.unfinished()).resolves.toBeNull()
+  })
+
+  test('a file that was deleted in Telegram meanwhile goes again, and the plan says so', async () => {
+    const world = await interrupted(3)
+    const { telegram, chat } = world
+    const [lost] = telegram.messagesIn(chat.id, 'Море')
+    telegram.deleteMessage(chat.id, lost?.id ?? 0)
+    const { work, reaches } = await setup({}, world)
+    work.goOn()
+    await reaches('plan')
+    expect(work.state()).toMatchObject({ plan: { fileCount: 2, sentFiles: 0 } })
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(everything(world)).toEqual(['1.txt', '2.txt', '3.txt', '4.txt'])
+  })
+
+  /** Stops after so many messages, deletes one of them and sends the folder in a new launch. */
+  async function withoutOne(
+    tree: Parameters<typeof writeTree>[1],
+    messages: number,
+    deleted: (message: FakeMessage) => boolean,
+    { isAgain = false, ...deps }: Partial<WorkServiceDeps> & { isAgain?: boolean } = {},
+  ) {
+    const root = await makeTempDir()
+    await writeTree(root, tree)
+    const world = await interrupted(messages, { ...(await makeWorld()), root }, deps)
+    const { telegram, chat } = world
+    const inTopic = () => telegram.messagesIn(chat.id, 'Дача')
+    expect(inTopic()).toHaveLength(messages)
+    telegram.deleteMessage(chat.id, inTopic().find(deleted)?.id ?? 0)
+    expect(inTopic()).toHaveLength(messages - 1)
+    const { work, reaches, prepare } = await setup(deps, world)
+    await prepare()
+    work.begin(chat.id, isAgain)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { failed: [], stoppedBy: null } })
+    await expect(listTree(root)).resolves.toEqual(Object.keys(tree).map((path) => `_done/${path}`))
+    return inTopic().map(({ name, text }) => name ?? text)
+  }
+  const PIECES = { rules: () => ({ ...uploadRules(), maxFileSize: 10, partSize: 4 }) }
+
+  test('«send again» also sends what was deleted in Telegram', async () => {
+    const tree = { 'Дача/1.txt': '1', 'Дача/2.txt': '2', 'Дача/3.txt': '3' }
+    const names = await withoutOne(tree, 2, ({ name }) => name === '2.txt', { isAgain: true })
+    expect(names).toEqual(['1.txt', '1.txt', '2.txt', '3.txt'])
+  })
+
+  test('of a file in pieces only the deleted one goes again', async () => {
+    const tree = { 'Дача/а.bin': '0123456789ab' }
+    const isSecond = ({ name }: FakeMessage) => name === 'а.bin.002'
+    const names = await withoutOne(tree, 3, isSecond, PIECES)
+    expect(names).toEqual(['а.bin: 3', 'а.bin.001', 'а.bin.002', 'а.bin.003'])
+    // And everything when the owner wants that: the first piece is there twice.
+    const all = await withoutOne(tree, 3, isSecond, { ...PIECES, isAgain: true })
+    expect(all.filter((name) => name === 'а.bin.002')).toHaveLength(1)
+  })
+
+  test('a photo without its original gets it back, but no second picture', async () => {
+    const tree = { 'Дача/1.jpg': '1', 'Дача/2.txt': '2' }
+    const names = await withoutOne(tree, 2, ({ name }) => name === '1.jpg')
+    expect(names).toEqual(['preview.jpg', '1.jpg', '2.txt'])
+  })
+
+  test('a topic that is missing only from the list has not been deleted', async () => {
+    const world = await interrupted(3)
+    const { telegram, chat } = world
+    const { work, prepare } = await setup({}, world)
+    telegram.listTopics = () => Promise.resolve([])
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 2, sentFiles: 1 } })
+    telegram.deleteTopic(
+      chat.id,
+      telegram.topicsOf(chat.id).find((t) => t.title === 'Море')?.id ?? 0,
+    )
+    await work.stop()
+    await prepare()
+    expect(work.state()).toMatchObject({ plan: { fileCount: 2, sentFiles: 0 } })
+  })
+
+  test('without a connection the journal is believed', async () => {
+    const world = await interrupted(3)
+    const { work, reaches, telegram } = await setup({}, world)
+    for (let count = 0; count < 3; count += 1)
+      telegram.failNext('listTopics', new ConnectionLostError())
+    work.goOn()
+    await reaches('finished')
+    expect(everything(world)).toEqual(['1.txt', '2.txt', '3.txt', '4.txt'])
   })
 
   test('nothing unfinished means nothing to go on with', async () => {

@@ -1,6 +1,7 @@
 import { chmod, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { FakeCloud } from '../testing/fake-cloud'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec } from '../testing/zip-builder'
@@ -10,7 +11,7 @@ import { TempFolder } from './temp-folder'
 import type { PrepareProgress } from './types'
 import { uploadRules } from './upload-rules'
 
-const rules = { ...uploadRules(), maxFileSize: 100 }
+const rules = { ...uploadRules(), maxFileSize: 100, partSize: 60 }
 const GIGABYTE = 1_000_000_000
 
 const zip = (...entries: ZipEntrySpec[]) =>
@@ -69,35 +70,33 @@ test('a real folder with everything at once', async () => {
       name: 'Сімʼя_2024.zip',
       hasGaps: true,
       topics: [
-        { id: 0, title: 'Сімʼя_2024', fileCount: 1, size: 3 },
-        { id: 1, title: 'Музика', fileCount: 1, size: 7 },
-        { id: 2, title: 'Фото (Сімʼя_2024)', fileCount: 1, size: 40 },
+        { id: 0, title: 'Сімʼя_2024', fileCount: 1, size: 3, sentFiles: 0 },
+        { id: 1, title: 'Музика', fileCount: 1, size: 7, sentFiles: 0 },
+        { id: 2, title: 'Фото (Сімʼя_2024)', fileCount: 1, size: 40, sentFiles: 0 },
       ],
     },
     {
       kind: 'folder',
       name: 'Відео',
-      hasGaps: true,
-      topics: [{ id: 3, title: 'Відео', fileCount: 1, size: 5 }],
+      hasGaps: false,
+      topics: [{ id: 3, title: 'Відео', fileCount: 2, size: 106, sentFiles: 0 }],
     },
     {
       kind: 'folder',
       name: 'Фото',
       hasGaps: false,
-      topics: [{ id: 4, title: 'Фото', fileCount: 2, size: 30 }],
+      topics: [{ id: 4, title: 'Фото', fileCount: 2, size: 30, sentFiles: 0 }],
     },
     {
       kind: 'loose',
       name: 'Мій архів',
       hasGaps: false,
-      topics: [{ id: 5, title: 'Мій архів', fileCount: 1, size: 1 }],
+      topics: [{ id: 5, title: 'Мій архів', fileCount: 1, size: 1, sentFiles: 0 }],
     },
   ])
-  expect(plan).toMatchObject({ fileCount: 7, size: 86, leavesBehind: true })
-  expect(plan.skipped).toEqual([
-    { path: ['Відео', 'великий.mov'], size: 101, reason: 'too-big' },
-    { path: ['Мій архів', 'порожній.txt'], size: 0, reason: 'empty' },
-  ])
+  expect(plan).toMatchObject({ fileCount: 8, size: 187, leavesBehind: true })
+  expect(plan.split).toEqual([{ path: ['Відео', 'великий.mov'], size: 101, parts: 2 }])
+  expect(plan.skipped).toEqual([{ path: ['Мій архів', 'порожній.txt'], size: 0, reason: 'empty' }])
   expect(plan.warnings).toEqual([
     { path: ['зламаний.zip'], reason: 'zip-damaged' },
     { path: ['Сімʼя_2024.zip', '../evil.sh'], reason: 'zip-unsafe-path' },
@@ -148,7 +147,7 @@ test.each(['_temp', '_done'])('a link in the place of `%s` is not followed', asy
 test.each<[string, Record<string, string | Uint8Array>, boolean]>([
   ['nothing is wrong', {}, false],
   ['a file is empty', { 'А/порожній.txt': '' }, false],
-  ['a file is too big', { 'Б/великий.mov': 'x'.repeat(101) }, true],
+  ['a file goes in pieces', { 'Б/великий.mov': 'x'.repeat(101) }, false],
   ['an archive is damaged', { 'зламаний.zip': 'not a zip' }, true],
 ])('the plan knows whether something stays for good: %s', async (_what, extra, expected) => {
   const { summary } = await setup({ 'А/a.txt': 'x', ...extra })
@@ -168,9 +167,9 @@ test('the progress names the archive and counts its bytes', async () => {
     'б.zip': zip({ name: '2.txt', data: '2'.repeat(12) }),
   })
   await prepare()
-  expect(progress[0]).toEqual({ archive: null, size: 0, bytesDone: 0 })
-  expect(progress).toContainEqual({ archive: 'б.zip', size: 42, bytesDone: 30 })
-  expect(progress.at(-1)).toEqual({ archive: 'б.zip', size: 42, bytesDone: 42 })
+  expect(progress[0]).toEqual({ stage: 'scanning', archive: null, size: 0, bytesDone: 0 })
+  expect(progress).toContainEqual({ stage: 'unpacking', archive: 'б.zip', size: 42, bytesDone: 30 })
+  expect(progress.at(-1)).toEqual({ stage: 'unpacking', archive: 'б.zip', size: 42, bytesDone: 42 })
 })
 
 describe('free space', () => {
@@ -185,7 +184,7 @@ describe('free space', () => {
   test('with too little of it nothing is unpacked', async () => {
     const { root, prepare, record } = await setup(tree)
     const result = await prepare({ freeSpace: () => Promise.resolve(need - 1) })
-    expect(result).toEqual({ ok: false, need, free: need - 1 })
+    expect(result).toEqual({ ok: false, need, free: need - 1, cloudSize: 0 })
     await expect(readdir(join(root, '_temp'))).resolves.toEqual([])
     expect(record.folders).toEqual([])
   })
@@ -221,4 +220,69 @@ test('a cancelled preparation stops', async () => {
   await mkdir(join(root, 'Нова'))
   await writeFile(join(root, 'Нова', 'б.txt'), 'б')
   await expect(prepare()).resolves.toMatchObject({ ok: true })
+})
+
+describe('files that are only in iCloud', () => {
+  const inCloud = async (tree: Record<string, string | Uint8Array>, ...away: string[]) => {
+    const context = await setup(tree)
+    const cloud = new FakeCloud()
+    await cloud.takeAway(...away.map((path) => join(context.root, path)))
+    return { ...context, cloud }
+  }
+  const ARCHIVE = zip({ name: 'a.txt', data: 'a' })
+
+  test('are counted in the plan and stay where they are', async () => {
+    const { prepare, cloud } = await inCloud(
+      { 'Фото/1.jpg': '123', 'Фото/2.jpg': '45', 'Фото/3.jpg': '6' },
+      'Фото/1.jpg',
+      'Фото/3.jpg',
+    )
+    const result = await prepare({ cloud })
+    if (!result.ok) throw new Error('No space')
+    expect(summarizePlan(result.plan, result.warnings, rules)).toMatchObject({
+      fileCount: 3,
+      inCloud: { files: 2, bytes: 4 },
+    })
+    expect(cloud.asked).toEqual([])
+  })
+
+  test('need free space even when there is nothing to unpack', async () => {
+    const { prepare, cloud } = await inCloud({ 'Фото/1.jpg': 'x'.repeat(9000) }, 'Фото/1.jpg')
+    const freeSpace = () => Promise.resolve(500_000_000)
+    await expect(prepare({ cloud, freeSpace })).resolves.toMatchObject({
+      ok: false,
+      free: 500_000_000,
+      cloudSize: 12_288,
+    })
+  })
+
+  test('are added to the space for archives', async () => {
+    const tree = { 'Фото/1.jpg': 'x'.repeat(9000), 'А.zip': ARCHIVE }
+    const { prepare, cloud } = await inCloud(tree, 'Фото/1.jpg')
+    const freeSpace = () => Promise.resolve(500_012_288)
+    const result = await prepare({ cloud, freeSpace })
+    expect(result).toMatchObject({ ok: false, need: 500_016_384, cloudSize: 12_288 })
+  })
+
+  test('an archive comes at once, because the plan needs what is inside', async () => {
+    const { root, prepare, progress, cloud } = await inCloud({ 'А.zip': ARCHIVE }, 'А.zip')
+    await expect(prepare({ cloud })).resolves.toMatchObject({
+      ok: true,
+      plan: { sources: [{ name: 'А.zip', topics: [{ fileCount: 1 }] }] },
+      warnings: [],
+    })
+    expect(cloud.asked).toEqual([join(root, 'А.zip')])
+    expect(progress.map(({ stage }) => stage)).toContain('downloading')
+  })
+
+  test('an archive that iCloud has not given is named, and the rest is planned', async () => {
+    const tree = { 'А.zip': ARCHIVE, 'Фото/1.jpg': 'x' }
+    const { prepare, cloud } = await inCloud(tree, 'А.zip')
+    cloud.isReachable = false
+    await expect(prepare({ cloud })).resolves.toMatchObject({
+      ok: true,
+      plan: { sources: [{ name: 'Фото' }] },
+      warnings: [{ path: ['А.zip'], reason: 'not-downloaded' }],
+    })
+  })
 })

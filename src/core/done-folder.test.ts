@@ -20,7 +20,7 @@ async function setup(tree: Record<string, string | Uint8Array>) {
   const result = await prepareFolder(
     { path: root, name: 'Корінь' },
     {
-      rules: { ...uploadRules(), maxFileSize: 100 },
+      rules: uploadRules(),
       temp: new TempFolder(root, memoryRecord()),
       freeSpace: () => Promise.resolve(1e12),
     },
@@ -68,11 +68,6 @@ describe('a folder', () => {
     const { take, inDone } = await setup(tree)
     await expect(take('Дача', 'б.jpg')).resolves.toEqual(stays('not-all-sent'))
     await expect(inDone()).resolves.toEqual([])
-  })
-
-  test('stays when a file is too big for Telegram', async () => {
-    const { take } = await setup({ ...tree, 'Дача/великий.mov': 'х'.repeat(101) })
-    await expect(take('Дача')).resolves.toEqual(stays('not-all-sent'))
   })
 
   test('stays when something new has appeared in it', async () => {

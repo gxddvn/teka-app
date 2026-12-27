@@ -1,15 +1,18 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { listTree, writeTree } from '../temp-dir'
 import { openTelegramOnDisk } from '../telegram-on-disk'
 import { buildZip, UTF8_FLAG } from '../zip-builder'
-import { buildApp, launch, type LaunchOptions } from './launch'
+import { buildApp, launch, removeApp, type LaunchOptions } from './launch'
 
-/** `pnpm test:crash` (TEKA-031). Every launch is a process, so only so many at once. */
-const AT_ONCE = 5
+/**
+ * `pnpm test:crash` (TEKA-031). Every launch is a process, so only so many at once. To run two
+ * halves side by side (`-t`), give each of them fewer.
+ */
+const AT_ONCE = Number(process.env['TEKA_CRASH_AT_ONCE'] ?? 5)
 
 const zip = buildZip(
   ['Фото/2.txt', 'Фото/Море/1.jpg', 'Фото/Море/10.txt'].map((name) => ({
@@ -25,6 +28,8 @@ const FILES = {
   // The same name and size as the next one: only their ids in Telegram tell them apart.
   'Дача/5.txt': 'ще дім',
   'Дача/Сад/5.txt': 'ще сад',
+  // Three pieces and a note over them.
+  'Дача/Сад/велике.bin': 'в'.repeat(55),
   '6.txt': 'корінь',
   '7.txt': 'і ще',
 }
@@ -33,13 +38,14 @@ type Server = Pick<LaunchOptions, 'forgetsNumbers' | 'hidesHistory'>
 
 let worlds: string
 
-async function makeWorld() {
-  const world = await mkdtemp(join(worlds, 'world-'))
+/** With `earlier` everything has been sent and moved there, and then the files were put back. */
+async function makeWorld(earlier?: Awaited<ReturnType<typeof startWorld>>) {
+  const { world, chatId } = earlier
+    ? { world: await mkdtemp(join(worlds, 'copy-')), chatId: earlier.chatId }
+    : await startWorld()
+  if (earlier) await cp(earlier.world, world, { recursive: true })
   const root = join(world, 'root')
   await writeTree(root, FILES)
-  const { telegram } = openTelegramOnDisk(join(world, 'telegram.json'))
-  const { id: chatId } = telegram.addChat()
-  telegram.addTopic(chatId, { title: 'Дача' })
   const run = (killAt: number, server: Server = {}, lostAnswers = 0) =>
     launch({ world, chatId, killAt, cancelAt: 0, lostAnswers, ...server })
   const runAndCancel = (cancelAt: number, server: Server) =>
@@ -61,7 +67,15 @@ async function makeWorld() {
     return new Map(await Promise.all(hashes))
   }
   const steps = async () => (await readFile(join(world, 'steps.txt'), 'utf8')).trim().split('\n')
-  return { root, run, runAndCancel, inTelegram, onDisk, steps }
+  return { world, chatId, root, run, runAndCancel, inTelegram, onDisk, steps }
+}
+
+async function startWorld() {
+  const world = await mkdtemp(join(worlds, 'world-'))
+  const { telegram } = openTelegramOnDisk(join(world, 'telegram.json'))
+  const { id: chatId } = telegram.addChat()
+  telegram.addTopic(chatId, { title: 'Дача' })
+  return { world, chatId }
 }
 
 async function hashOf(path: string): Promise<string> {
@@ -73,11 +87,13 @@ async function hashOf(path: string): Promise<string> {
 /** The same work without a single crash: the measure for all the others. */
 let calm: Awaited<ReturnType<typeof runCalmly>>
 
-async function runCalmly() {
-  const { run, inTelegram, onDisk, steps } = await makeWorld()
+async function runCalmly(earlier?: Awaited<ReturnType<typeof startWorld>>) {
+  const { world, chatId, run, inTelegram, onDisk, steps } = await makeWorld(earlier)
   const before = [...(await onDisk()).values()].sort()
   const count = await run(0)
   return {
+    world,
+    chatId,
     count: count ?? 0,
     steps: await steps(),
     inTelegram: inTelegram(),
@@ -87,9 +103,12 @@ async function runCalmly() {
 }
 
 /** Nothing is missing and nothing is there twice, in Telegram and on the disk. */
-async function expectAllDone({ inTelegram, onDisk }: Awaited<ReturnType<typeof makeWorld>>) {
-  expect(inTelegram()).toEqual(calm.inTelegram)
-  expect(await onDisk()).toEqual(calm.after)
+async function expectAllDone(
+  { inTelegram, onDisk }: Awaited<ReturnType<typeof makeWorld>>,
+  expected = calm,
+) {
+  expect(inTelegram()).toEqual(expected.inTelegram)
+  expect(await onDisk()).toEqual(expected.after)
 }
 
 /** Runs the cases a few at a time and names the one that fails. */
@@ -115,12 +134,12 @@ beforeAll(async () => {
   calm = await runCalmly()
 }, 60_000)
 
-afterAll(() => rm(worlds, { recursive: true }))
+afterAll(() => Promise.all([rm(worlds, { recursive: true }), removeApp()]))
 
 test('without a crash everything is sent and moved, and there are enough steps to die at', () => {
   const { count, steps, inTelegram, before, after } = calm
   expect(count).toBe(steps.length)
-  expect(inTelegram.map(({ messages }) => messages.length)).toEqual([0, 6, 2, 3, 1])
+  expect(inTelegram.map(({ messages }) => messages.length)).toEqual([0, 10, 2, 3, 1])
   expect([...after.keys()]).toEqual(
     Object.keys(FILES)
       .map((path) => `_done/${path}`)
@@ -174,6 +193,21 @@ test('cancelled at any step, the work goes on as if nothing has happened', async
     const server = cancelAt % 2 === 0 ? { forgetsNumbers: true } : { hidesHistory: true }
     expect(await world.runAndCancel(cancelAt, server)).toBeGreaterThanOrEqual(calm.count)
     await expectAllDone(world)
+  })
+}, 600_000)
+
+test('killed at any step, a copy of what is in Telegram is not sent again', async () => {
+  const copy = await runCalmly(calm)
+  // Not a single new message, and the second copy lies next to the first one.
+  expect(copy.inTelegram).toEqual(calm.inTelegram)
+  expect(copy.after.size).toBe(2 * calm.after.size)
+  const all = Array.from({ length: copy.count }, (_, index) => index + 1)
+  await forEach(all, async (killAt) => {
+    const world = await makeWorld(calm)
+    const server = killAt % 2 === 0 ? { forgetsNumbers: true } : {}
+    expect(await world.run(killAt, server)).toBeNull()
+    expect(await world.run(0, server)).toBeGreaterThan(0)
+    await expectAllDone(world, copy)
   })
 }, 600_000)
 

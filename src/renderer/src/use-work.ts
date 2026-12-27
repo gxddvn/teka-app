@@ -12,7 +12,8 @@ export interface Work {
   goOn: () => void
   /** Back to the start from any step except the sending. */
   cancel: () => void
-  begin: (chatId: number) => void
+  /** `isAgain`: also what is in Telegram already. */
+  begin: (chatId: number, isAgain: boolean) => void
   pause: () => void
   resume: () => void
   /** Stops the sending; main asks the owner first. */
@@ -55,7 +56,7 @@ export function useWork(): Work {
     prepareAgain: () => ask(window.teka.prepareAgain()),
     goOn: () => ask(window.teka.goOn()),
     cancel: () => ask(window.teka.cancelWork()),
-    begin: (chatId) => ask(window.teka.beginUpload(chatId)),
+    begin: (chatId, isAgain) => ask(window.teka.beginUpload(chatId, isAgain)),
     pause: () => ask(window.teka.pauseUpload()),
     resume: () => ask(window.teka.resumeUpload()),
     abandon: () => ask(window.teka.abandonUpload()),

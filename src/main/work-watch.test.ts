@@ -8,8 +8,11 @@ const PLAN: PlanSummary = {
   fileCount: 5,
   size: 50,
   sentFiles: 0,
+  sentSize: 0,
+  inCloud: { files: 0, bytes: 0 },
   changed: [],
   missing: [],
+  split: [],
   skipped: [],
   warnings: [],
   leavesBehind: false,
@@ -23,9 +26,11 @@ const PROGRESS: UploadProgress = {
   sources: [{ moved: true }],
   current: { topicId: 0, folder: ['Секрет'], name: 'паспорт.pdf' },
   wait: null,
+  pace: null,
 }
 const REPORT: UploadReport = {
   sentFiles: 5,
+  recalledFiles: 0,
   failed: [],
   waiting: [],
   changed: [],
@@ -36,7 +41,7 @@ const REPORT: UploadReport = {
 const IDLE: WorkState = { step: 'idle', problem: null }
 const PREPARING: WorkState = {
   step: 'preparing',
-  progress: { archive: 'Секрет.zip', size: 0, bytesDone: 0 },
+  progress: { stage: 'unpacking', archive: 'Секрет.zip', size: 0, bytesDone: 0 },
 }
 const moving = (isPaused = false): WorkState => ({
   step: 'moving',
@@ -100,20 +105,20 @@ describe('sleep', () => {
 
 describe('a notification', () => {
   test.each<[string, WorkState, WorkState, string, string]>([
-    ['the end', moving(), finished(), 'Усе в Telegram', 'Надіслано 5 з 5 файлів.'],
+    ['the end', moving(), finished(), 'Усе в Telegram', 'У Telegram 5 з 5 файлів.'],
     [
       'something that has stayed',
       moving(),
       finished({ sentFiles: 4 }, { leavesBehind: true }),
       'Майже все перенесено',
-      `Надіслано 4 з 5 файлів. ${texts.notification.seeReport}`,
+      `У Telegram 4 з 5 файлів. ${texts.notification.seeReport}`,
     ],
     [
       'a stop, even when it was paused',
       moving(true),
       finished({ sentFiles: 1, stoppedBy: 'signed-out' }),
       'Перенесення зупинилося',
-      `Надіслано 1 з 5 файлів. ${texts.finished.stops['signed-out']}`,
+      `У Telegram 1 з 5 файлів. ${texts.finished.stops['signed-out']}`,
     ],
     [
       'the plan',
@@ -132,9 +137,9 @@ describe('a notification', () => {
     [
       'a full disk',
       PREPARING,
-      { step: 'no-space', need: 2e9, free: 1e9 },
+      { step: 'no-space', need: 2e9, free: 1e9, cloudSize: 0 },
       texts.noSpace.title,
-      texts.noSpace.text(2e9, 1e9),
+      texts.noSpace.text({ need: 2e9, free: 1e9, cloudSize: 0 }),
     ],
     [
       'a folder that cannot be prepared',

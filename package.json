@@ -16,7 +16,7 @@
     "dev:demo": "TEKA_DEMO=1 pnpm dev",
     "probe": "TEKA_PROBE=1 pnpm dev",
     "build": "electron-vite build",
-    "app": "install-electron && pnpm build && electron-builder --mac --publish never",
+    "app": "install-electron && pnpm build && node scripts/package-app.ts",
     "check": "pnpm run \"/^(format:check|lint|typecheck:.+|test)$/\"",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "pnpm run \"/^typecheck:.+$/\"",

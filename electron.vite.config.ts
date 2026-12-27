@@ -2,6 +2,8 @@ import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
 import type { Plugin } from 'vite'
+import { quietElectron } from './scripts/quiet-electron'
+import { launchMode } from './src/main/launch-mode'
 
 const CSP = {
   'default-src': "'none'",
@@ -44,6 +46,14 @@ function contentSecurityPolicy(): Plugin {
       ],
     },
   }
+}
+
+// electron-vite reads the variable when it starts the app. A build starts nothing, and the probe
+// keeps the usual Electron, because the Keychain would ask the owner about another one.
+const startsApp = !process.argv.includes('build')
+if (startsApp && process.platform === 'darwin') {
+  const { isHidden, isProbe } = launchMode(process.env, true)
+  if (isHidden && !isProbe) process.env['ELECTRON_EXEC_PATH'] ??= quietElectron()
 }
 
 export default defineConfig({

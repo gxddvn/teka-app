@@ -3,6 +3,7 @@ import type {
   ChatObstacle,
   FolderContents,
   FolderProblem,
+  PrepareProgress,
   SignInProblem,
   SkipReason,
   SourceKind,
@@ -14,12 +15,14 @@ import type {
   WarningReason,
   WorkProblem,
 } from '../core/types'
+import { joinCommand } from '../core/file-parts'
 import type { TopicTarget } from '../core/topic-match'
 import {
   formatCount,
   formatDuration,
   formatNumber,
   formatSize,
+  formatTimeLeft,
   plural,
   type PluralForms,
 } from './format'
@@ -50,6 +53,7 @@ const FOLDER_PROBLEMS: Record<FolderProblem, string> = {
 }
 
 const FILES: PluralForms = ['файл', 'файли', 'файлів']
+const PARTS: PluralForms = ['частина', 'частини', 'частин']
 
 /** «2 архіви, 1 папка й 5 файлів». */
 function joinWords(parts: string[]): string {
@@ -209,20 +213,31 @@ export const texts = {
         'Teka не може створити в цій папці свої папки _temp і _done. Перевірте, чи можна в неї записувати й чи не лежить там щось інше з такими назвами.',
       'no-journal':
         'Teka не може прочитати свій журнал: у ньому записано, що вже надіслано. Без нього файли могли б піти вдруге, тому Teka нічого не починає. Закрийте її й відкрийте знову.',
+      'not-compared':
+        'Схоже, щось із цієї папки вже в Telegram, але перевірити це не вдалося: немає звʼязку. Teka нічого не починає, щоб не надіслати те саме вдруге. Перевірте інтернет і спробуйте ще раз.',
       failed: 'Не вдалося обробити папку. Спробуйте ще раз.',
     } satisfies Record<WorkProblem, string>,
   },
   preparing: {
     title: 'Обробляю папку',
-    scanning: 'Дивлюся, що в папці…',
-    unpacking: (archive: string) => `Розпаковую «${archive}»`,
+    stages: {
+      scanning: () => 'Дивлюся, що в папці…',
+      downloading: (archive) => `Завантажую з iCloud «${archive}»…`,
+      unpacking: (archive) => `Розпаковую «${archive}»`,
+      comparing: () => 'Звіряю з тим, що вже в Telegram…',
+    } satisfies Record<PrepareProgress['stage'], (archive: string) => string>,
     bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
     cancel: 'Скасувати',
   },
   noSpace: {
     title: 'Бракує місця на диску',
-    text: (need: number, free: number) =>
-      `Щоб розпакувати архіви, потрібно ${formatSize(need)}, а вільно лише ${formatSize(free)}. Звільніть ще ${formatSize(need - free)} і перевірте знову.`,
+    text: ({ need, free, cloudSize }: { need: number; free: number; cloudSize: number }) => {
+      const what =
+        cloudSize > 0
+          ? `Щоб розпакувати архіви й завантажити файли з iCloud (${formatSize(cloudSize)}), потрібно`
+          : 'Щоб розпакувати архіви, потрібно'
+      return `${what} ${formatSize(need)}, а вільно лише ${formatSize(free)}. Звільніть ще ${formatSize(need - free)} і перевірте знову.`
+    },
     calm: 'Нічого ще не розпаковано й не надіслано.',
     free: 'вільно на диску',
     need: (need: number) => `потрібно ${formatSize(need)}`,
@@ -233,7 +248,17 @@ export const texts = {
     title: 'Що куди піде',
     inTopics: (files: number, topics: number, size: number) =>
       `${plural(files, ['файл', 'файли', 'файлів'])} у ${formatCount(topics, ['гілці', 'гілках', 'гілках'])}, ${formatSize(size)}`,
+    willGo: (files: number, size: number) =>
+      files === 0
+        ? 'нових файлів'
+        : `${plural(files, ['файл піде', 'файли підуть', 'файлів піде'])}, ${formatSize(size)}`,
     alreadySent: (count: number) => `${formatNumber(count)} уже в Telegram, удруге не підуть`,
+    nothingNew:
+      'Усе це вже в Telegram. «Перенести» нічого не надсилатиме, лише перекладе файли в папку _done.',
+    sendAgain: 'Надіслати ще раз і те, що вже в Telegram',
+    topicSent: (sent: number, total: number) =>
+      sent === total ? 'усе вже в Telegram' : `${formatNumber(sent)} уже в Telegram`,
+    fileSent: 'уже в Telegram',
     sourceLabel: { archive: 'архів', folder: 'папка', loose: 'файли без папки' } satisfies Record<
       SourceKind,
       string
@@ -259,17 +284,22 @@ export const texts = {
     missing: 'Минулого разу це було в плані, а тепер його немає на місці. У Telegram не піде.',
     changedTitle: (count: number) => `Змінилося після відправки: ${formatCount(count, FILES)}`,
     changed: 'Це вже інша версія, тому вона йде окремо. Стара лишається в гілці.',
+    inCloud: (count: number, size: number) =>
+      `${formatCount(count, FILES)} (${formatSize(size)}) ${plural(count, ['лежить', 'лежать', 'лежить'])} лише в iCloud. Teka завантажить їх на цей Mac по черзі, коли дійде до кожного. На диску вони й залишаться.`,
+    splitTitle: (count: number) => `Підуть частинами: ${formatCount(count, FILES)}`,
+    split: (parts: number, maxFileSize: number) =>
+      `${formatCount(parts, PARTS)}, бо Telegram приймає файли до ${formatSize(maxFileSize)}. Над ними буде підказка, як зібрати файл назад.`,
     skippedTitle: (count: number) => `Не підуть у Telegram: ${formatCount(count, FILES)}`,
     warningsTitle: (count: number) =>
       formatCount(count, ['попередження', 'попередження', 'попереджень']),
-    skipReason: (reason: SkipReason, maxFileSize: number) =>
-      ({
-        empty: 'Порожній файл, Telegram такі не приймає.',
-        'too-big': `Завеликий: Telegram приймає файли до ${formatSize(maxFileSize)}.`,
-      })[reason],
+    skipReasons: {
+      empty: 'Порожній файл, Telegram такі не приймає.',
+    } satisfies Record<SkipReason, string>,
     warningReasons: {
       'no-access': 'Немає доступу, тому не потрапить у Telegram.',
       unreadable: 'Не вдалося прочитати.',
+      'not-downloaded':
+        'Лежить лише в iCloud, і завантажити не вдалося. Відкрийте у Finder, дочекайтеся завантаження й натисніть «Обробити» ще раз.',
       link: 'Це посилання на інше місце, Teka за такими не ходить.',
       'not-a-file': 'Це не звичайний файл.',
       'zip-damaged': 'Архів пошкоджений або це не ZIP.',
@@ -306,7 +336,10 @@ export const texts = {
     waits: {
       flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
       'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
-    } satisfies Record<UploadWait['reason'], (time: string) => string>,
+    } satisfies Record<Exclude<UploadWait['reason'], 'icloud'>, (time: string) => string>,
+    pace: ({ bytesPerSecond, secondsLeft }: { bytesPerSecond: number; secondsLeft: number }) =>
+      `${formatSize(bytesPerSecond)}/с, лишилося ${formatTimeLeft(secondsLeft)}`,
+    fromCloud: (path: string) => `Завантажую з iCloud: ${path}`,
     offline: 'Немає звʼязку з Telegram. Продовжу, щойно він зʼявиться.',
     time: formatDuration,
     closing: {
@@ -331,7 +364,9 @@ export const texts = {
       stopped: 'Перенесення зупинилося',
     } satisfies Record<WorkResult, string>,
     sent: (sent: number, total: number) =>
-      `Надіслано ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
+      `У Telegram ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
+    recalled: (count: number) =>
+      `${formatCount(count, FILES)} не довелося надсилати: такі самі вже були в цих гілках.`,
     tidy: 'Перенесене лежить у папці _done, папку _temp очищено.',
     outcomes: {
       moved: 'у папці _done',
@@ -367,6 +402,8 @@ export const texts = {
       missing: 'Файла вже немає на місці.',
       'no-access': 'Немає доступу до файла.',
       unreadable: 'Не вдалося прочитати файл.',
+      'not-downloaded':
+        'Файл лежить лише в iCloud, і iCloud його не віддав. Перевірте інтернет і місце на диску.',
       'topic-closed': 'Гілка закрита. Відкрийте її в Telegram.',
       'topic-gone': 'Гілку видалили під час перенесення.',
       refused: 'Telegram не прийняв цей файл.',
@@ -378,6 +415,20 @@ export const texts = {
       refused: 'Telegram кілька разів поспіль відмовився приймати файли. Спробуйте пізніше.',
       crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
     } satisfies Record<UploadStop, string>,
+  },
+  /** Messages in the group. Everybody there reads them. */
+  inTopic: {
+    parts: ({ name, size, parts }: { name: string; size: number; parts: number }) =>
+      [
+        `🧩 ${name}`,
+        `${formatSize(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,
+        '',
+        'Як зібрати його на Mac:',
+        '1. Завантажте всі частини в одну папку.',
+        '2. Відкрийте «Термінал», напишіть «cd» і пробіл, перетягніть туди цю папку й натисніть Enter.',
+        '3. Вставте цей рядок і натисніть Enter:',
+        joinCommand(name, parts),
+      ].join('\n'),
   },
   /** System notifications, which come when the window is out of sight. */
   notification: {
