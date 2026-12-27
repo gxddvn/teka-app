@@ -69,9 +69,10 @@ jobs:
         if: failure()
         run: node scripts/ci-notices.ts $env:RUNNER_TEMP/output.txt
 
-  screens:
-    # The real app, hidden and with a made-up Telegram, from the first launch to the report.
-    name: windows, screens
+  package:
+    # The packed app, hidden and with a made-up Telegram, goes from the first launch to the report.
+    # Then the installer puts the usual one on the server, updates it and takes it away.
+    name: windows, package
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
@@ -87,11 +88,21 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec install-electron
-      - run: node scripts/walk-screens.ts $env:RUNNER_TEMP/screens 2>&1 | Tee-Object -FilePath $env:RUNNER_TEMP/output.txt
-      - name: What has failed
-        if: failure()
-        run: node scripts/ci-notices.ts $env:RUNNER_TEMP/output.txt
+      - run: pnpm build
+        env:
+          TEKA_PACKED_DEMO: 1
+      - run: pnpm exec node scripts/package-app.ts --dir 2>&1 | Tee-Object -FilePath $env:RUNNER_TEMP/output.txt
+      - run: node scripts/walk-screens.ts $env:RUNNER_TEMP/screens release/win-unpacked/Teka.exe 2>&1 | Tee-Object -Append -FilePath $env:RUNNER_TEMP/output.txt
       - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 0
       - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 1
       - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 2
+      - run: Remove-Item -Recurse release
+      - run: pnpm run app 2>&1 | Tee-Object -Append -FilePath $env:RUNNER_TEMP/output.txt
+      - run: node scripts/try-installer.ts (Get-Item release/Teka-*.exe).FullName 2>&1 | Tee-Object -Append -FilePath $env:RUNNER_TEMP/output.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: release/Teka-*.exe
+          archive: false
+      - name: What has failed
+        if: failure()
+        run: node scripts/ci-notices.ts $env:RUNNER_TEMP/output.txt

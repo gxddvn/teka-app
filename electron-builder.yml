@@ -1,5 +1,6 @@
-# `pnpm app` makes release/mac-arm64/Teka.app for this Mac and release/Teka-<version>.dmg with the
-# same app for another one. Needs Xcode 26 or newer: it compiles the icon.
+# On a Mac `pnpm app` makes release/mac-arm64/Teka.app for this Mac and release/Teka-<version>.dmg with the
+# same app for another one. Needs Xcode 26 or newer: it compiles the icon. On Windows the same command
+# makes release/Teka-<version>.exe, which installs Teka.
 appId: io.github.gxddvn.teka
 productName: Teka
 copyright: Copyright © 2026 gxddvn
@@ -14,13 +15,16 @@ files:
   - '!node_modules/better-sqlite3/{deps,src}/**'
 # Nothing here is compiled for Electron, see `allowBuilds` in pnpm-workspace.yaml.
 npmRebuild: false
-extraResources:
-  - { from: build/locales, to: . }
 
 mac:
   icon: build/Teka.icon
-  # Only for Windows: macOS reads photos with its own tools.
+  extraResources:
+    - { from: build/locales, to: . }
+  # Without the first two lines a list of exceptions would mean «everything else in the project».
   files:
+    - out/**
+    - package.json
+    # Only for Windows: macOS reads photos with its own tools.
     - '!node_modules/{sharp,@img,libheif-js,semver,detect-libc}/**'
   category: public.app-category.utilities
   target:
@@ -53,6 +57,34 @@ dmg:
     - { x: 410, y: 224, type: link, path: /Applications }
     # Without an Apple certificate another Mac does not open the app at the first double click.
     - { x: 270, y: 80, type: file, path: build/first-open.txt, name: How to open · Як відкрити.txt }
+
+win:
+  # The same drawing as Teka.icon; docs/development.md tells how to make it again.
+  icon: build/icon-windows.png
+  files:
+    - out/**
+    - package.json
+    # One build of the HEIC decoder is enough out of five.
+    - '!node_modules/libheif-js/{libheif,libheif-wasm/libheif.js,libheif-wasm/*.wasm,libheif-wasm/*.mjs}'
+  extraResources:
+    - { from: build/third-party.txt, to: third-party.txt }
+  target:
+    - target: nsis
+      arch: x64
+  electronLanguages: [uk, en-US]
+
+nsis:
+  # One double click: no questions, only for this user, so nobody asks for the password of an admin.
+  oneClick: true
+  perMachine: false
+  artifactName: Teka-${version}.${ext}
+  # The language of Windows, English for any other one.
+  installerLanguages: [en_US, uk_UA]
+  uninstallDisplayName: Teka
+  # The sign-in and the journal of what was sent stay, or the next Teka would send files twice.
+  deleteAppDataOnUninstall: false
+  # Only an app that updates itself needs it.
+  differentialPackage: false
 
 # The app holds a Telegram session, so nobody may run their own code inside it.
 electronFuses:

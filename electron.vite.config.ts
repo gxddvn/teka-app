@@ -56,8 +56,12 @@ if (startsApp && process.platform === 'darwin') {
   if (isHidden && !isProbe) process.env['ELECTRON_EXEC_PATH'] ??= quietElectron()
 }
 
+// `TEKA_PACKED_DEMO=1 pnpm build` leaves the made-up Telegram in, to check the packed app with it.
+const define = process.env['TEKA_PACKED_DEMO'] ? { 'import.meta.env.DEV': 'true' } : {}
+
 export default defineConfig({
   main: {
+    define,
     build: {
       rollupOptions: {
         input: resolve('src/main/index.ts'),

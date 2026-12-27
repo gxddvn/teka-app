@@ -1,7 +1,9 @@
 /**
  * Walks through the whole app, from the first launch to the report, and takes a picture of every
  * screen in both languages. Telegram is a made-up one, and nothing comes to the screen:
- *   node scripts/walk-screens.ts <folder for the pictures>
+ *   node scripts/walk-screens.ts <folder for the pictures> [packed program]
+ * Without a program it is the one of `pnpm dev`. A packed one has to be built with the demo in it:
+ *   TEKA_PACKED_DEMO=1 pnpm build
  * Fails when a step does not come, so it is a check of the real app on every system too.
  */
 import { spawn } from 'node:child_process'
@@ -17,6 +19,7 @@ const PORT = 9777
 const PATIENCE_MS = 60_000
 const ROOT = resolve(import.meta.dirname, '..')
 const out = resolve(process.argv[2] ?? 'release/screens')
+const program = process.argv[3]
 
 const base = await mkdtemp(join(tmpdir(), 'teka-walk-'))
 const data = join(base, 'data')
@@ -29,13 +32,19 @@ interface Page {
 }
 
 async function openApp(): Promise<{ page: Page; output: () => string }> {
-  const args = ['dev', '--remoteDebuggingPort', String(PORT), '--', `--user-data-dir=${data}`]
+  const ownData = `--user-data-dir=${data}`
+  const [command, args] = program
+    ? [resolve(program), [`--remote-debugging-port=${PORT}`, ownData]]
+    : [
+        process.execPath,
+        [
+          join(ROOT, 'node_modules/electron-vite/bin/electron-vite.js'),
+          ...['dev', '--remoteDebuggingPort', String(PORT), '--', ownData],
+        ],
+      ]
   let output = ''
-  const app = spawn(
-    process.execPath,
-    [join(ROOT, 'node_modules/electron-vite/bin/electron-vite.js'), ...args],
-    { cwd: ROOT, env: { ...process.env, TEKA_HIDDEN: '1' } },
-  )
+  const env = { ...process.env, TEKA_HIDDEN: '1' }
+  const app = spawn(command, args, { cwd: ROOT, env })
   for (const stream of [app.stdout, app.stderr]) {
     stream.on('data', (chunk: Buffer) => (output += chunk.toString()))
   }
@@ -220,6 +229,9 @@ try {
 
   const log = join(data, 'logs/teka.log')
   const story = existsSync(log) ? await readFile(log, 'utf8') : 'no log'
+  if (!/sent: 7, failed: 0,.* without preview: 0,/.test(story)) {
+    throw new Error(`Not everything has gone through:\n${story}`)
+  }
   await writeFile(
     join(out, 'words.json'),
     JSON.stringify({ room, left, done, seen, story }, null, 2),
