@@ -68,6 +68,7 @@ export function App() {
         onPickChat={() => undefined}
         onSignOut={() => undefined}
         onStart={() => undefined}
+        onGoOn={() => undefined}
       />
     )
   }
@@ -90,7 +91,9 @@ function Workspace({ account, name, folder, work }: WorkspaceProps) {
     case 'preparing':
       return <PreparingScreen state={work.state} onCancel={work.cancel} />
     case 'no-space':
-      return <NoSpaceScreen state={work.state} onCheckAgain={work.prepare} onBack={work.cancel} />
+      return (
+        <NoSpaceScreen state={work.state} onCheckAgain={work.prepareAgain} onBack={work.cancel} />
+      )
     case 'plan':
       return (
         <PlanScreen
@@ -119,6 +122,10 @@ function Workspace({ account, name, folder, work }: WorkspaceProps) {
           onPickChat={() => setPicking(true)}
           onSignOut={account.signOut}
           onStart={work.prepare}
+          onGoOn={(chatId) => {
+            if (chosen.chat?.id !== chatId) chosen.select(chatId)
+            work.goOn()
+          }}
         />
       )
     default:

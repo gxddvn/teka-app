@@ -9,9 +9,9 @@ const rules = { ...uploadRules(), maxFileSize: 100 }
 const file = (path: string, size = 10): TopicFile => {
   const folder = path.split('/')
   const name = folder.pop() ?? ''
-  return { folder, name, size, modifiedAt: 0, diskPath: path }
+  return { folder, name, size, modifiedAt: 0, diskPath: path, place: path }
 }
-const topic = (title: string, ...files: TopicFile[]): Topic => ({ title, files })
+const topic = (title: string, ...files: TopicFile[]): Topic => ({ name: title, title, files })
 const source = (name: string, ...topics: Topic[]): Source => ({
   kind: 'folder',
   name,

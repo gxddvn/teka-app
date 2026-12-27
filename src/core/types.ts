@@ -188,6 +188,8 @@ export interface ScannedFile extends FileStamp {
   path: string[]
   /** Exact path on disk, for reading. */
   diskPath: string
+  /** Only for a file from a ZIP. */
+  crc32?: number
 }
 
 export interface ScanResult {
@@ -225,9 +227,18 @@ export interface TopicFile extends FileStamp {
   folder: string[]
   name: string
   diskPath: string
+  /**
+   * Tells the file apart from all others of its source and is the same in every launch. The place
+   * in `_temp` is not: an archive may be unpacked to another folder the next time.
+   */
+  place: string
+  /** Only for a file from a ZIP, whose date means nothing: it depends on the time zone. */
+  crc32?: number
 }
 
 export interface Topic {
+  /** What the source calls it; the same in every launch, unlike the title. */
+  name: string
   title: string
   files: TopicFile[]
 }
@@ -263,6 +274,7 @@ export interface SkippedFile {
 export interface PlannedTopic {
   /** The place of the topic in the whole plan. */
   id: number
+  name: string
   title: string
   messages: PlannedMessage[]
   /** What will be sent; skipped files are not counted. */
@@ -308,6 +320,12 @@ export interface PlanSummary {
   sources: SourceSummary[]
   fileCount: number
   size: number
+  /** How many of these files an earlier upload has already sent. */
+  sentFiles: number
+  /** Files that have changed since an earlier upload has sent them. They go once more. */
+  changed: string[][]
+  /** What an earlier plan had and what is not on the disk any more, not sent. */
+  missing: string[][]
   skipped: SkippedSummary[]
   warnings: ScanWarning[]
   /** Something in the root cannot be sent and stays there, whatever happens to the rest. */
@@ -321,6 +339,15 @@ export interface TopicContents {
   total: number
 }
 
+/** An upload that was not finished in an earlier launch. */
+export interface UnfinishedUpload {
+  chatId: number
+  /** Null when Telegram had no time to tell it. */
+  chatTitle: string | null
+  fileCount: number
+  sentFiles: number
+}
+
 export interface PrepareProgress {
   /** The ZIP that is being unpacked; null while the folder is being looked through. */
   archive: string | null
@@ -332,6 +359,8 @@ export type WorkProblem =
   | FolderProblem
   /** The app's own folders cannot be made in the root. */
   | 'read-only'
+  /** The app cannot read what it has sent before, and must not guess. */
+  | 'no-journal'
   | 'failed'
 
 /** Where the owner is on the way from a folder to Telegram. */

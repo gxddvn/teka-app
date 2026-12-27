@@ -67,7 +67,7 @@ export function FinishedScreen(props: FinishedScreenProps) {
         {report && <ReportLists report={report} />}
         <PlanIssues plan={plan} isOpen={plan.leavesBehind} />
       </div>
-      <p className="quiet">{isAllMoved ? texts.finished.tidy : texts.finished.resend}</p>
+      <p className="quiet">{isAllMoved ? texts.finished.tidy : texts.finished.remembers}</p>
       <div className="actions">
         {canRetry &&
           (isSignedIn ? (

@@ -68,6 +68,29 @@ test('shows the topics under the archive or folder they come from', async () => 
   expect(panes.map((pane) => plain(pane)?.includes(texts.plan.staysHere))).toEqual([true, false])
 })
 
+test('says how much of the plan is in Telegram already', async () => {
+  setup({ plan: { ...PLAN, sentFiles: 1200 } })
+  await screen.findByRole('heading', { name: texts.plan.title })
+  expect(plain(document.querySelector('.inside'))).toContain(
+    '1 200 уже в Telegram, удруге не підуть',
+  )
+})
+
+test('says what is not as it was the last time', async () => {
+  const plan = {
+    ...PLAN,
+    changed: [['Відео', 'а.mov']],
+    missing: [['Дача.zip'], ['Відео', 'б.mov']],
+  }
+  setup({ plan })
+  const missing = (await screen.findByText('Зникло з папки: 2')).closest('details')
+  expect(missing?.open).toBe(true)
+  expect(plain(missing)).toContain('Відео / б.mov')
+  expect(plain(missing)).toContain(texts.plan.missing)
+  const changed = screen.getByText('Змінилося після відправки: 1 файл').closest('details')
+  expect(plain(changed)).toContain('Відео / а.mov')
+})
+
 test('a topic opens down to its files and closes again', async () => {
   const topicFiles = vi.fn(() =>
     Promise.resolve({
@@ -160,6 +183,7 @@ describe('topics that are already in the group', () => {
     title: 'Фото',
     isClosed: false,
     createdAt: 0,
+    lastMessageId: 5,
     ...changes,
   })
   const inTelegram = (...topics: TelegramTopic[]) =>

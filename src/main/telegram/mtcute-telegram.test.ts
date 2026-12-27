@@ -279,6 +279,7 @@ describe('topics', () => {
     expect(topics).toHaveLength(150)
     expect(topics[0]).toEqual({
       id: 150,
+      lastMessageId: 1150,
       title: 'Гілка 150',
       isClosed: false,
       createdAt: 150_000,
@@ -292,6 +293,69 @@ describe('topics', () => {
       page([forumTopic(7, { closed: true }), { _: 'forumTopicDeleted', id: 8 }]),
     )
     await expect(telegram.listTopics(chatId)).resolves.toMatchObject([{ id: 7, isClosed: true }])
+  })
+
+  test('one is asked about by its id, and a deleted one is not a topic', async () => {
+    const { respondWith, telegram, chatId } = await setupForum()
+    respondWith('messages.getForumTopicsByID', ({ topics }) =>
+      page(topics.map((id) => (id === 7 ? forumTopic(id) : { _: 'forumTopicDeleted', id }))),
+    )
+    await expect(telegram.getTopic(chatId, 7)).resolves.toEqual({
+      id: 7,
+      lastMessageId: 1007,
+      title: 'Гілка 7',
+      isClosed: false,
+      createdAt: 7000,
+    })
+    await expect(telegram.getTopic(chatId, 8)).resolves.toBeNull()
+    respondWith('messages.getForumTopicsByID', () => {
+      throw rpcError(400, 'TOPIC_ID_INVALID')
+    })
+    await expect(telegram.getTopic(chatId, 9)).resolves.toBeNull()
+  })
+
+  test('shows what came after a message, the oldest first', async () => {
+    const { respondWith, telegram, chatId, requests } = await setupForum()
+    const document: tl.RawDocument = {
+      _: 'document',
+      id: Long.ONE,
+      accessHash: Long.ONE,
+      fileReference: new Uint8Array(),
+      date: 1,
+      mimeType: 'video/mp4',
+      size: 5_000_000_000,
+      dcId: 2,
+      attributes: [
+        { _: 'documentAttributeVideo', w: 1, h: 1, duration: 1 },
+        { _: 'documentAttributeFilename', fileName: 'море.mp4' },
+      ],
+    }
+    respondWith('messages.getReplies', () => ({
+      _: 'messages.channelMessages',
+      pts: 1,
+      count: 7,
+      messages: [
+        { ...message(57), message: 'Дякую', out: false },
+        { ...message(56), out: true, media: { _: 'messageMediaPoll' } as tl.RawMessageMediaPoll },
+        { ...message(55), out: true, media: { _: 'messageMediaDocument', document } },
+        { _: 'messageEmpty', id: 54 },
+        { ...message(53), out: true, media: { _: 'messageMediaPhoto' } },
+        { ...message(52), out: true, message: '📁 Б' },
+        // With few new messages the server fills the page with older ones.
+        { ...message(51), out: true, message: 'старе' },
+      ],
+      topics: [],
+      chats: [channel()],
+      users: [],
+    }))
+    await expect(telegram.messagesAfter(chatId, 7, 51)).resolves.toEqual([
+      { id: 52, isMine: true, content: { kind: 'text', text: '📁 Б' } },
+      { id: 53, isMine: true, content: { kind: 'photo' } },
+      { id: 55, isMine: true, content: { kind: 'file', name: 'море.mp4', size: 5_000_000_000 } },
+      { id: 56, isMine: true, content: { kind: 'other' } },
+      { id: 57, isMine: false, content: { kind: 'text', text: 'Дякую' } },
+    ])
+    expect(requests.at(-1)).toMatchObject({ msgId: 7, offsetId: 52, addOffset: -100, minId: 51 })
   })
 
   test('a new one is known by the message that opens it', async () => {
@@ -319,6 +383,7 @@ describe('topics', () => {
     }))
     await expect(telegram.createTopic(chatId, 'Їжа')).resolves.toEqual({
       id: 77,
+      lastMessageId: 77,
       title: 'Їжа',
       isClosed: false,
       createdAt: 1_234_000,

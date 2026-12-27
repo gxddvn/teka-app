@@ -6,7 +6,7 @@ import { uploadRules } from './upload-rules'
 const file = (path: string, diskPath = path): TopicFile => {
   const folder = path.split('/')
   const name = folder.pop() ?? ''
-  return { folder, name, size: 1, modifiedAt: 0, diskPath }
+  return { folder, name, size: 1, modifiedAt: 0, diskPath, place: diskPath }
 }
 
 const sequence = (files: TopicFile[]) =>

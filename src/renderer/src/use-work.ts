@@ -6,7 +6,10 @@ export interface Work {
   /** Null until main has answered for the first time. */
   state: WorkState | null
   error: string | null
-  prepare: () => void
+  prepare: (chatId: number) => void
+  prepareAgain: () => void
+  /** Goes on with the unfinished upload of the open folder. */
+  goOn: () => void
   /** Back to the start from any step except the sending. */
   cancel: () => void
   begin: (chatId: number) => void
@@ -44,7 +47,9 @@ export function useWork(): Work {
   return {
     state,
     error,
-    prepare: () => ask(window.teka.prepare()),
+    prepare: (chatId) => ask(window.teka.prepare(chatId)),
+    prepareAgain: () => ask(window.teka.prepareAgain()),
+    goOn: () => ask(window.teka.goOn()),
     cancel: () => ask(window.teka.cancelWork()),
     begin: (chatId) => ask(window.teka.beginUpload(chatId)),
     pause: () => ask(window.teka.pauseUpload()),

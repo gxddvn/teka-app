@@ -11,6 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
+import { crc32 } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
@@ -48,6 +49,7 @@ describe('unpacking', () => {
       diskPath: target,
       size,
       modifiedAt: mtimeMs,
+      crc32: crc32('перший'),
     })
     await expect(readFile(target, 'utf8')).resolves.toBe('перший')
     expect(new Date(mtimeMs).getFullYear()).toBe(2024)

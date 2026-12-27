@@ -20,6 +20,8 @@ export interface FakeMessage {
   id: number
   topicId: number
   randomId: bigint
+  /** Another member of the group has sent it. */
+  isForeign?: boolean
   kind: OutgoingContent['kind']
   text?: string
   name?: string
@@ -34,12 +36,30 @@ export interface FakeOptions {
   /** Makes every call take this long, so progress can be seen in the window. */
   latencyMs?: number
   bytesPerSecond?: number
+  /** Called after every change on the server, before anybody gets the answer. */
+  onChange?: () => void
+  /** Takes the same message as often as it comes. */
+  forgetsNumbers?: boolean
+  /** Does not show what is in a topic. */
+  hidesHistory?: boolean
+}
+
+/** Everything the server knows, ready for a file. */
+export interface FakeState {
+  nextId: number
+  usedRandomIds: string[]
+  chats: {
+    chat: TelegramChat
+    topics: TelegramTopic[]
+    messages: (Omit<FakeMessage, 'randomId'> & { randomId: string })[]
+  }[]
 }
 
 const PART_SIZE = 512 * 1024
 const MAX_TITLE_LENGTH = 128
 const MAX_TEXT_LENGTH = 4096
 const TOPICS_PER_PAGE = 100
+const MESSAGES_PER_PAGE = 100
 const GENERAL_TOPIC_ID = 1
 
 interface ChatState {
@@ -77,9 +97,18 @@ export class FakeTelegram implements Telegram {
       ...chat,
     }
     const topics: TelegramTopic[] = full.hasTopics
-      ? [{ id: GENERAL_TOPIC_ID, title: 'General', isClosed: false, createdAt: 0 }]
+      ? [
+          {
+            id: GENERAL_TOPIC_ID,
+            title: 'General',
+            isClosed: false,
+            createdAt: 0,
+            lastMessageId: 1,
+          },
+        ]
       : []
     this.chats.set(full.id, { chat: full, topics, messages: [] })
+    this.options.onChange?.()
     return full
   }
 
@@ -95,14 +124,34 @@ export class FakeTelegram implements Telegram {
 
   addTopic(chatId: number, topic: Partial<TelegramTopic> = {}): TelegramTopic {
     const id = this.nextId++
-    const full: TelegramTopic = { id, title: 'Фото', isClosed: false, createdAt: id, ...topic }
+    const full: TelegramTopic = {
+      id,
+      title: 'Фото',
+      isClosed: false,
+      createdAt: id,
+      lastMessageId: id,
+      ...topic,
+    }
     this.state(chatId).topics.push(full)
+    this.options.onChange?.()
     return full
   }
 
   closeTopic(chatId: number, topicId: number): void {
     const topic = this.state(chatId).topics.find(({ id }) => id === topicId)
     if (topic) topic.isClosed = true
+  }
+
+  renameTopic(chatId: number, topicId: number, title: string): void {
+    const topic = this.state(chatId).topics.find(({ id }) => id === topicId)
+    if (topic) topic.title = title
+  }
+
+  /** Somebody deletes the topic with everything in it. */
+  deleteTopic(chatId: number, topicId: number): void {
+    const state = this.state(chatId)
+    state.topics = state.topics.filter(({ id }) => id !== topicId)
+    state.messages = state.messages.filter((message) => message.topicId !== topicId)
   }
 
   topicsOf(chatId: number): readonly TelegramTopic[] {
@@ -114,6 +163,24 @@ export class FakeTelegram implements Telegram {
     const { topics, messages } = this.state(chatId)
     const ids = topics.filter((topic) => topic.title === title).map(({ id }) => id)
     return messages.filter(({ topicId }) => ids.includes(topicId))
+  }
+
+  /** Another member writes something into the topic. */
+  addForeignMessage(
+    chatId: number,
+    topicId: number,
+    message: Pick<FakeMessage, 'kind' | 'text' | 'name' | 'size'>,
+  ): void {
+    const { topics, messages } = this.state(chatId)
+    const id = this.nextId++
+    const topic = topics.find((item) => item.id === topicId)
+    if (topic) topic.lastMessageId = id
+    messages.push({ id, topicId, randomId: 0n, isForeign: true, ...message })
+  }
+
+  /** The server does not keep the numbers of messages forever. */
+  forgetRandomIds(): void {
+    this.usedRandomIds.clear()
   }
 
   /** The next call of this method fails and changes nothing on the server. */
@@ -129,6 +196,31 @@ export class FakeTelegram implements Telegram {
   /** The server slows down the next upload, which then goes on by itself. */
   slowDownNextUpload(seconds: number): void {
     this.uploadWait = seconds
+  }
+
+  snapshot(): FakeState {
+    return {
+      nextId: this.nextId,
+      usedRandomIds: [...this.usedRandomIds].map(String),
+      chats: [...this.chats.values()].map(({ chat, topics, messages }) => ({
+        chat,
+        topics,
+        messages: messages.map((message) => ({ ...message, randomId: String(message.randomId) })),
+      })),
+    }
+  }
+
+  /** Only for a server without chats. */
+  restore({ nextId, usedRandomIds, chats }: FakeState): void {
+    this.nextId = nextId
+    for (const id of usedRandomIds) this.usedRandomIds.add(BigInt(id))
+    for (const { chat, topics, messages } of chats) {
+      this.chats.set(chat.id, {
+        chat,
+        topics,
+        messages: messages.map((message) => ({ ...message, randomId: BigInt(message.randomId) })),
+      })
+    }
   }
 
   // --- Telegram ---
@@ -158,6 +250,13 @@ export class FakeTelegram implements Telegram {
     }
   }
 
+  getTopic(chatId: number, topicId: number, options?: CallOptions): Promise<TelegramTopic | null> {
+    return this.answer('getTopic', options, () => {
+      const topic = this.state(chatId).topics.find(({ id }) => id === topicId)
+      return topic ? { ...topic } : null
+    })
+  }
+
   createTopic(chatId: number, title: string, options?: CallOptions): Promise<TelegramTopic> {
     return this.answer('createTopic', options, () => {
       const { chat } = this.state(chatId)
@@ -166,7 +265,7 @@ export class FakeTelegram implements Telegram {
       if (title === '' || title.length > MAX_TITLE_LENGTH) {
         throw new TelegramRefusal('TOPIC_TITLE_INVALID')
       }
-      return this.addTopic(chatId, { title })
+      return { ...this.addTopic(chatId, { title }) }
     })
   }
 
@@ -201,13 +300,16 @@ export class FakeTelegram implements Telegram {
       if (!chat.canSendFiles) throw new TelegramRefusal('CHAT_WRITE_FORBIDDEN')
       if (!topic) throw new TelegramRefusal('TOPIC_DELETED')
       if (topic.isClosed) throw new TelegramRefusal('TOPIC_CLOSED')
-      if (this.usedRandomIds.has(message.randomId)) throw new DuplicateMessageError()
+      if (this.usedRandomIds.has(message.randomId) && !this.options.forgetsNumbers) {
+        throw new DuplicateMessageError()
+      }
       const { content } = message
       if (content.kind === 'text' && content.text.length > MAX_TEXT_LENGTH) {
         throw new TelegramRefusal('MESSAGE_TOO_LONG')
       }
       this.usedRandomIds.add(message.randomId)
       const id = this.nextId++
+      topic.lastMessageId = id
       messages.push({
         id,
         topicId: topic.id,
@@ -221,23 +323,24 @@ export class FakeTelegram implements Telegram {
               sha256: String(content.file.handle),
             }),
       })
+      this.options.onChange?.()
       return { messageId: id }
     })
   }
 
-  topicHistory(
+  messagesAfter(
     chatId: number,
     topicId: number,
-    limit: number,
+    messageId: number,
     options?: CallOptions,
   ): Promise<TopicMessage[]> {
-    return this.answer('topicHistory', options, () =>
-      this.state(chatId)
-        .messages.filter((message) => message.topicId === topicId)
-        .toReversed()
-        .slice(0, limit)
-        .map(toTopicMessage),
-    )
+    return this.answer('messagesAfter', options, () => {
+      if (this.options.hidesHistory) throw new TelegramRefusal('CHAT_ADMIN_REQUIRED')
+      return this.state(chatId)
+        .messages.filter((message) => message.topicId === topicId && message.id > messageId)
+        .slice(0, MESSAGES_PER_PAGE)
+        .map(toTopicMessage)
+    })
   }
 
   private async answer<T>(
@@ -265,8 +368,9 @@ export class FakeTelegram implements Telegram {
   }
 }
 
-function toTopicMessage({ id, kind, text, name, size }: FakeMessage): TopicMessage {
-  if (kind === 'text') return { id, content: { kind, text: text ?? '' } }
-  if (kind === 'photo') return { id, content: { kind } }
-  return { id, content: { kind, name: name ?? null, size: size ?? 0 } }
+function toTopicMessage({ id, isForeign, kind, text, name, size }: FakeMessage): TopicMessage {
+  const isMine = !isForeign
+  if (kind === 'text') return { id, isMine, content: { kind, text: text ?? '' } }
+  if (kind === 'photo') return { id, isMine, content: { kind } }
+  return { id, isMine, content: { kind: 'file', name: name ?? null, size: size ?? 0 } }
 }

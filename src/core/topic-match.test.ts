@@ -8,6 +8,7 @@ const topic = (changes: Partial<TelegramTopic>): TelegramTopic => ({
   title: 'Фото',
   isClosed: false,
   createdAt: 1000,
+  lastMessageId: 10,
   ...changes,
 })
 

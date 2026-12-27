@@ -17,16 +17,18 @@ import {
   type FileContent,
   type OutgoingContent,
   type OutgoingMessage,
+  type Telegram,
   type TelegramChat,
   type TelegramTopic,
+  type TopicMessage,
   type UploadedFile,
   type UploadOptions,
 } from '../../core/telegram'
-import type { AccountTelegram } from './connection'
 import { ConnectionWatch } from './connection-watch'
 import { translated } from './errors'
 
 const TOPICS_PER_PAGE = 100
+const MESSAGES_PER_PAGE = 100
 const GENERAL_TOPIC_ID = 1
 
 /** The library guesses the type by the first bytes, and old MOV files have no sign there. */
@@ -43,6 +45,9 @@ const NO_CHAT = new Set([
   'PEER_ID_INVALID',
 ])
 
+/** Refusals that mean: there is no such topic in the chat. */
+const NO_TOPIC = new Set(['MSG_ID_INVALID', 'TOPIC_DELETED', 'TOPIC_ID_INVALID'])
+
 const KINDS: Partial<Record<Chat['chatType'], ChatKind>> = {
   group: 'basic-group',
   supergroup: 'supergroup',
@@ -52,7 +57,7 @@ const KINDS: Partial<Record<Chat['chatType'], ChatKind>> = {
 }
 
 /** The real Telegram behind the interface that the logic knows. */
-export class MtcuteTelegram implements AccountTelegram {
+export class MtcuteTelegram implements Telegram {
   /** The upload that is running now, to tell it about a pause the server asks for. */
   private onUploadWait: ((seconds: number) => void) | undefined
 
@@ -109,6 +114,30 @@ export class MtcuteTelegram implements AccountTelegram {
     }, signal)
   }
 
+  async getTopic(
+    chatId: number,
+    topicId: number,
+    { signal }: CallOptions = {},
+  ): Promise<TelegramTopic | null> {
+    try {
+      const { topics } = await this.ask(
+        async (client) =>
+          client.call({
+            _: 'messages.getForumTopicsByID',
+            peer: await client.resolvePeer(chatId),
+            topics: [topicId],
+          }),
+        signal,
+      )
+      // A deleted topic comes back too, but as another type.
+      const topic = topics.find(({ _, id }) => _ === 'forumTopic' && id === topicId)
+      return topic?._ === 'forumTopic' ? toTopic(topic) : null
+    } catch (error) {
+      if (error instanceof TelegramRefusal && NO_TOPIC.has(error.code)) return null
+      throw error
+    }
+  }
+
   async createTopic(
     chatId: number,
     title: string,
@@ -119,7 +148,7 @@ export class MtcuteTelegram implements AccountTelegram {
       (client) => client.createForumTopic({ chatId, title }),
       signal,
     )
-    return { id, title, isClosed: false, createdAt: date.getTime() }
+    return { id, title, isClosed: false, createdAt: date.getTime(), lastMessageId: id }
   }
 
   /** One upload at a time. */
@@ -183,6 +212,36 @@ export class MtcuteTelegram implements AccountTelegram {
     return { messageId: id }
   }
 
+  async messagesAfter(
+    chatId: number,
+    topicId: number,
+    messageId: number,
+    { signal }: CallOptions = {},
+  ): Promise<TopicMessage[]> {
+    const page = await this.ask(
+      async (client) =>
+        client.call({
+          _: 'messages.getReplies',
+          peer: await client.resolvePeer(chatId),
+          msgId: topicId,
+          // A page usually goes back from the offset; a negative step turns it forward.
+          offsetId: messageId + 1,
+          offsetDate: 0,
+          addOffset: -MESSAGES_PER_PAGE,
+          limit: MESSAGES_PER_PAGE,
+          maxId: 0,
+          minId: messageId,
+          hash: Long.ZERO,
+        }),
+      signal,
+    )
+    if (page._ === 'messages.messagesNotModified') return []
+    return page.messages
+      .flatMap((message) => (message._ === 'message' ? [toTopicMessage(message)] : []))
+      .filter(({ id }) => id > messageId)
+      .sort((a, b) => a.id - b.id)
+  }
+
   /**
    * Runs a request that ends at once when it is cancelled or the connection is lost. Methods with
    * a signal of their own need it once more: without it they erase the shared one.
@@ -239,8 +298,29 @@ function toInputMedia(content: Exclude<OutgoingContent, { kind: 'text' }>): Inpu
   })
 }
 
-function toTopic({ id, title, closed, date }: tl.RawForumTopic): TelegramTopic {
-  return { id, title, isClosed: closed ?? false, createdAt: date * 1000 }
+function toTopic({ id, title, closed, date, topMessage }: tl.RawForumTopic): TelegramTopic {
+  return {
+    id,
+    title,
+    isClosed: closed ?? false,
+    createdAt: date * 1000,
+    lastMessageId: topMessage,
+  }
+}
+
+function toTopicMessage({ id, out, message, media }: tl.RawMessage): TopicMessage {
+  return { id, isMine: out ?? false, content: toContent(message, media) }
+}
+
+function toContent(text: string, media: tl.TypeMessageMedia | undefined): TopicMessage['content'] {
+  if (!media || media._ === 'messageMediaWebPage') return { kind: 'text', text }
+  if (media._ === 'messageMediaPhoto') return { kind: 'photo' }
+  if (media._ !== 'messageMediaDocument' || media.document?._ !== 'document') {
+    return { kind: 'other' }
+  }
+  const { size, attributes } = media.document
+  const name = attributes.find((attribute) => attribute._ === 'documentAttributeFilename')
+  return { kind: 'file', name: name?.fileName ?? null, size }
 }
 
 /** Topics go from the latest message to the oldest one; the next page starts after the last. */

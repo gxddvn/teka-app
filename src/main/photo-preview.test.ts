@@ -11,6 +11,7 @@ import { uploadRules } from '../core/upload-rules'
 import { FakeTelegram } from '../testing/fake-telegram'
 import { memoryRecord } from '../testing/memory-record'
 import { describeQuarters, quartersBmp, withOrientation } from '../testing/picture'
+import { memoryJournal } from '../testing/state'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { makePhotoPreview } from './photo-preview'
 
@@ -109,13 +110,12 @@ describe.runIf(process.platform === 'darwin')('a preview made by macOS', () => {
       },
     )
     if (!prepared.ok) throw new Error('No space')
-    let randomId = 0n
     const report = await uploadPlan(
       newJob(chat.id, prepared.plan),
+      memoryJournal().begin(root, chat.id, prepared.plan.sources),
       {
         telegram,
         finishSource: () => Promise.resolve({ moved: true }),
-        randomIdFor: () => ++randomId,
         makePreview: (path, signal) => makePhotoPreview(path, temp, signal),
         makeThumbnail: () => Promise.resolve(null),
       },

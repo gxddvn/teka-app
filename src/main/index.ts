@@ -11,6 +11,8 @@ import {
   session,
   shell,
 } from 'electron'
+import { openStateDb } from '../core/state-db'
+import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
 import { texts } from '../shared/texts'
 import { AccountService } from './account-service'
@@ -65,6 +67,10 @@ app.on('activate', () => {
 const demo =
   import.meta.env.DEV && process.env['TEKA_DEMO'] ? (await import('./demo')).startDemo() : null
 
+// `pnpm probe`: a few test messages to the real Telegram. Not a part of the built app either.
+const probe =
+  import.meta.env.DEV && process.env['TEKA_PROBE'] ? (await import('./probe')).startProbe : null
+
 // Two copies would clear up each other's unpacked files.
 if (!app.requestSingleInstanceLock()) app.exit()
 app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
@@ -104,6 +110,9 @@ const tempRoot = app.getPath('temp')
 /** Telegram watches accounts in unofficial apps, so a calm pace is worth more than speed. */
 const MESSAGE_GAP_MS = 1000
 
+/** Opened when it is needed for the first time; a failure is tried again. */
+let journal: UploadJournal | null = null
+
 const work = new WorkService({
   account,
   currentFolder: () => folders.last(),
@@ -117,6 +126,7 @@ const work = new WorkService({
     return demo?.freeSpace(free) ?? free
   },
   record: new UnpackRecordFile(dataFile('unpacked.json')),
+  journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
   messageGap: MESSAGE_GAP_MS,
@@ -153,7 +163,10 @@ registerIpc(
     'chat:selected': { parse: noArgs, handle: () => chats.selected() },
     'chat:topics': { parse: oneInteger, handle: (chatId) => chats.topics(chatId) },
     'work:state': { parse: noArgs, handle: () => work.state() },
-    'work:prepare': { parse: noArgs, handle: () => work.prepare() },
+    'work:prepare': { parse: oneInteger, handle: (chatId) => work.prepare(chatId) },
+    'work:prepare-again': { parse: noArgs, handle: () => work.prepareAgain() },
+    'work:go-on': { parse: noArgs, handle: () => work.goOn() },
+    'work:unfinished': { parse: noArgs, handle: () => work.unfinished() },
     'work:cancel': { parse: noArgs, handle: () => work.cancel() },
     'work:begin': { parse: oneInteger, handle: (chatId) => work.begin(chatId) },
     'work:pause': { parse: noArgs, handle: () => work.pause() },
@@ -168,12 +181,16 @@ registerIpc(
 )
 
 // Not a top-level await: Electron fires `ready` only after this module has finished loading.
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  if (probe) {
+    await probe(connect, cipher).catch((error: unknown) => console.error('probe:', error))
+    return app.exit()
+  }
   denyPermissions(session.defaultSession)
   work.start()
   // The Keychain answers only after the app is ready.
   void account.start()
-  return createMainWindow(appUrl, closeGuard)
+  await createMainWindow(appUrl, closeGuard)
 })
 
 async function confirmClose(): Promise<boolean> {

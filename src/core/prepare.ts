@@ -4,7 +4,7 @@ import { isGap } from './done-folder'
 import { DONE_FOLDER } from './names'
 import { buildPlan } from './plan'
 import { scanFolder } from './scan'
-import { buildSources } from './sources'
+import { buildSources, type KnownTitles } from './sources'
 import { clearUnpacked, isDiskFull, type ListedArchive, type TempFolder } from './temp-folder'
 import type { OpenFolder, PrepareProgress, ScanWarning, UnpackedArchive, UploadPlan } from './types'
 import type { UploadRules } from './upload-rules'
@@ -15,6 +15,8 @@ export interface PrepareDeps {
   temp: TempFolder
   /** Free bytes on the disk that holds this folder. */
   freeSpace: (path: string) => Promise<number>
+  /** What the topics were called when a part of the folder was sent. */
+  titles?: KnownTitles | undefined
   onProgress?: (progress: PrepareProgress) => void
 }
 
@@ -45,7 +47,7 @@ const SUSPICIOUS_SIZE = 1_000_000_000
  */
 export async function prepareFolder(
   root: OpenFolder,
-  { rules, temp, freeSpace, onProgress }: PrepareDeps,
+  { rules, temp, freeSpace, titles, onProgress }: PrepareDeps,
   signal?: AbortSignal,
 ): Promise<PrepareResult> {
   const progress: PrepareProgress = { archive: null, size: 0, bytesDone: 0 }
@@ -98,7 +100,7 @@ export async function prepareFolder(
     }
   }
 
-  const sources = buildSources({ root, files, archives: unpacked })
+  const sources = buildSources({ root, files, archives: unpacked, titles })
   const gaps = new Set(
     warnings.flatMap(({ path: [name], reason }) => (name && isGap(reason) ? [name] : [])),
   )

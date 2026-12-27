@@ -23,7 +23,7 @@ export function buildPlan(
 
   for (const { topics, ...source } of sources) {
     const planned: PlannedSource = { ...source, topics: [], hasGaps: gaps.has(source.name) }
-    for (const { title, files } of topics) {
+    for (const { name, title, files } of topics) {
       const accepted: TopicFile[] = []
       const skipped: SkippedFile[] = []
       for (const file of files) {
@@ -35,7 +35,9 @@ export function buildPlan(
       // An empty file has nothing to lose, but the bytes of a big one are only here.
       if (skipped.some(({ reason }) => reason === 'too-big')) planned.hasGaps = true
       // A topic without a single file would only be an empty line in the group.
-      if (accepted.length > 0) planned.topics.push(planTopic(nextId++, title, accepted, rules))
+      if (accepted.length > 0) {
+        planned.topics.push({ id: nextId++, name, title, ...planTopic(accepted, rules) })
+      }
     }
     if (planned.topics.length > 0) plan.sources.push(planned)
   }
@@ -43,14 +45,10 @@ export function buildPlan(
 }
 
 function planTopic(
-  id: number,
-  title: string,
   files: TopicFile[],
   rules: UploadRules,
-): PlannedTopic {
+): Omit<PlannedTopic, 'id' | 'name' | 'title'> {
   return {
-    id,
-    title,
     messages: buildSequence(files, rules),
     fileCount: files.length,
     size: files.reduce((total, file) => total + file.size, 0),

@@ -109,18 +109,18 @@ describe('the preparation', () => {
   })
 
   test('without space on the disk says how much to free', async () => {
-    const prepare = action()
+    const prepareAgain = action()
     const cancelWork = action()
     await setup(
       { step: 'no-space', need: 48_200_000_000, free: 12_600_000_000 },
-      { prepare, cancelWork },
+      { prepareAgain, cancelWork },
     )
     expect(screen.getByRole('alert').textContent.replace(/\s/g, ' ')).toBe(
       'Щоб розпакувати архіви, потрібно 48,2 ГБ, а вільно лише 12,6 ГБ. Звільніть ще 35,6 ГБ і перевірте знову.',
     )
     expect(page()).toContain('12,6ГБ вільно на диску')
     await press(texts.noSpace.checkAgain)
-    expect(prepare).toHaveBeenCalledOnce()
+    expect(prepareAgain).toHaveBeenCalledOnce()
     await press(texts.noSpace.back)
     expect(cancelWork).toHaveBeenCalledOnce()
   })
@@ -210,7 +210,7 @@ describe('the report', () => {
     expect(screen.getByText(texts.finished.reasons['topic-closed'])).toBeTruthy()
     expect(screen.getByText(texts.finished.withoutPreviewTitle(1))).toBeTruthy()
     expect(screen.getByText(texts.finished.withoutCaptionTitle(1))).toBeTruthy()
-    expect(screen.getByText(texts.finished.resend)).toBeTruthy()
+    expect(screen.getByText(texts.finished.remembers)).toBeTruthy()
     await press(texts.finished.again)
     expect(retryUpload).toHaveBeenCalledOnce()
   })

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { appendFile, readFile, rm } from 'node:fs/promises'
+import { appendFile, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { FakeTelegram } from '../testing/fake-telegram'
 import { buildMovie } from '../testing/movie'
 import { memoryRecord } from '../testing/memory-record'
+import { memoryJournal } from '../testing/state'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { DoneFolder } from './done-folder'
@@ -20,6 +21,7 @@ import {
 import { TempFolder } from './temp-folder'
 import type { UploadProgress } from './types'
 import { newJob, refreshPlan, uploadPlan, type UploadDeps } from './upload'
+import type { MessagePart } from './upload-journal'
 import { uploadRules } from './upload-rules'
 
 /** Stands for a small picture made of any photo. */
@@ -44,15 +46,16 @@ async function setup(tree: Tree, chatChanges: Partial<TelegramChat> = {}) {
   const { plan } = prepared
   const done = new DoneFolder(root)
   const job = newJob(chat.id, plan)
-  let nextRandomId = 1n
+  const journal = memoryJournal()
 
-  const upload = (deps: Partial<UploadDeps> = {}, signal = new AbortController().signal) =>
-    uploadPlan(
+  const upload = (deps: Partial<UploadDeps> = {}, signal = new AbortController().signal) => {
+    const left = job.plan.sources.filter((_source, index) => !job.outcomes[index]?.moved)
+    return uploadPlan(
       job,
+      journal.begin(root, chat.id, left),
       {
         telegram,
         finishSource: (source, sent) => done.take(source, sent),
-        randomIdFor: () => nextRandomId++,
         makePreview: () => Promise.resolve(new Uint8Array(PREVIEW)),
         makeThumbnail: () => Promise.resolve(null),
         onProgress: (state) => progress.push(state),
@@ -64,6 +67,7 @@ async function setup(tree: Tree, chatChanges: Partial<TelegramChat> = {}) {
       },
       signal,
     )
+  }
   const retry = async () => {
     job.plan = await refreshPlan(job, uploadRules())
     return upload()
@@ -73,7 +77,26 @@ async function setup(tree: Tree, chatChanges: Partial<TelegramChat> = {}) {
     telegram.messagesIn(chat.id, title).map(({ text, name }) => text ?? name)
   /** What is left in the root, without the folders of the app. */
   const inRoot = async () => (await listTree(root)).filter((path) => !path.startsWith('_'))
-  return { root, telegram, chat, plan, job, progress, pauses, upload, retry, topic, inRoot }
+  /** What the disk says about a message right now: files by place, `part` for photos. */
+  const written = (place: string, part: MessagePart = 'main') =>
+    journal
+      .load(root, chat.id)
+      .sources.flatMap(({ files }) => files)
+      .find((file) => file.place === place)?.messages[part]
+  return {
+    root,
+    telegram,
+    chat,
+    plan,
+    job,
+    progress,
+    pauses,
+    upload,
+    retry,
+    topic,
+    inRoot,
+    written,
+  }
 }
 
 const TREE: Tree = {
@@ -193,7 +216,7 @@ describe('what is left on the disk', () => {
 })
 
 describe('another attempt', () => {
-  test('sends only what did not get through, with its caption, and finishes the source', async () => {
+  test('sends only what did not get through and finishes the source', async () => {
     const { upload, retry, telegram, topic, inRoot, progress } = await setup({
       'А/0.txt': '0',
       'А/Б/1.txt': '1',
@@ -202,10 +225,9 @@ describe('another attempt', () => {
     })
     let count = 0
     const report = await upload({
-      randomIdFor: () => {
+      onMessage: () => {
         count += 1
         if (count === 5) telegram.failNext('send', new TelegramRefusal('MEDIA_INVALID'))
-        return BigInt(1000 + count)
       },
     })
     expect(report).toMatchObject({
@@ -215,12 +237,22 @@ describe('another attempt', () => {
     progress.length = 0
 
     await expect(retry()).resolves.toMatchObject({ sentFiles: 4, failed: [], stoppedBy: null })
-    expect(topic('А')).toEqual(['0.txt', '📁 Б', '1.txt', '📁 Б', '2.txt'])
+    // The caption is still the last one in the topic.
+    expect(topic('А')).toEqual(['0.txt', '📁 Б', '1.txt', '2.txt'])
     expect(topic('В')).toEqual(['3.txt'])
     await expect(inRoot()).resolves.toEqual([])
     // The progress goes on from where it was.
     expect(progress[0]).toMatchObject({ fileCount: 4, size: 5, done: { files: 3, bytes: 3 } })
     expect(progress.at(-1)).toMatchObject({ done: { files: 4, bytes: 5 } })
+  })
+
+  test('repeats the caption when files of another folder have come after it', async () => {
+    const { upload, retry, topic, root } = await setup({ 'А/Б/1.txt': '1', 'А/В/2.txt': '2' })
+    await rename(join(root, 'А/Б/1.txt'), join(root, 'А/Б/0.txt'))
+    await upload()
+    await rename(join(root, 'А/Б/0.txt'), join(root, 'А/Б/1.txt'))
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 2 })
+    expect(topic('А')).toEqual(['📁 Б', '📁 В', '2.txt', '📁 Б', '1.txt'])
   })
 
   test('takes the new version of a changed file', async () => {
@@ -306,11 +338,10 @@ describe('a group that does not fit', () => {
   test('rights that disappear in the middle end the upload', async () => {
     const { upload, telegram, chat } = await setup({ 'А/1.txt': '1', 'А/2.txt': '2' })
     const report = await upload({
-      randomIdFor: () => {
+      onMessage: () => {
         if (telegram.messagesIn(chat.id, 'А').length > 0) {
           telegram.updateChat(chat.id, { canSendFiles: false })
         }
-        return BigInt(telegram.calls.length)
       },
     })
     expect(report).toEqual({
@@ -345,10 +376,9 @@ describe('problems with topics', () => {
       'Б/4.txt': '4',
     })
     const report = await upload({
-      randomIdFor: () => {
+      onMessage: () => {
         const { id } = telegram.topicsOf(chat.id).find(({ title }) => title === 'А') ?? { id: 0 }
         if (topic('А').length === 1) telegram.closeTopic(chat.id, id)
-        return BigInt(telegram.calls.length)
       },
     })
     expect(report).toEqual({
@@ -367,6 +397,60 @@ describe('problems with topics', () => {
       sentFiles: 1,
       failed: [{ path: ['Б', '2.txt'], reason: 'refused' }],
     })
+  })
+})
+
+describe('a topic that has got some of its files before', () => {
+  async function halfSent() {
+    const world = await setup({ 'А/1.txt': '1', 'А/2.txt': '2' })
+    const { upload, telegram, chat } = world
+    await upload({
+      onMessage: () => {
+        if (telegram.messagesIn(chat.id, 'А').length === 1) {
+          telegram.failNext('send', new TelegramRefusal('MEDIA_INVALID'))
+        }
+      },
+    })
+    expect(telegram.messagesIn(chat.id, 'А')).toHaveLength(1)
+    return { ...world, topicId: telegram.topicsOf(chat.id).at(-1)?.id ?? 0 }
+  }
+
+  test('gets the rest even under another name', async () => {
+    const { retry, telegram, chat, topic, topicId } = await halfSent()
+    telegram.renameTopic(chat.id, topicId, 'Дача 2019')
+    telegram.addTopic(chat.id, { title: 'А' })
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+    expect(topic('Дача 2019')).toEqual(['1.txt', '2.txt'])
+    expect(topic('А')).toEqual([])
+  })
+
+  test('is filled from the start after it was deleted', async () => {
+    const { retry, telegram, chat, topic, topicId, inRoot, progress } = await halfSent()
+    telegram.deleteTopic(chat.id, topicId)
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+    expect(topic('А')).toEqual(['1.txt', '2.txt'])
+    expect(progress.at(-1)?.done).toEqual({ files: 2, bytes: 2 })
+    await expect(inRoot()).resolves.toEqual([])
+  })
+
+  test('is looked at even when all its files were sent: they may be gone with it', async () => {
+    const { upload, telegram, chat, topic, root, inRoot } = await setup({ 'А/Б/1.jpg': '1' })
+    await upload({ finishSource: () => Promise.resolve({ moved: false, reason: 'move-failed' }) })
+    telegram.deleteTopic(chat.id, telegram.topicsOf(chat.id).at(-1)?.id ?? 0)
+    await expect(readFile(join(root, 'А/Б/1.jpg'))).resolves.toBeTruthy()
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(topic('А')).toEqual(['📁 Б', 'preview.jpg', '1.jpg'])
+    await expect(inRoot()).resolves.toEqual([])
+  })
+
+  test('loses the rest when it was closed', async () => {
+    const { retry, telegram, chat, topicId, inRoot } = await halfSent()
+    telegram.closeTopic(chat.id, topicId)
+    await expect(retry()).resolves.toMatchObject({
+      sentFiles: 1,
+      failed: [{ path: ['А', '2.txt'], reason: 'topic-closed' }],
+    })
+    await expect(inRoot()).resolves.toEqual(['А/1.txt', 'А/2.txt'])
   })
 })
 
@@ -417,6 +501,187 @@ describe('problems with files', () => {
     expect(report).toMatchObject({ sentFiles: 0, stoppedBy: 'refused' })
     expect(telegram.calls.filter((method) => method === 'send')).toHaveLength(3)
   })
+
+  test('three that Telegram never takes do not hold the others forever', async () => {
+    const names = Array.from({ length: 6 }, (_, index) => `${String(index)}.txt`)
+    const { upload, retry, telegram, topic } = await setup(
+      Object.fromEntries(names.map((name) => [`А/${name}`, 'x'])),
+    )
+    const send = telegram.send.bind(telegram)
+    telegram.send = (message, options) => {
+      const { content } = message
+      const isBad = content.kind !== 'text' && /[012]/.test(content.file.name)
+      if (isBad) return Promise.reject(new TelegramRefusal('MEDIA_INVALID'))
+      return send(message, options)
+    }
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 0, stoppedBy: 'refused' })
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 3, stoppedBy: null })
+    expect(topic('А')).toEqual(['3.txt', '4.txt', '5.txt'])
+  })
+})
+
+describe('what is on the disk', () => {
+  test('the intent is there before the message leaves, the result right after the answer', async () => {
+    const { upload, telegram, written } = await setup({ 'А/1.jpg': '1', 'А/2.txt': '2' })
+    const original = telegram.send.bind(telegram)
+    const seen: unknown[] = []
+    const look = () =>
+      [written('1.jpg', 'preview'), written('1.jpg'), written('2.txt')].map((m) => m?.status)
+    telegram.send = async (message, options) => {
+      const state = [written('1.jpg', 'preview'), written('1.jpg'), written('2.txt')]
+      expect(state.find((item) => item?.status === 'sending')?.randomId).toBe(message.randomId)
+      seen.push(look())
+      return original(message, options)
+    }
+    await upload({ finishSource: () => Promise.resolve({ moved: false, reason: 'move-failed' }) })
+    expect(seen).toEqual([
+      ['sending', 'waiting', 'waiting'],
+      ['done', 'sending', 'waiting'],
+      ['done', 'done', 'sending'],
+    ])
+    expect(look()).toEqual(['done', 'done', 'done'])
+  })
+
+  test('a message whose answer was lost stays «sending» and keeps its number', async () => {
+    const { upload, telegram, written } = await setup({ 'А/1.txt': '1' })
+    const before = written('1.txt')
+    const send = vi.spyOn(telegram, 'send').mockRejectedValue(new Error('the app is gone'))
+    await expect(upload()).rejects.toThrow('gone')
+    expect(before).toBeUndefined()
+    expect(written('1.txt')).toMatchObject({
+      status: 'sending',
+      randomId: send.mock.calls[0]?.[0].randomId,
+    })
+    await expect(upload()).rejects.toThrow('gone')
+    expect(send.mock.calls[1]?.[0].randomId).toBe(send.mock.calls[0]?.[0].randomId)
+  })
+
+  test('a refused message is «failed» and gets a new number the next time', async () => {
+    const { upload, retry, telegram, written } = await setup({ 'А/1.txt': '1' })
+    const send = vi.spyOn(telegram, 'send')
+    telegram.failNext('send', new TelegramRefusal('MEDIA_INVALID'))
+    await upload()
+    expect(written('1.txt')?.status).toBe('failed')
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 1 })
+    expect(send.mock.calls[1]?.[0].randomId).not.toBe(send.mock.calls[0]?.[0].randomId)
+  })
+
+  test('files that had no chance are «failed», a photo without a picture is «skipped»', async () => {
+    const { upload, telegram, chat, written } = await setup({ 'А/1.txt': '1', 'Б/2.jpg': '2' })
+    telegram.addTopic(chat.id, { title: 'А', isClosed: true })
+    await upload({
+      makePreview: () => Promise.resolve(null),
+      finishSource: () => Promise.resolve({ moved: false, reason: 'not-all-sent' }),
+    })
+    expect(written('1.txt')?.status).toBe('failed')
+    expect(written('2.jpg', 'preview')?.status).toBe('skipped')
+    expect(written('2.jpg')?.status).toBe('done')
+  })
+})
+
+describe('a message whose fate nobody knows', () => {
+  const KINDS: [string, Tree, number][] = [
+    ['a caption', { 'А/Б/1.txt': '1' }, 1],
+    ['a document', { 'А/Б/1.txt': '1' }, 2],
+    ['a picture of a photo', { 'А/Б/1.jpg': '1' }, 2],
+    ['the original of a photo', { 'А/Б/1.jpg': '1' }, 3],
+    ['a video', { 'А/Б/1.mp4': buildMovie({ width: 1280, height: 720, duration: 3 }) }, 2],
+  ]
+
+  /** Breaks everything at a message: before it reaches Telegram or right after. */
+  function breakAt(telegram: FakeTelegram, target: number, isAccepted: boolean) {
+    const send = telegram.send.bind(telegram)
+    let count = 0
+    telegram.send = async (...args) => {
+      count += 1
+      if (count !== target) return send(...args)
+      if (isAccepted) await send(...args)
+      telegram.send = send
+      throw new Error('the app is gone')
+    }
+  }
+
+  describe.each([true, false])('it did arrive: %s', (isAccepted) => {
+    test.each(KINDS)('%s is there exactly once after a crash', async (_what, tree, target) => {
+      const whole = await setup(tree)
+      await whole.upload()
+      const { upload, telegram, topic, inRoot } = await setup(tree)
+      breakAt(telegram, target, isAccepted)
+      await expect(upload()).rejects.toThrow('gone')
+      // So much time has passed that the number alone does not help any more.
+      telegram.forgetRandomIds()
+      const uploads = telegram.calls.filter((method) => method === 'upload').length
+      await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+      expect(topic('А')).toEqual(whole.topic('А'))
+      await expect(inRoot()).resolves.toEqual([])
+      // The bytes do not travel once more only to find that out.
+      const isMain = target === whole.topic('А').length
+      const again = telegram.calls.filter((method) => method === 'upload').length - uploads
+      if (isAccepted && isMain) expect(again).toBe(0)
+    })
+  })
+
+  test('the number helps when the topic cannot be read', async () => {
+    const { upload, telegram, topic } = await setup({ 'А/1.txt': '1' })
+    breakAt(telegram, 1, true)
+    await expect(upload()).rejects.toThrow('gone')
+    telegram.messagesAfter = () => Promise.reject(new TelegramRefusal('MSG_ID_INVALID'))
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(topic('А')).toEqual(['1.txt'])
+  })
+
+  test('is not taken for a twin that came right before it', async () => {
+    // An archive and a folder of one name share a topic.
+    const zip = buildZip([{ name: 'IMG.txt', data: '1' }])
+    const { upload, telegram, topic } = await setup({ 'А.zip': zip, 'А/IMG.txt': '2' })
+    const messagesAfter = telegram.messagesAfter.bind(telegram)
+    // The first one is known only by its number, and the second one never gets there.
+    telegram.messagesAfter = () => Promise.resolve([])
+    telegram.loseNextAnswer('send')
+    const first = upload({
+      onMessage: () => {
+        if (topic('А').length === 1) breakAt(telegram, 1, false)
+      },
+    })
+    await expect(first).rejects.toThrow('gone')
+    expect(topic('А')).toEqual(['IMG.txt'])
+    telegram.messagesAfter = messagesAfter
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 2 })
+    expect(topic('А')).toEqual(['IMG.txt', 'IMG.txt'])
+  })
+
+  test('is not taken for a twin that was sent later', async () => {
+    const { upload, retry, telegram, topic } = await setup({ 'А/Б/IMG.txt': '1', 'А/IMG.txt': '2' })
+    // The first file never gets an answer and never arrives, the second one does.
+    for (let count = 0; count < 8; count += 1) telegram.failNext('send', new ConnectionLostError())
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [{ reason: 'refused' }] })
+    expect(topic('А')).toEqual(['📁 Б', 'IMG.txt'])
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+    expect(topic('А')).toEqual(['📁 Б', 'IMG.txt', 'IMG.txt'])
+  })
+
+  test('is not taken for a message of somebody else', async () => {
+    const { upload, telegram, chat, topic } = await setup({ 'А/1.txt': '1' })
+    breakAt(telegram, 1, false)
+    await expect(upload()).rejects.toThrow('gone')
+    const topicId = telegram.topicsOf(chat.id).at(-1)?.id ?? 0
+    telegram.addForeignMessage(chat.id, topicId, { kind: 'document', name: '1.txt', size: 1 })
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1 })
+    expect(topic('А')).toEqual(['1.txt', '1.txt'])
+  })
+
+  test('a long break in the middle of a run does not double it either', async () => {
+    const { upload, telegram, topic } = await setup({ 'А/1.jpg': '1', 'А/2.txt': '2' })
+    const send = telegram.send.bind(telegram)
+    telegram.send = async (...args) => {
+      telegram.send = send
+      await send(...args)
+      telegram.forgetRandomIds()
+      throw new ConnectionLostError()
+    }
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 2, failed: [] })
+    expect(topic('А')).toEqual(['preview.jpg', '1.jpg', '2.txt'])
+  })
 })
 
 describe('photos', () => {
@@ -435,17 +700,13 @@ describe('photos', () => {
   })
 
   test('both messages of a pair have their own number, which does not change in a repeat', async () => {
-    const { upload, telegram, chat } = await setup({ 'А/1.jpg': '1' })
+    const { upload, telegram } = await setup({ 'А/1.jpg': '1' })
+    const send = vi.spyOn(telegram, 'send')
     telegram.failNext('send', new ConnectionLostError())
-    const asked: string[] = []
-    await upload({
-      randomIdFor: (_message, part) => {
-        asked.push(part)
-        return part === 'preview' ? 10n : 11n
-      },
-    })
-    expect(asked).toEqual(['preview', 'main'])
-    expect(telegram.messagesIn(chat.id, 'А').map(({ randomId }) => randomId)).toEqual([10n, 11n])
+    await upload()
+    const [first, repeat, main] = send.mock.calls.map(([{ randomId }]) => randomId)
+    expect(repeat).toBe(first)
+    expect(main).not.toBe(first)
   })
 
   test('without a picture only the original goes, and the report says so', async () => {
@@ -654,6 +915,91 @@ describe('limits and the connection', () => {
       failed: [{ path: ['А', '1.txt'], reason: 'refused' }],
     })
     expect(topic('А')).toEqual(['2.txt'])
+  })
+
+  describe('a break of five minutes', () => {
+    const METHODS = ['getChat', 'listTopics', 'getTopic', 'createTopic', 'upload', 'send'] as const
+    const FILES = {
+      'А/1.jpg': '1',
+      'А/Б/2.txt': '2',
+      'В.zip': buildZip([{ name: '3', data: '3' }]),
+    }
+
+    /** The network goes away with the given request and comes back in five minutes. */
+    async function withBreak(start: number, isAccepted: boolean) {
+      const world = await setup(FILES)
+      const { telegram, upload } = world
+      let now = 0
+      let calls = 0
+      let end = Infinity
+      for (const method of [...METHODS, 'messagesAfter'] as const) {
+        const original = telegram[method].bind(telegram) as (...args: unknown[]) => Promise<unknown>
+        const wrapped = async (...args: unknown[]) => {
+          calls += 1
+          if (calls === start) {
+            end = now + 5 * 60_000
+            if (isAccepted) await original(...args)
+          }
+          if (now < end && end !== Infinity) throw new ConnectionLostError()
+          return original(...args)
+        }
+        Object.assign(telegram, { [method]: wrapped })
+      }
+      const report = await upload({
+        pause: (ms) => {
+          now += ms
+          return Promise.resolve()
+        },
+      })
+      return { ...world, report, calls }
+    }
+
+    test.each([true, false])(
+      'leaves no failures, wherever it begins; the request got through: %s',
+      async (isAccepted) => {
+        const { calls: total } = await withBreak(0, isAccepted)
+        expect(total).toBeGreaterThan(12)
+        for (let start = 1; start <= total; start += 1) {
+          const { report, topic, inRoot } = await withBreak(start, isAccepted)
+          expect(report).toMatchObject({ sentFiles: 3, failed: [], stoppedBy: null })
+          expect(report.withoutPreview).toEqual([])
+          expect(report.withoutCaption).toEqual([])
+          expect([topic('А'), topic('В')]).toEqual([
+            ['preview.jpg', '1.jpg', '📁 Б', '2.txt'],
+            ['3'],
+          ])
+          await expect(inRoot()).resolves.toEqual([])
+        }
+      },
+    )
+  })
+
+  test('a network that is back right after a failure is not a reason to give up', async () => {
+    const { upload, telegram, topic, pauses } = await setup({ 'А/1.txt': '1' })
+    const getChat = telegram.getChat.bind(telegram)
+    // Eight requests are lost, and the network is back exactly after the last of them.
+    for (let count = 0; count < 8; count += 1) telegram.failNext('send', new ConnectionLostError())
+    telegram.getChat = (...args) =>
+      pauses.length > 0 && pauses.length < 7
+        ? Promise.reject(new ConnectionLostError())
+        : getChat(...args)
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 1, failed: [] })
+    expect(pauses).toHaveLength(8)
+    expect(topic('А')).toEqual(['1.txt'])
+  })
+
+  test.each([
+    ['А/1.txt', ['1.txt']],
+    ['А/1.jpg', ['preview.jpg', '1.jpg']],
+  ])('%s is uploaded once more when the server has lost it', async (path, expected) => {
+    const { upload, telegram, topic } = await setup({ [path]: '1' })
+    telegram.failNext('send', new TelegramRefusal('FILE_PART_0_MISSING'))
+    await expect(upload()).resolves.toMatchObject({
+      sentFiles: 1,
+      failed: [],
+      withoutPreview: [],
+    })
+    expect(topic('А')).toEqual(expected)
   })
 
   test('an ended session stops the upload', async () => {

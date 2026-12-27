@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { WorkProblem } from '../../core/types'
+import type { UnfinishedUpload, WorkProblem } from '../../core/types'
 import { texts } from '../../shared/texts'
 import { DropZone } from './DropZone'
 import { ErrorNote } from './ErrorNote'
@@ -7,6 +7,7 @@ import { Glass } from './Glass'
 import { Icon, type IconName } from './Icon'
 import type { ChosenChat } from './use-chat'
 import type { FolderState } from './use-folder'
+import { useUnfinished } from './use-unfinished'
 
 interface HomeScreenProps {
   folder: FolderState
@@ -17,7 +18,9 @@ interface HomeScreenProps {
   error: string | null
   onPickChat: () => void
   onSignOut: () => void
-  onStart: () => void
+  onStart: (chatId: number) => void
+  /** Goes on with what was not finished, in the group where it was started. */
+  onGoOn: (chatId: number) => void
 }
 
 /** The start of every work: from which folder and to which group. */
@@ -29,10 +32,13 @@ export function HomeScreen({
   onPickChat,
   onSignOut,
   onStart,
+  onGoOn,
 }: HomeScreenProps) {
   const contents = folder?.contents
   const isEmpty = contents ? contents.archives + contents.folders + contents.files === 0 : false
-  const canStart = folder !== null && !isEmpty && Boolean(telegram?.chosen.ready)
+  const chat = telegram?.chosen.ready ?? null
+  const canStart = folder !== null && !isEmpty && chat !== null
+  const unfinished = useUnfinished(folder)
 
   return (
     <DropZone onDrop={drop}>
@@ -55,6 +61,13 @@ export function HomeScreen({
         <ErrorNote error={error} />
         {/* The folder itself has a newer word about the same trouble. */}
         <ErrorNote error={folderError ?? (problem && texts.home.problems[problem])} />
+        {unfinished && (
+          <Unfinished
+            upload={unfinished}
+            isReady={telegram !== null && !telegram.chosen.loading}
+            onGoOn={() => onGoOn(unfinished.chatId)}
+          />
+        )}
         <Pick
           icon="folder"
           label={texts.home.from}
@@ -70,9 +83,14 @@ export function HomeScreen({
         ) : (
           <Pick icon="plane" label={texts.home.to} title={texts.account.connecting} isStatus />
         )}
-        <p className="quiet">{texts.home.safe}</p>
+        <p className="quiet">{unfinished ? texts.home.remembers : texts.home.safe}</p>
         <div className="actions">
-          <button type="button" className="go" disabled={!canStart} onClick={onStart}>
+          <button
+            type="button"
+            className={unfinished ? undefined : 'go'}
+            disabled={!canStart}
+            onClick={() => chat && onStart(chat.id)}
+          >
             {texts.home.start}
           </button>
         </div>
@@ -89,6 +107,29 @@ export function HomeScreen({
         </footer>
       </Glass>
     </DropZone>
+  )
+}
+
+interface UnfinishedProps {
+  upload: UnfinishedUpload
+  isReady: boolean
+  onGoOn: () => void
+}
+
+/** Stands above everything else: this is what the owner has most likely come back for. */
+function Unfinished({ upload, isReady, onGoOn }: UnfinishedProps) {
+  const { chatTitle, fileCount, sentFiles } = upload
+  return (
+    <section className="pane pick" aria-label={texts.home.unfinished}>
+      <div>
+        <span>{texts.home.unfinished}</span>
+        <b>{chatTitle ?? texts.home.unfinishedInGroup}</b>
+        <span>{texts.home.unfinishedFiles(sentFiles, fileCount)}</span>
+      </div>
+      <button type="button" className="go" disabled={!isReady} onClick={onGoOn}>
+        {texts.home.goOn}
+      </button>
+    </section>
   )
 }
 

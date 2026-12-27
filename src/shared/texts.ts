@@ -183,10 +183,22 @@ export const texts = {
     dropFolder: 'Перетягніть сюди папку',
     start: 'Обробити',
     safe: 'Teka розпакує архіви в папку _temp і покаже, що в яку гілку піде. У Telegram на цьому кроці нічого не надсилається.',
+    unfinished: 'Незавершене перенесення',
+    unfinishedInGroup: 'У вашу групу',
+    unfinishedFiles: (sent: number, total: number) => {
+      if (sent === total) return 'Усе вже в Telegram, лишилося перенести його в _done'
+      const left = `Лишилося надіслати ${formatCount(total - sent, FILES)}`
+      return sent === 0 ? left : `${left}, ще ${formatNumber(sent)} уже в Telegram`
+    },
+    goOn: 'Продовжити',
+    remembers:
+      'Teka памʼятає, що вже надіслано, і вдруге цього не пошле. «Обробити» спершу покаже план.',
     problems: {
       ...FOLDER_PROBLEMS,
       'read-only':
         'Teka не може створити в цій папці свої папки _temp і _done. Перевірте, чи можна в неї записувати й чи не лежить там щось інше з такими назвами.',
+      'no-journal':
+        'Teka не може прочитати свій журнал: у ньому записано, що вже надіслано. Без нього файли могли б піти вдруге, тому Teka нічого не починає. Закрийте її й відкрийте знову.',
       failed: 'Не вдалося обробити папку. Спробуйте ще раз.',
     } satisfies Record<WorkProblem, string>,
   },
@@ -211,6 +223,7 @@ export const texts = {
     title: 'Що куди піде',
     inTopics: (files: number, topics: number, size: number) =>
       `${plural(files, ['файл', 'файли', 'файлів'])} у ${formatCount(topics, ['гілці', 'гілках', 'гілках'])}, ${formatSize(size)}`,
+    alreadySent: (count: number) => `${formatNumber(count)} уже в Telegram, удруге не підуть`,
     sourceLabel: { archive: 'архів', folder: 'папка', loose: 'файли без папки' } satisfies Record<
       SourceKind,
       string
@@ -232,6 +245,10 @@ export const texts = {
       'Гілка закрита, тому її файли не підуть. Відкрийте її в Telegram і натисніть «Перевірити ще раз».',
     twinTopics: 'У групі кілька гілок із такою назвою. Допишемо в найстарішу з відкритих.',
     more: (count: number) => `і ще ${formatCount(count, ['рядок', 'рядки', 'рядків'])}`,
+    missingTitle: (count: number) => `Зникло з папки: ${formatNumber(count)}`,
+    missing: 'Минулого разу це було в плані, а тепер його немає на місці. У Telegram не піде.',
+    changedTitle: (count: number) => `Змінилося після відправки: ${formatCount(count, FILES)}`,
+    changed: 'Це вже інша версія, тому вона йде окремо. Стара лишається в гілці.',
     skippedTitle: (count: number) => `Не підуть у Telegram: ${formatCount(count, FILES)}`,
     warningsTitle: (count: number) =>
       formatCount(count, ['попередження', 'попередження', 'попереджень']),
@@ -274,7 +291,7 @@ export const texts = {
     checking: 'Перевіряю групу…',
     pausing: 'Зупиняюся на цьому файлі. Продовжу, коли натиснете «Продовжити».',
     order:
-      'Teka йде знизу вгору, щоб у Telegram гілки стали в цьому самому порядку. Не закривайте її до кінця.',
+      'Teka йде знизу вгору, щоб у Telegram гілки стали в цьому самому порядку. Якщо її закрити, наступного разу вона продовжить з цього місця.',
     waits: {
       flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
       'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
@@ -284,7 +301,7 @@ export const texts = {
     closing: {
       question: 'Перенесення ще триває',
       detail:
-        'Якщо закрити Teka зараз, решта файлів не піде в Telegram. Те, що перенесено не до кінця, лишиться у вашій папці.',
+        'Якщо закрити Teka зараз, решта файлів поки не піде. Teka запамʼятає це місце: відкрийте її знову й натисніть «Продовжити».',
       keep: 'Продовжити перенесення',
       close: 'Закрити і зупинити',
     },
@@ -310,8 +327,8 @@ export const texts = {
     signIn: 'Увійти в Telegram',
     more: 'Перенести ще',
     toStart: 'До початку',
-    resend:
-      'Якщо повернутися до початку й знову натиснути «Обробити», усе з того, що лишилося на місці, надішлеться вдруге.',
+    remembers:
+      'Teka памʼятає, що вже надіслано. Наступного разу з того, що лишилося на місці, піде лише решта.',
     failedTitle: (count: number) => `Не надіслано: ${formatCount(count, FILES)}`,
     withoutPreviewTitle: (count: number) =>
       `Без превʼю: ${formatCount(count, ['фото', 'фото', 'фото'])}`,

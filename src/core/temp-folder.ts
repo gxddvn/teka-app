@@ -168,7 +168,8 @@ async function putInPlace(part: string, target: string, file: ArchivedFile): Pro
   await utimes(part, time, time)
   await rename(part, target)
   const { size, mtimeMs } = await stat(target)
-  return { path: file.path, diskPath: target, size, modifiedAt: mtimeMs }
+  const { path, crc32 } = file
+  return { path, diskPath: target, size, modifiedAt: mtimeMs, crc32 }
 }
 
 async function removeUnpacked({ path: root, files }: UnpackedFolder): Promise<void> {

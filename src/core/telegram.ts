@@ -27,6 +27,8 @@ export interface TelegramTopic {
   isClosed: boolean
   /** Milliseconds, as in `Date.now()`. */
   createdAt: number
+  /** The newest message at the moment of the answer. Later messages have greater numbers. */
+  lastMessageId: number
 }
 
 /** The bytes of one file, read from the start to the end. */
@@ -78,10 +80,13 @@ export interface OutgoingMessage {
 /** A message that is already in the topic, for finding out what arrived before a crash. */
 export interface TopicMessage {
   id: number
+  /** This account has sent it. */
+  isMine: boolean
   content:
     | { kind: 'text'; text: string }
     | { kind: 'photo' }
-    | { kind: 'video' | 'document'; name: string | null; size: number }
+    /** Everything that keeps its bytes: a document, and also a video that plays in the chat. */
+    | { kind: 'file'; name: string | null; size: number }
     | { kind: 'other' }
 }
 
@@ -105,14 +110,16 @@ export interface Telegram {
   /** Fresh data about one chat; null when the account is not in it any more. */
   getChat(chatId: number, options?: CallOptions): Promise<TelegramChat | null>
   listTopics(chatId: number, options?: CallOptions): Promise<TelegramTopic[]>
+  /** Fresh data about one topic; null when it was deleted. */
+  getTopic(chatId: number, topicId: number, options?: CallOptions): Promise<TelegramTopic | null>
   createTopic(chatId: number, title: string, options?: CallOptions): Promise<TelegramTopic>
   upload(file: FileContent, options?: UploadOptions): Promise<UploadedFile>
   send(message: OutgoingMessage, options?: CallOptions): Promise<{ messageId: number }>
-  /** The latest messages of the topic, the newest first. */
-  topicHistory(
+  /** The messages that came to the topic right after the given one, the oldest first; up to 100. */
+  messagesAfter(
     chatId: number,
     topicId: number,
-    limit: number,
+    messageId: number,
     options?: CallOptions,
   ): Promise<TopicMessage[]>
 }

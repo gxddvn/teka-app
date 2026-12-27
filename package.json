@@ -14,6 +14,7 @@
   "scripts": {
     "dev": "install-electron && electron-vite dev",
     "dev:demo": "TEKA_DEMO=1 pnpm dev",
+    "probe": "TEKA_PROBE=1 pnpm dev",
     "build": "electron-vite build",
     "app": "install-electron && pnpm build && electron-builder --mac --publish never",
     "check": "pnpm run \"/^(format:check|lint|typecheck:.+|test)$/\"",
@@ -22,6 +23,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "test:crash": "vitest run --config vitest.crash.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
