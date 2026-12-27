@@ -1,5 +1,5 @@
-import { closeSync, mkdirSync, openSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /**
@@ -84,6 +84,51 @@ export const MIGRATIONS: readonly string[] = [
     primary key (upload_id, chat_topic_id)
   ) strict, without rowid;
   `,
+
+  // TEKA-040 and TEKA-041. Only adds: a file of the first version keeps every row as it was.
+  `
+  -- The content that the message carries; null when it was sent by the first version.
+  alter table message add column sha256 text;
+
+  -- 1: the owner wants the file in Telegram once more, though it is there already.
+  alter table file add column is_again integer not null default 0 check (is_again in (0, 1));
+
+  -- A file over the limit of Telegram goes in pieces, one message each. Number 0 is the note that
+  -- stands over them. The main row of such a file in the table above is «done» after the last one.
+  create table piece (
+    file_id integer not null references file on delete cascade,
+    number integer not null,
+    size integer not null,
+    status text not null check (status in ('waiting', 'sending', 'done', 'failed')),
+    random_id text not null,
+    after_id integer,
+    message_id integer,
+    sha256 text,
+    primary key (file_id, number)
+  ) strict, without rowid;
+
+  -- What is in the groups, whatever became of the folder it came from. Another copy of the folder
+  -- is known by it.
+  create table delivered (
+    id integer primary key,
+    chat_id integer not null,
+    chat_topic_id integer not null,
+    -- Folders under the topic and the name, as the owner sees them there.
+    path text not null,
+    size integer not null
+  ) strict;
+  create index delivered_by_path on delivered (chat_id, path, size);
+
+  -- The messages with the content; more than one only for a file that went in pieces.
+  create table delivered_part (
+    delivered_id integer not null references delivered on delete cascade,
+    number integer not null,
+    size integer not null,
+    sha256 text not null,
+    message_id integer not null,
+    primary key (delivered_id, number)
+  ) strict, without rowid;
+  `,
 ]
 
 /** The file was written by a newer Teka, and this one would only spoil it. */
@@ -99,11 +144,21 @@ export function openStateDb(file: string, migrations = MIGRATIONS): DatabaseSync
   mkdirSync(dirname(file), { recursive: true })
   // Names of family files are nobody's business; SQLite gives its other files the same rights.
   closeSync(openSync(file, 'a', 0o600))
-  return setUpStateDb(new DatabaseSync(file), migrations)
+  return setUpStateDb(new DatabaseSync(file), migrations, (db, version) => {
+    const name = basename(file, '.db')
+    keepCopy(db, join(dirname(file), `${name}.v${String(version)}.db`))
+  })
 }
 
-/** Closes the database when it cannot be used. */
-export function setUpStateDb(db: DatabaseSync, migrations = MIGRATIONS): DatabaseSync {
+/**
+ * Closes the database when it cannot be used. `beforeChange` is called with the old version before
+ * the first migration of a file that already holds something.
+ */
+export function setUpStateDb(
+  db: DatabaseSync,
+  migrations = MIGRATIONS,
+  beforeChange?: (db: DatabaseSync, version: number) => void,
+): DatabaseSync {
   try {
     // A change has to be on the disk itself, not in its cache, before a message goes out.
     db.exec(`
@@ -113,7 +168,7 @@ export function setUpStateDb(db: DatabaseSync, migrations = MIGRATIONS): Databas
       pragma checkpoint_fullfsync = on;
       pragma foreign_keys = on;
     `)
-    migrate(db, migrations)
+    migrate(db, migrations, beforeChange)
     return db
   } catch (error) {
     db.close()
@@ -121,9 +176,32 @@ export function setUpStateDb(db: DatabaseSync, migrations = MIGRATIONS): Databas
   }
 }
 
-function migrate(db: DatabaseSync, migrations: readonly string[]): void {
+/**
+ * A whole copy of the state next to it, for an owner who goes back to an earlier Teka: that one does
+ * not open a newer file. Without the copy nothing is changed.
+ */
+function keepCopy(db: DatabaseSync, copy: string): void {
+  const draft = `${copy}.tmp`
+  rmSync(draft, { force: true })
+  const handle = openSync(draft, 'a', 0o600)
+  try {
+    // Takes what is still in the journal of the database too.
+    db.prepare('vacuum into ?').run(draft)
+    fsyncSync(handle)
+  } finally {
+    closeSync(handle)
+  }
+  renameSync(draft, copy)
+}
+
+function migrate(
+  db: DatabaseSync,
+  migrations: readonly string[],
+  beforeChange?: (db: DatabaseSync, version: number) => void,
+): void {
   const version = Number(db.prepare('pragma user_version').get()?.['user_version'])
   if (version > migrations.length) throw new NewerStateError(version)
+  if (version > 0 && version < migrations.length) beforeChange?.(db, version)
   for (const [index, migration] of migrations.entries()) {
     if (index < version) continue
     inTransaction(db, () => {
