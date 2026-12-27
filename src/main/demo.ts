@@ -5,6 +5,7 @@ import { FloodWaitError } from '../core/telegram'
 import { FakeAccount } from '../testing/fake-account'
 import type { FakeTelegram } from '../testing/fake-telegram'
 import { openTelegramOnDisk } from '../testing/telegram-on-disk'
+import { stayInBackground } from './background'
 import type { Connect } from './telegram/connection'
 
 /** How long the made-up phone takes to scan the code. */
@@ -25,6 +26,7 @@ export function startDemo(): Demo {
   const dataFolder = join(app.getPath('temp'), 'teka-demo')
   app.setPath('userData', dataFolder)
   app.commandLine.appendSwitch('use-mock-keychain')
+  if (process.env['TEKA_HIDDEN']) stayInBackground()
 
   mkdirSync(dataFolder, { recursive: true })
   // Like the real one, it remembers what was sent, so an upload can go on after a restart.
