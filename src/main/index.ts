@@ -1,3 +1,4 @@
+import { launch } from './launch'
 import { existsSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -73,12 +74,10 @@ app.on('activate', () => {
 })
 
 // `pnpm dev:demo`: the whole app with a made-up Telegram. Not a part of the built app.
-const demo =
-  import.meta.env.DEV && process.env['TEKA_DEMO'] ? (await import('./demo')).startDemo() : null
+const demo = import.meta.env.DEV && launch.isDemo ? (await import('./demo')).startDemo() : null
 
 // `pnpm probe`: a few test messages to the real Telegram. Not a part of the built app either.
-const probe =
-  import.meta.env.DEV && process.env['TEKA_PROBE'] ? (await import('./probe')).startProbe : null
+const probe = import.meta.env.DEV && launch.isProbe ? (await import('./probe')).startProbe : null
 
 // Two copies would clear up each other's unpacked files.
 if (!app.requestSingleInstanceLock()) app.exit()

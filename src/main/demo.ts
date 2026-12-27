@@ -1,11 +1,9 @@
-import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { FloodWaitError } from '../core/telegram'
 import { FakeAccount } from '../testing/fake-account'
 import type { FakeTelegram } from '../testing/fake-telegram'
 import { openTelegramOnDisk } from '../testing/telegram-on-disk'
-import { stayInBackground } from './background'
 import type { Connect } from './telegram/connection'
 
 /** How long the made-up phone takes to scan the code. */
@@ -20,17 +18,11 @@ export interface Demo {
 
 /**
  * Replaces Telegram with a fake one, to look at the screens without an account.
- * Keeps its data apart from the real app and does not touch the Keychain.
+ * `launch.ts` has already put its data apart from the real app and away from the Keychain.
  */
 export function startDemo(): Demo {
-  const dataFolder = join(app.getPath('temp'), 'teka-demo')
-  app.setPath('userData', dataFolder)
-  app.commandLine.appendSwitch('use-mock-keychain')
-  if (process.env['TEKA_HIDDEN']) stayInBackground()
-
-  mkdirSync(dataFolder, { recursive: true })
   // Like the real one, it remembers what was sent, so an upload can go on after a restart.
-  const { telegram, isNew } = openTelegramOnDisk(join(dataFolder, 'telegram.json'), {
+  const { telegram, isNew } = openTelegramOnDisk(join(app.getPath('userData'), 'telegram.json'), {
     latencyMs: 300,
     bytesPerSecond: 3_000_000,
   })

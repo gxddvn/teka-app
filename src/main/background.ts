@@ -1,10 +1,9 @@
 import { app, BrowserWindow, dialog, Notification, shell } from 'electron'
 
 /**
- * `TEKA_DEMO=1 TEKA_HIDDEN=1`: the demo for automatic checks, which nobody should see. The app has
- * no icon in the Dock, and nothing of it comes to the screen: no window, dialog, notification or
- * Finder. The page is still drawn, so it can be looked at through the debugging port. Only `demo.ts`
- * loads this, so the built app does not have it.
+ * For automatic checks, which nobody should see; `launch-mode.ts` decides when. The app has no icon
+ * in the Dock, and nothing of it comes to the screen: no window, dialog, notification or Finder.
+ * The page is still drawn, so it can be looked at through the debugging port.
  */
 export function stayInBackground(): void {
   app.setActivationPolicy('accessory')
