@@ -3,9 +3,10 @@ import { symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { expect, test } from 'vitest'
-import { forbid, isWindows } from '../testing/access'
+import { forbid } from '../testing/access'
 import { FakeCloud } from '../testing/fake-cloud'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { scanFolder } from './scan'
 
 const paths = (items: { path: string[] }[]) => items.map((item) => item.path.join('/'))
@@ -138,7 +139,8 @@ test('10 000 files are scanned without blocking the process', { timeout: 60_000 
 test('marks files whose bytes are only in the cloud, and asks about nothing else', async () => {
   const root = await makeTempDir()
   await writeTree(root, {
-    'А/тут.jpg': 'x',
+    // Smaller ones lie in the list of files itself on a Windows disk, and take no place there too.
+    'А/тут.jpg': 'x'.repeat(5000),
     'А/там.jpg': 'xyz',
     'А/порожній.txt': '',
     'Б.zip': 'zip',
@@ -154,7 +156,7 @@ test('marks files whose bytes are only in the cloud, and asks about nothing else
   expect(files.map(({ path, size, isInCloud }) => [path.at(-1), size, isInCloud])).toEqual([
     ['порожній.txt', 0, undefined],
     ['там.jpg', 3, true],
-    ['тут.jpg', 1, undefined],
+    ['тут.jpg', 5000, undefined],
   ])
   expect(archives).toMatchObject([{ isInCloud: true }])
   expect(cloud.asked).toEqual([])

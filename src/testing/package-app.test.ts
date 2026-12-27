@@ -3,7 +3,7 @@ import { chmod } from 'node:fs/promises'
 import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test as testOnAny } from 'vitest'
-import { isWindows } from './access'
+import { isWindows } from './windows'
 import { makeTempDir, writeTree } from './temp-dir'
 
 const SCRIPT = join(import.meta.dirname, '../../scripts/package-app.ts')

@@ -1,8 +1,9 @@
-import { open } from 'node:fs/promises'
+import { open, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { forbid } from '../testing/access'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
+import { allowHoles } from '../testing/windows'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec, type ZipOptions } from '../testing/zip-builder'
 import { listArchive } from './zip'
 
@@ -128,7 +129,9 @@ test('a Mac archive that hides entries past 65 535 is not trusted', async () => 
 
 test('a Mac archive past 4 GB without ZIP64 is not trusted', async () => {
   const path = join(await makeTempDir(), 'big.zip')
-  const file = await open(path, 'w')
+  await writeFile(path, '')
+  await allowHoles(path)
+  const file = await open(path, 'r+')
   // A hole of 4 GB in front: the file takes no real space, but the 32-bit offset wraps around.
   await file.write(buildZip([{ name: 'a.txt' }]), 0, null, 2 ** 32)
   await file.close()

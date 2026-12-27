@@ -10,7 +10,7 @@ import { FakeTelegram } from '../testing/fake-telegram'
 import { buildMovie } from '../testing/movie'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
-import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
+import { listTree, makeTempDir, pathIn, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { DoneFolder } from './done-folder'
 import { plannedTopics } from './plan'
@@ -653,7 +653,7 @@ describe('the next file', () => {
       return send(message, options)
     }
     const download = vi.spyOn(cloud, 'download').mockImplementation(async (path) => {
-      steps.push(path.slice(root.length + 1))
+      steps.push(pathIn(root, path))
       await cloud.bring(path)
     })
     await expect(upload()).resolves.toMatchObject({ sentFiles: 4 })
@@ -923,7 +923,7 @@ describe('files that are only in iCloud', () => {
     const seen: string[][] = []
     const send = telegram.send.bind(telegram)
     telegram.send = (...args) => {
-      seen.push(cloud.asked.map((path) => path.slice(root.length + 1)))
+      seen.push(cloud.asked.map((path) => pathIn(root, path)))
       return send(...args)
     }
     await expect(upload()).resolves.toMatchObject({ sentFiles: 3, failed: [] })

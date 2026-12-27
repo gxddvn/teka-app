@@ -29,13 +29,17 @@ export async function writeTree(
   }
 }
 
+/** The path inside the folder, with `/` on every system. */
+export function pathIn(root: string, path: string): string {
+  return relative(root, path).split(sep).join('/')
+}
+
 /** Paths of all files under the folder, sorted, with `/` on every system. */
 export async function listTree(root: string): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true, recursive: true })
   return entries
     .filter((entry) => entry.isFile())
-    .map((entry) => relative(root, join(entry.parentPath, entry.name)))
-    .map((path) => path.split(sep).join('/').normalize('NFC'))
+    .map((entry) => pathIn(root, join(entry.parentPath, entry.name)).normalize('NFC'))
     .sort()
 }
 

@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test } from 'vitest'
-import { isWindows } from '../testing/access'
+import { isWindows } from '../testing/windows'
 import { makeTempDir } from '../testing/temp-dir'
 import { joinCommand, nameParts, partSizes } from './file-parts'
 

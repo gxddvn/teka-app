@@ -1,7 +1,7 @@
 import { truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { isWindows } from '../testing/access'
+import { isWindows } from '../testing/windows'
 import { makeTempDir } from '../testing/temp-dir'
 import { macCloudFiles, type RunProgram } from './cloud-files'
 

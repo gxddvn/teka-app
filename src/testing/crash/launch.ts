@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { build } from 'vite'
 import type { Language } from '../../shared/language'
-import { isWindows } from '../access'
+import { isWindows } from '../windows'
 import type { FakeOptions } from '../fake-telegram'
 
 export interface LaunchOptions extends Pick<FakeOptions, 'forgetsNumbers' | 'hidesHistory'> {
