@@ -1,130 +1,122 @@
-# Teka
+<p align="center">
+  <img src="docs/images/logo.png" width="128" height="128" alt="">
+</p>
 
-Апка для Mac, яка переносить папку з файлами у вашу групу Telegram: кожна папка стає гілкою (темою), файли лягають усередину. Оброблене Teka складає в `_done`, тож видно, що вже в Telegram, а що ще ні. Зроблена для себе й сім'ї.
+<h1 align="center">Teka</h1>
 
-Файли Teka не видаляє ніколи.
+<p align="center">
+  A Mac app that moves a folder of files into your own Telegram group, one topic per folder.
+</p>
 
-## Встановлення
+<p align="center">
+  <b>English</b> · <a href="README.uk.md">Українська</a>
+</p>
 
-Потрібен Mac з Apple Silicon (M1 або новіший) і macOS 13 або новіша.
+<p align="center">
+  <img src="docs/images/en/moving.webp" width="820" alt="Teka is moving folders to Telegram: 17 of 37 files are there">
+</p>
 
-1. Відкрийте `Teka-<версія>.dmg` і перетягніть Teka на «Програми» (Applications).
-2. Відкрийте Teka з «Програм» подвійним кліком. macOS скаже «Teka» не відкрито (Not Opened), бо апка не має платного сертифіката Apple. Натисніть «Готово» (Done), а не «Перемістити в Смітник».
-3. Меню Apple → «Системні параметри» → «Приватність і безпека» (System Settings → Privacy & Security), прокрутіть донизу до «Безпека».
-4. Натисніть «Все одно відкрити» (Open Anyway) і підтвердіть паролем цього Mac. Кнопка є приблизно годину після кроку 2; якщо її немає, повторіть крок 2.
+Every folder becomes a topic, and its files go inside. What is in Telegram already moves to a folder called `_done`, so you always see what is left. **Teka never deletes your files.**
 
-Далі Teka відкривається звичайним подвійним кліком. Те саме Apple описує в себе: [Відкриття програми для Mac від невідомого розробника](https://support.apple.com/uk-ua/guide/mac-help/mh40616/mac). Дозволяйте так лише файл, отриманий від людини, якій довіряєте.
+## How it works
 
-**Після оновлення.** Без сертифіката підпис у кожної збірки свій, тому macOS вважає її іншою програмою. Вона може знову попросити кроки 2–4, а також пароль Mac для «Teka Safe Storage»: цим ключем зашифровано вхід у Telegram. Введіть пароль і натисніть «Завжди дозволяти» (Always Allow). Як цього позбутися на своєму Mac, описано в розділі [«Постійний підпис»](#постійний-підпис).
+| 1. Choose | 2. Look at the plan | 3. Move |
+| --- | --- | --- |
+| ![The first screen: a folder and a group](docs/images/en/start.webp) | ![The plan: which files go where](docs/images/en/plan.webp) | ![The report: everything is in Telegram](docs/images/en/report.webp) |
+| A folder on your Mac and your group in Telegram. **Prepare** unpacks the ZIPs. | What goes to which topic. Nothing has been sent yet. | You can pause, cancel or close Teka. It goes on from the same place later. |
 
-## Перший запуск
+## Installation
 
-1. **Група.** У Telegram створіть свою групу й увімкніть у ній теми: відкрийте групу → «Змінити» → «Теми». Чужі групи й канали Teka не приймає.
-2. **Ключ.** Teka попросить `api_id` та `api_hash`. Їх беруть один раз і безкоштовно на [my.telegram.org](https://my.telegram.org/apps): увійдіть за номером телефону, створіть застосунок (App title — `Teka`, Short name — `tekaapp`, Platform — Desktop) і скопіюйте обидва значення у вікно Teka.
-3. **Вхід.** Відскануйте QR-код телефоном: Telegram → Налаштування → Пристрої → Підключити пристрій. Якщо є двоетапна перевірка, Teka спитає пароль.
-4. **Папка.** Виберіть папку й групу та натисніть «Обробити». Teka розпакує архіви й покаже план; у Telegram ще нічого не йде.
-5. **«Перенести»** надсилає те, що в плані. Можна поставити паузу, скасувати чи закрити апку: наступного разу вона продовжить із того самого місця, а те, що вже в Telegram, удруге не надсилатиме. Файл, який ви тим часом змінили або перейменували, для неї новий; тоді вона спершу знову покаже план.
+You need a Mac with Apple silicon (M1 or later) and macOS 13 or later.
 
-Перші рази візьміть невелику папку або її копію.
+1. Open `Teka-<version>.dmg` and drag Teka onto **Applications**.
+2. Open Teka from Applications with a double click. macOS will say **“Teka” Not Opened**, because the app has no paid Apple certificate. Press **Done**, not **Move to Trash**.
+3. Open the Apple menu → **System Settings** → **Privacy & Security** and scroll down to **Security**.
+4. Press **Open Anyway** and confirm with the password of this Mac. The button stays for about an hour after step 2; if it is not there, repeat step 2.
 
-Ключ, вхід і журнал лежать лише на цьому Mac, ключ і вхід — зашифровані. Свого сервера в Teka немає. Нікому не надсилайте `api_hash` і QR-код.
+From then on Teka opens with an ordinary double click. Apple describes the same steps in [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac). Do this only with a file from someone you trust.
 
-## Правила папок
+**After an update** macOS may take the new version for another app. It may ask for steps 2–4 again, and for the password of your Mac for “Teka Safe Storage”: this key encrypts your Telegram sign-in. Enter the password and press **Always Allow**.
+
+## First launch
+
+1. **Group.** Create your own group in Telegram and turn on topics in it: open the group → **Edit** → **Topics**. Teka does not accept channels or groups created by others.
+2. **Key.** Teka asks for `api_id` and `api_hash`. You get them once, for free, at [my.telegram.org](https://my.telegram.org/apps): sign in with your phone number, create an application (App title `Teka`, Short name `tekaapp`, Platform Desktop) and copy both values into Teka.
+3. **Sign-in.** Scan the QR code with your phone: Telegram → **Settings** → **Devices** → **Link Desktop Device**. If you use two-step verification, Teka asks for the password.
+4. **Folder.** Choose a folder and the group, then press **Prepare**. Teka unpacks the archives and shows the plan.
+5. **Move** sends what is in the plan. If you change or rename a file in the meantime, it is a new file for Teka, and it shows the plan again first.
+
+Start with a small folder or a copy of one.
+
+The key, the sign-in and the record of what was sent stay on this Mac; the key and the sign-in are encrypted. Teka has no server of its own. Never send anyone your `api_hash` or the QR code.
+
+The language of the window changes in its top right corner at any time.
+
+## How folders become topics
 
 ```text
-Мій архів/               ← цю папку вибираєте
-├── Фото/                → гілка «Фото»
+My Archive/              ← you choose this folder
+├── Photos/              → topic “Photos”
 │   ├── 1.jpg
-│   └── 2020/            → у тій самій гілці, під підписом «📁 2020»
-├── Сім'я.zip            → гілки з папок усередині архіву
-├── лист.pdf             → гілка «Мій архів»
-├── _temp/               ← сюди Teka розпаковує ZIP, потім прибирає за собою
-└── _done/               ← сюди переїжджає те, що вже в Telegram
+│   └── 2020/            → the same topic, under the caption “📁 2020”
+├── Family.zip           → topics from the folders inside the archive
+├── letter.pdf           → topic “My Archive”
+├── _temp/               ← Teka unpacks ZIPs here and cleans up after itself
+└── _done/               ← what is in Telegram already moves here
 ```
 
-- Гілка з такою самою назвою вже є в групі — файли підуть у неї.
-- Однакові назви в різних архівах не змішуються: друга гілка зветься «Фото (Сім'я)».
-- Фото йде двічі: картинкою для перегляду й оригіналом-файлом. Відео грає просто в чаті. Решта — файлами.
-- Папка чи архів переїжджає в `_done` лише тоді, коли в Telegram усі файли звідти, крім порожніх. Якщо щось не пройшло, вона лишається на місці, а причину видно у звіті.
+- If the group has a topic with the same name, the files go there.
+- Equal names from different archives are not mixed: the second topic is called “Photos (Family)”.
+- A photo goes twice: as a picture to look at and as the original file. MP4 and MOV videos play right in the chat. Everything else goes as files.
+- A folder or an archive moves to `_done` only when all its files are in Telegram, except empty ones. If something did not go, it stays in its place, and the report says why.
 
-## Великі файли
+## What is in Telegram already
 
-Файл понад ліміт Telegram іде частинами до 2 ГБ: `відео.mov.001`, `відео.mov.002` і так далі. Над ними Teka пише назву файла, скільки частин і як їх зібрати. Сама Teka для цього не потрібна:
+Teka remembers what it has sent, on this Mac and for each group separately. A copy of a folder, even on another disk, does not go twice: the plan shows how many files are in Telegram already, and **Move** only puts them into `_done`.
 
-1. Завантажте всі частини в одну папку.
-2. Відкрийте «Термінал», напишіть `cd` і пробіл, перетягніть туди цю папку й натисніть Enter.
-3. Вставте рядок із повідомлення й натисніть Enter. Наприклад:
+- A file counts as the same only when the group, the topic, the path in it and the whole content match, and the message is still there. When in doubt, Teka sends it again.
+- The same photo in two different folders goes to both topics.
+- If you delete a message or a topic in Telegram, the file goes again.
+- To send everything once more, tick “Send again what is already in Telegram too” in the plan.
+- Files without a folder go to a topic named after the chosen folder, so in a copy with another name they are new.
+
+## Large files
+
+A file above Telegram’s limit goes in parts of up to 2 GB: `video.mov.001`, `video.mov.002` and so on. Above them Teka writes the name of the file, the number of parts and how to join them. You do not need Teka for that:
+
+1. Download all the parts into one folder.
+2. Open **Terminal**, type `cd` and a space, drag the folder there and press Enter.
+3. Paste the line from the message and press Enter. For example:
 
 ```bash
-cat 'відео.mov'.[0-9][0-9][0-9] > 'відео.mov'
+cat 'video.mov'.[0-9][0-9][0-9] > 'video.mov'
 ```
 
-Вийде той самий файл, байт у байт. Частини після цього можна видалити.
+You get the same file, byte for byte. After that you can delete the parts.
 
-## Що вже в Telegram
+## Files that are only in iCloud
 
-Teka пам'ятає, що надіслала, на цьому Mac і для кожної групи окремо. Копія папки, навіть на іншому диску, вдруге не йде: план покаже, скільки файлів уже в Telegram, а «Перенести» просто перекладе їх у `_done`.
+A Mac with **Optimize Mac Storage** turned on keeps some files only in iCloud. The plan says how many there are and how much space they will take. Teka downloads archives while it prepares the folder, and the rest one by one, when it gets to each file.
 
-- Файл вважається тим самим, лише коли збігаються група, гілка, шлях у ній і весь вміст, а повідомлення досі на місці. За найменшого сумніву Teka надсилає його ще раз.
-- Однакове фото у двох різних папках іде в обидві гілки.
-- Видалили повідомлення чи гілку в Telegram — файл піде знову.
-- Хочете надіслати все ще раз — поставте галочку «Надіслати ще раз і те, що вже в Telegram» у плані.
-- Файли без папки йдуть у гілку з назвою самої папки, тож у копії з іншою назвою вони нові.
-- Надіслане до цього оновлення (кінець грудня 2026) Teka в копіях не впізнає: раніше вона не запам'ятовувала вміст.
+- What has been downloaded stays on your Mac: Teka removes nothing.
+- If iCloud does not give a file, it is in the report with the reason. The rest goes on, and the folder stays in its place.
+- Teka does not compare such a file with what has been sent, because it would have to download it first. In a copy of a folder it goes again.
 
-## Файли лише в iCloud
+## Limits
 
-Мак з увімкненою «Оптимізацією сховища» лишає частину файлів тільки в iCloud. План каже, скільки таких і скільки місця вони займуть. Архіви Teka завантажує під час «Обробити», решту — по черзі, коли доходить до кожного файла.
+- Telegram does not take a file above about 2 GB (4 GB with Telegram Premium) as a whole, so it goes [in parts](#large-files). A video in parts does not play in the chat.
+- Telegram does not take empty files either. Teka names them in the plan and still moves their folder to `_done` when the rest is in Telegram.
+- Only ZIP archives are unpacked. RAR and 7z go to Telegram as ordinary files. Unpack a ZIP with a password yourself in Finder.
+- Your Mac does not fall asleep while Teka works, but a closed MacBook lid still puts it to sleep. After that Teka goes on.
+- Telegram limits the speed and sometimes asks Teka to wait. It waits by itself and shows for how long. It also waits at least a second between messages, so that Telegram does not take it for spam. The time left is approximate.
+- Teka is not an official Telegram app. Telegram may restrict an account for spam, so Teka works only with your own groups and does not hurry.
 
-- Завантажене лишається на Маку: Teka нічого не прибирає.
-- iCloud не віддав файл — він буде у звіті з причиною, решта піде далі, а папка залишиться на місці.
-- Такий файл Teka не звіряє з уже надісланим, бо для цього його треба завантажити. У копії папки він піде ще раз.
+## If something goes wrong
 
-## Обмеження
+- **Log.** At the bottom of the first screen there is **Log**: what Teka did and when, without names of files, passwords or keys. It lies in `~/Library/Application Support/Teka/logs` and is not sent anywhere.
+- **Sign out** with the button in Teka or in Telegram: **Settings** → **Devices**.
+- **Going back to an older Teka.** It cannot read the newer record of what was sent, so it will not start anything. If `state.v1.db` lies next to `state.db` in `~/Library/Application Support/Teka`, it is a copy made before the update. Close Teka, move `state.db` to another folder together with `state.db-wal` and `state.db-shm` if they are there (all at once, or the record breaks), then rename the copy to `state.db`. It knows nothing about what was sent after the update.
 
-- Файл, більший приблизно за 2 ГБ (з Telegram Premium — за 4 ГБ), Telegram цілим не приймає. Teka надсилає його частинами, див. [Великі файли](#великі-файли). Відео з частин у чаті не грає.
-- Порожніх файлів Telegram теж не приймає. Teka назве їх у плані, а папку з ними перенесе в `_done`, коли решта вже в Telegram: губити там нічого.
-- Розпаковуються лише ZIP. RAR і 7z підуть у Telegram як звичайні файли.
-- Під час роботи Mac сам не засинає, але закрита кришка MacBook усе одно його присипляє. Після пробудження Teka продовжить.
-- Telegram обмежує швидкість і час від часу просить зачекати. Teka чекає сама й показує скільки.
-- Між повідомленнями Teka завжди чекає щонайменше секунду, щоб Telegram не прийняв її за спам. Поки чекає, вона вже вантажить наступний файл. Швидкість і час до кінця видно у вікні, час приблизний.
-- Teka — неофіційна програма. За спам Telegram може обмежити акаунт, тому вона працює лише з вашими групами й не поспішає.
+## Development
 
-## Якщо щось пішло не так
-
-Повертаєтеся до старішої Teka? Нового журналу надісланого вона не прочитає й нічого не почне. Поруч із `state.db` у `~/Library/Application Support/Teka` лежить копія, зроблена перед оновленням, `state.v1.db`. Щоб повернутися до неї: закрийте Teka, перенесіть в іншу папку `state.db` і, якщо вони є, `state.db-wal` та `state.db-shm` (усі разом, інакше журнал зіпсується), а тоді назвіть копію `state.db`. Про надіслане після оновлення вона не знає.
-
-Унизу першого екрана є «Журнал»: що й коли робила Teka, без назв файлів, паролів і ключів. Лежить у `~/Library/Application Support/Teka/logs` і нікуди не надсилається. Завершити вхід можна кнопкою «Вийти» або в Telegram: Налаштування → Пристрої.
-
-## Розробка
-
-Потрібні Node (22.22.2 або новіша) і pnpm. Для `pnpm app` ще Xcode 26 або новіший: іконка у форматі Icon Composer.
-
-```bash
-pnpm install
-pnpm dev:demo   # вигаданий Telegram: без акаунта й мережі, пароль 1234
-pnpm check      # формат, ESLint, типи, тести
-```
-
-| Команда | Що робить |
-|---|---|
-| `pnpm dev` | вікно зі **справжнім** Telegram, зміни видно одразу |
-| `TEKA_HIDDEN=1 pnpm dev` | демо без вікна на екрані й з окремими даними, для автоматичних перевірок; у сесіях Claude вмикається само |
-| `pnpm test:crash` | вбиває апку на кожному кроці й перевіряє, що нічого не зникло й не подвоїлося |
-| `pnpm app` | збирає `release/mac-arm64/Teka.app` і `release/Teka-<версія>.dmg` |
-
-`src/core` — логіка без Electron і мережі, `src/main` — система й Telegram, `src/preload` — місток, `src/renderer` — вікно, `src/shared` — тексти й канали, `src/testing` — вигаданий Telegram для тестів. Правила роботи з кодом — у [CLAUDE.md](CLAUDE.md).
-
-### Постійний підпис
-
-Щоб macOS не питала пароль після кожної нової збірки, підписуйте їх одним безкоштовним сертифікатом Apple Development. `pnpm app` бере його з Keychain сам; якщо сертифіката немає, підпис буде локальний, як раніше.
-
-1. Xcode → Settings → Accounts → «+» → Apple Account, увійдіть зі своїм Apple ID.
-2. Виберіть Personal Team → Manage Certificates… → «+» → Apple Development.
-3. Запустіть `pnpm app`. macOS спитає, чи можна `codesign` узяти ключ: введіть пароль Mac і натисніть «Завжди дозволяти».
-4. Перша збірка з новим підписом ще раз попросить пароль для «Teka Safe Storage». Знову «Завжди дозволяти», і далі вона питати не має.
-
-- Сертифікат діє рік. Потім повторіть крок 2.
-- Ім'я або пошту з Apple ID видно в підписі кожному, хто отримає апку чи `.dmg`. Ключ лишається у вашому Keychain.
-- На чужому Mac перше відкриття таке саме, через «Все одно відкрити».
-- Сертифікатів кілька — вкажіть потрібний: `TEKA_CERTIFICATE=пошта pnpm app`.
+How to run, check and build Teka: [docs/development.md](docs/development.md). Changes by version: [CHANGELOG.md](CHANGELOG.md). License: [MIT](LICENSE).
