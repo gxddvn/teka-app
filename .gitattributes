@@ -1,0 +1,3 @@
+# The same bytes on every system: Prettier and the tests compare them.
+* text=auto eol=lf
+*.webp binary
