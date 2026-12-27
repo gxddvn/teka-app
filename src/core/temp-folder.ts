@@ -1,5 +1,6 @@
 import { lstat, mkdir, readdir, rename, rm, rmdir, stat, unlink, utimes } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { whenFree } from './held-files'
 import { isSystemJunk, TEMP_FOLDER } from './names'
 import { cleanTitle } from './topic-title'
 import type {
@@ -165,7 +166,7 @@ async function putInPlace(part: string, target: string, file: ArchivedFile): Pro
   if (await exists(target)) throw new Error('The disk takes two different names for the same one')
   const time = new Date(file.modifiedAt)
   await utimes(part, time, time)
-  await rename(part, target)
+  await whenFree(() => rename(part, target))
   const { size, mtimeMs } = await stat(target)
   const { path, crc32 } = file
   return { path, diskPath: target, size, modifiedAt: mtimeMs, crc32 }
@@ -186,10 +187,12 @@ async function removeUnpacked({ path: root, files }: UnpackedFolder): Promise<vo
     if (isOurs && (await isFolder(folder))) real.add(folder)
   }
 
-  if (real.has(root)) await rm(join(root, PART_NAME), { force: true })
+  if (real.has(root)) await whenFree(() => rm(join(root, PART_NAME), { force: true }))
   for (const file of files) {
     const target = join(root, file.path)
-    if (real.has(dirname(target)) && (await isUntouched(target, file))) await unlink(target)
+    if (real.has(dirname(target)) && (await isUntouched(target, file))) {
+      await whenFree(() => unlink(target))
+    }
   }
   // The deepest go first. A folder with anything foreign inside is not empty and stays.
   for (const folder of [...real].sort((a, b) => b.length - a.length)) await removeEmpty(folder)
@@ -201,8 +204,8 @@ async function removeEmpty(folder: string): Promise<void> {
   const entries = await readdir(folder, { withFileTypes: true })
   // Finder leaves its notes in every folder that was looked at.
   if (!entries.every((entry) => entry.isFile() && isSystemJunk(entry.name))) return
-  for (const { name } of entries) await unlink(join(folder, name))
-  await rmdir(folder)
+  for (const { name } of entries) await whenFree(() => unlink(join(folder, name)))
+  await whenFree(() => rmdir(folder))
 }
 
 const yes = () => true
@@ -234,6 +237,7 @@ function usableTime(time: number): number {
 function toReason(error: unknown): WarningReason {
   const { code } = error as NodeJS.ErrnoException
   if (code === 'EACCES' || code === 'EPERM') return 'no-access'
+  if (code === 'EBUSY') return 'in-use'
   // Without a system code it is the content of the archive that is wrong.
   return code === undefined || code.startsWith('Z_') ? 'zip-damaged' : 'unreadable'
 }

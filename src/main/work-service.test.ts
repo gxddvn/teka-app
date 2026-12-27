@@ -16,8 +16,9 @@ import { FakeTelegram, type FakeMessage } from '../testing/fake-telegram'
 import { memoryLog } from '../testing/memory-log'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
-import { forbid } from '../testing/access'
+import { forbid, openElsewhere } from '../testing/access'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { WorkService, type WorkServiceDeps } from './work-service'
 
@@ -258,6 +259,32 @@ describe('sending', () => {
     await copy.prepare()
     expect(copy.work.state()).toMatchObject({ plan: { fileCount: 4, sentFiles: 4 } })
   })
+
+  test.runIf(isWindows)(
+    'a folder with an open file is moved later and never sent again',
+    async () => {
+      const world = await makeWorld()
+      const first = await setup({}, world)
+      await first.prepare()
+      const close = await openElsewhere(join(world.root, 'Дача/3.txt'))
+      first.work.begin(world.chat.id)
+      await first.reaches('finished')
+      expect(first.work.state()).toMatchObject({
+        progress: {
+          sources: [{ moved: true }, { moved: false, reason: 'in-use' }, { moved: true }],
+        },
+        report: { sentFiles: 4, failed: [] },
+      })
+      await first.work.stop()
+      await close()
+      const next = await setup({}, world)
+      await next.prepare()
+      next.work.begin(world.chat.id)
+      await next.reaches('finished')
+      await expect(listTree(world.root)).resolves.toContain('_done/Дача/3.txt')
+      expect(world.telegram.messagesIn(world.chat.id, 'Дача')).toHaveLength(1)
+    },
+  )
 
   test('every message gets its own random number', async () => {
     const { work, prepare, telegram, chat, reaches } = await setup()

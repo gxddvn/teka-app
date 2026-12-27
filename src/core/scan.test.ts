@@ -88,17 +88,23 @@ test('does not follow links, even a loop', async () => {
   ])
 })
 
-test('an item without access gives a warning and the walk goes on', async () => {
+test('a folder without access gives a warning and the walk goes on', async () => {
   const root = await makeTempDir()
-  await writeTree(root, { 'А/a.jpg': 'x', 'Б/closed.jpg': 'x', 'Б/open.jpg': 'x', 'В/c.jpg': 'x' })
+  await writeTree(root, { 'А/a.jpg': 'x', 'Б/open.jpg': 'x', 'В/c.jpg': 'x' })
   await forbid('reading', join(root, 'А'))
-  await forbid('reading', join(root, 'Б', 'closed.jpg'))
   const { files, warnings } = await scanFolder(root)
   expect(paths(files)).toEqual(['Б/open.jpg', 'В/c.jpg'])
-  expect(warnings).toEqual([
-    { path: ['А'], reason: 'no-access' },
-    { path: ['Б', 'closed.jpg'], reason: 'no-access' },
-  ])
+  expect(warnings).toEqual([{ path: ['А'], reason: 'no-access' }])
+})
+
+// Windows tells it only to the one who opens the file. There the report names it, not the plan.
+test.skipIf(isWindows)('a closed file gives a warning too', async () => {
+  const root = await makeTempDir()
+  await writeTree(root, { 'Б/closed.jpg': 'x', 'Б/open.jpg': 'x' })
+  await forbid('reading', join(root, 'Б/closed.jpg'))
+  const { files, warnings } = await scanFolder(root)
+  expect(paths(files)).toEqual(['Б/open.jpg'])
+  expect(warnings).toEqual([{ path: ['Б', 'closed.jpg'], reason: 'no-access' }])
 })
 
 // Windows keeps no pipes in folders.

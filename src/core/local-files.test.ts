@@ -1,8 +1,9 @@
 import { appendFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { forbid } from '../testing/access'
+import { forbid, openElsewhere } from '../testing/access'
 import { makeTempDir } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { openContent, type LocalFile, type OpenContent } from './local-files'
 import type { FileProblem } from './types'
 
@@ -81,5 +82,13 @@ describe('a file on the disk', () => {
     await allow()
     await rm(diskPath)
     await expect(openContent(file)).rejects.toEqual(problem('missing'))
+  })
+
+  test.runIf(isWindows)('one that another program keeps to itself is named so', async () => {
+    const { file, diskPath } = await setup()
+    const close = await openElsewhere(diskPath, true)
+    await expect(openContent(file)).rejects.toEqual(problem('in-use'))
+    await close()
+    await expect(openContent(file).then((content) => content.close())).resolves.toBeUndefined()
   })
 })

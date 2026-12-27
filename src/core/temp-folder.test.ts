@@ -12,9 +12,10 @@ import {
 import { join, sep } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
-import { forbid } from '../testing/access'
+import { forbid, openElsewhere } from '../testing/access'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec } from '../testing/zip-builder'
 import { clearUnpacked, TempFolder } from './temp-folder'
 import { listArchive } from './zip'
@@ -220,6 +221,18 @@ describe('cleaning', () => {
     await clearUnpacked(temp.record)
     expect(record.folders).toHaveLength(1)
     await allow()
+    await clearUnpacked(temp.record)
+    await expect(readdir(temp.path)).resolves.toEqual([])
+    expect(record.folders).toEqual([])
+  })
+
+  test.runIf(isWindows)('a file that is open in another program goes the next time', async () => {
+    const { temp, record, unpack } = await setup(files)
+    await unpack()
+    const close = await openElsewhere(join(temp.path, 'архів/в.txt'))
+    await clearUnpacked(temp.record)
+    expect(record.folders).toHaveLength(1)
+    await close()
     await clearUnpacked(temp.record)
     await expect(readdir(temp.path)).resolves.toEqual([])
     expect(record.folders).toEqual([])

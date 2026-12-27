@@ -1,5 +1,6 @@
 import { lstat, mkdir, open, rename } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import { isHeld, whenFree } from './held-files'
 import { isSameStamp, readStamp } from './local-files'
 import { DONE_FOLDER } from './names'
 import { filesOf } from './plan'
@@ -56,8 +57,8 @@ export class DoneFolder {
         case 'loose':
           return await this.takeLoose(source, files, sent)
       }
-    } catch {
-      return stays('move-failed')
+    } catch (error) {
+      return stays(whyNotMoved(error))
     }
   }
 
@@ -127,8 +128,8 @@ export class DoneFolder {
           outcome = stays('changed')
           changed.push([file.name])
         }
-      } catch {
-        outcome = stays('move-failed')
+      } catch (error) {
+        outcome = stays(whyNotMoved(error))
       }
     }
     return outcome.moved ? outcome : stays(outcome.reason, changed)
@@ -136,7 +137,8 @@ export class DoneFolder {
 
   private async move(from: string): Promise<void> {
     await mkdir(this.path, { recursive: true })
-    await rename(from, await this.freePlace(from))
+    // Between two attempts somebody else may take the place.
+    await whenFree(async () => rename(from, await this.freePlace(from)))
     // The journal forgets the source right after this. If the power went off and took the move
     // back, everything would be sent again.
     await flushFolder(this.path)
@@ -159,6 +161,10 @@ export class DoneFolder {
 
 function stays(reason: StayReason, changed: string[][] = []): TakeResult {
   return { moved: false, reason, ...(changed.length > 0 ? { changed } : {}) }
+}
+
+function whyNotMoved(error: unknown): StayReason {
+  return isHeld(error) ? 'in-use' : 'move-failed'
 }
 
 /** Not every disk can do that, and the move itself has succeeded. */

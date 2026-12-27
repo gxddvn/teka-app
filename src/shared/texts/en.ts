@@ -282,6 +282,7 @@ export const en: Texts = {
     skipReasons: { empty: 'The file is empty, Telegram does not accept such files.' },
     warningReasons: {
       'no-access': 'No access, so it will not get to Telegram.',
+      'in-use': 'Open in another app. Close that app and press “Prepare” again.',
       unreadable: 'Could not be read.',
       'not-downloaded':
         'It is only in iCloud and could not be downloaded. Open it in Finder, wait for the download and press “Prepare” again.',
@@ -359,6 +360,8 @@ export const en: Texts = {
     stays: {
       'not-all-sent': 'stays in its place: not all of it is in Telegram',
       changed: 'stays in its place: something in it changed after “Prepare”',
+      'in-use':
+        'all of it is in Telegram, but something in it is open in another app. Close that app, and it can be moved to _done',
       'move-failed': 'all of it is in Telegram, but it could not be moved to _done',
     },
     again: 'Send Again What Did Not Go',
@@ -385,6 +388,7 @@ export const en: Texts = {
       changed: 'The file changed after you had seen the plan.',
       missing: 'The file is not there any more.',
       'no-access': 'No access to the file.',
+      'in-use': 'The file is open in another app, which lets nobody read it. Close that app.',
       unreadable: 'The file could not be read.',
       'not-downloaded':
         'The file is only in iCloud, and iCloud did not hand it over. Check the internet connection and the disk space.',

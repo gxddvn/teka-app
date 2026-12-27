@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { chmod, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { onTestFinished } from 'vitest'
@@ -40,4 +41,28 @@ export async function forbid(
   const below = (await stat(path)).isDirectory() ? '(OI)(CI)' : ''
   await icacls('/deny', `${EVERYBODY}:${below}(${RIGHTS[what]})`)
   return allow
+}
+
+/**
+ * Another program opens the file until the returned function closes it. `alone` keeps everybody
+ * else from reading it. Only for Windows: on a Mac an open file stands in nobody's way.
+ */
+export async function openElsewhere(path: string, alone = false): Promise<() => Promise<void>> {
+  const share = alone ? 'None' : 'Read'
+  const script = `$f = [IO.File]::Open($env:TEKA_FILE, 'Open', 'Read', '${share}'); 'open'; $null = [Console]::In.ReadLine(); $f.Close()`
+  const program = spawn('powershell', ['-NoProfile', '-Command', script], {
+    env: { ...process.env, TEKA_FILE: path },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  const isOver = once(program, 'exit')
+  const close = async () => {
+    program.stdin.end('\n')
+    await isOver
+  }
+  onTestFinished(close)
+  await Promise.race([
+    once(program.stdout, 'data'),
+    isOver.then(() => Promise.reject(new Error('The file could not be opened'))),
+  ])
+  return close
 }

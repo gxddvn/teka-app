@@ -1,4 +1,10 @@
-import type { SourceOutcome, SourceSummary, UploadReport, WorkState } from '../../core/types'
+import type {
+  SourceOutcome,
+  SourceSummary,
+  StayReason,
+  UploadReport,
+  WorkState,
+} from '../../core/types'
 import { resultOf } from '../../shared/work-result'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
@@ -17,6 +23,9 @@ interface FinishedScreenProps {
   onClose: () => void
 }
 
+/** All of it is in Telegram, and only the move is left. */
+const NOT_MOVED: ReadonlySet<StayReason> = new Set(['in-use', 'move-failed'])
+
 /** What has got to Telegram, what has not, and what can be done about it. */
 export function FinishedScreen(props: FinishedScreenProps) {
   const texts = useTexts()
@@ -32,7 +41,7 @@ export function FinishedScreen(props: FinishedScreenProps) {
   const canRetry =
     isStopped ||
     (report.failed.length > 0 && !isAllMoved) ||
-    outcomes.some((outcome) => outcome?.moved === false && outcome.reason === 'move-failed')
+    outcomes.some((outcome) => outcome?.moved === false && NOT_MOVED.has(outcome.reason))
   const share = progress.size > 0 ? progress.done.bytes / progress.size : 0
 
   return (

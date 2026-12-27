@@ -1,9 +1,9 @@
 import { open, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { forbid } from '../testing/access'
+import { forbid, openElsewhere } from '../testing/access'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
-import { allowHoles } from '../testing/windows'
+import { allowHoles, isWindows } from '../testing/windows'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec, type ZipOptions } from '../testing/zip-builder'
 import { listArchive } from './zip'
 
@@ -148,6 +148,12 @@ test('an archive that cannot be opened', async () => {
   await expect(listArchive(`${path}.gone`)).resolves.toMatchObject({
     warnings: [{ reason: 'unreadable' }],
   })
+})
+
+test.runIf(isWindows)('an archive that another program keeps to itself', async () => {
+  const path = await writeZip(buildZip([{ name: 'a.txt' }]))
+  await openElsewhere(path, true)
+  await expect(listArchive(path)).resolves.toMatchObject({ warnings: [{ reason: 'in-use' }] })
 })
 
 test('stops when cancelled', async () => {
