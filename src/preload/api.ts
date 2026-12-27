@@ -21,6 +21,7 @@ export function createApi<TFile>({
 
   return {
     appInfo: () => call('app:info'),
+    showLog: () => call('app:show-log'),
     chooseFolder: () => call('folder:choose'),
     openDroppedFolder: (file) => {
       const path = getPathForFile(file)
@@ -51,7 +52,9 @@ export function createApi<TFile>({
     beginUpload: (chatId) => call('work:begin', chatId),
     pauseUpload: () => call('work:pause'),
     resumeUpload: () => call('work:resume'),
+    abandonUpload: () => call('work:abandon'),
     retryUpload: () => call('work:retry'),
+    showWorkFolder: () => call('work:show-folder'),
     topicFiles: (topicId) => call('work:topic-files', topicId),
   }
 }

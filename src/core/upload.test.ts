@@ -108,12 +108,24 @@ const TREE: Tree = {
   'просто.txt': 'корінь',
 }
 
+/** How a report names the files of the tree. */
+const EVERYTHING = [
+  ['Документи', 'паспорт.pdf'],
+  ['Подорожі', '2.txt'],
+  ['Подорожі', '10.txt'],
+  ['Подорожі', 'Львів', 'день.txt'],
+  ['Подорожі', 'Львів', 'Ніч', 'їжак.pdf'],
+  ['Архів', 'просто.txt'],
+]
+
 describe('the order', () => {
   test('messages come exactly as planned', async () => {
     const { upload, topic, plan } = await setup(TREE)
     await expect(upload()).resolves.toEqual({
       sentFiles: 6,
       failed: [],
+      waiting: [],
+      changed: [],
       withoutPreview: [],
       withoutCaption: [],
       stoppedBy: null,
@@ -322,6 +334,8 @@ describe('a group that does not fit', () => {
     await expect(upload()).resolves.toEqual({
       sentFiles: 0,
       failed: [],
+      waiting: EVERYTHING,
+      changed: [],
       withoutPreview: [],
       withoutCaption: [],
       stoppedBy,
@@ -347,6 +361,8 @@ describe('a group that does not fit', () => {
     expect(report).toEqual({
       sentFiles: 1,
       failed: [],
+      waiting: [['А', '2.txt']],
+      changed: [],
       withoutPreview: [],
       withoutCaption: [],
       stoppedBy: 'no-file-rights',
@@ -361,6 +377,8 @@ describe('problems with topics', () => {
     await expect(upload()).resolves.toEqual({
       sentFiles: 5,
       failed: [{ path: ['Документи', 'паспорт.pdf'], reason: 'topic-closed' }],
+      waiting: [],
+      changed: [],
       withoutPreview: [],
       withoutCaption: [],
       stoppedBy: null,
@@ -384,6 +402,8 @@ describe('problems with topics', () => {
     expect(report).toEqual({
       sentFiles: 2,
       failed: ['2.txt', '3.txt'].map((name) => ({ path: ['А', name], reason: 'topic-closed' })),
+      waiting: [],
+      changed: [],
       withoutPreview: [],
       withoutCaption: [],
       stoppedBy: null,
@@ -470,6 +490,8 @@ describe('problems with files', () => {
         { path: ['А', '1.txt'], reason: 'changed' },
         { path: ['А', 'Б', '3.txt'], reason: 'missing' },
       ],
+      waiting: [],
+      changed: [],
       withoutPreview: [],
       withoutCaption: [],
       stoppedBy: null,
@@ -483,6 +505,8 @@ describe('problems with files', () => {
     await expect(upload()).resolves.toMatchObject({
       sentFiles: 1,
       failed: [{ path: ['А', '1.txt'], reason: 'refused' }],
+      waiting: [],
+      changed: [],
       withoutPreview: [],
       withoutCaption: [],
       stoppedBy: null,

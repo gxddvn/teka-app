@@ -35,8 +35,15 @@ export function App() {
 
   // These two do not depend on the account: it may even be signed out in the middle.
   if (work.state.step === 'moving') {
-    const { pause, resume } = work
-    return <MovingScreen state={work.state} error={work.error} onPause={pause} onResume={resume} />
+    return (
+      <MovingScreen
+        state={work.state}
+        error={work.error}
+        onPause={work.pause}
+        onResume={work.resume}
+        onCancel={work.abandon}
+      />
+    )
   }
   const isSignedIn = state.step === 'signed-in'
   if (work.state.step === 'finished' && (isSignedIn || !isSigningIn)) {
@@ -50,6 +57,7 @@ export function App() {
           setSigningIn(false)
           work.retry()
         }}
+        onShowFolder={work.showFolder}
         onClose={work.cancel}
       />
     )
@@ -67,6 +75,7 @@ export function App() {
         error={account.error ?? work.error}
         onPickChat={() => undefined}
         onSignOut={() => undefined}
+        onShowLog={work.showLog}
         onStart={() => undefined}
         onGoOn={() => undefined}
       />
@@ -121,6 +130,7 @@ function Workspace({ account, name, folder, work }: WorkspaceProps) {
           error={account.error ?? work.error}
           onPickChat={() => setPicking(true)}
           onSignOut={account.signOut}
+          onShowLog={work.showLog}
           onStart={work.prepare}
           onGoOn={(chatId) => {
             if (chosen.chat?.id !== chatId) chosen.select(chatId)

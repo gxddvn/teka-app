@@ -10,10 +10,12 @@ interface MovingScreenProps {
   error: string | null
   onPause: () => void
   onResume: () => void
+  onCancel: () => void
 }
 
 /** Files are on their way: the vessel fills up, and so does the tube of every topic. */
-export function MovingScreen({ state, error, onPause, onResume }: MovingScreenProps) {
+export function MovingScreen(props: MovingScreenProps) {
+  const { state, error, onPause, onResume, onCancel } = props
   const { sources, progress, isPaused } = state
   const { fileCount, size, done, current, wait } = progress
   const share = size > 0 ? done.bytes / size : 0
@@ -48,11 +50,11 @@ export function MovingScreen({ state, error, onPause, onResume }: MovingScreenPr
         </SourceList>
       </div>
       <div className="now">
-        {wait ? (
+        {wait && !isPaused ? (
           <Wait wait={wait} />
         ) : (
           <p className="wrap">
-            {isPaused && current
+            {isPaused
               ? texts.moving.pausing
               : current
                 ? [titles[current.topicId], ...current.folder, current.name].join(' / ')
@@ -68,6 +70,9 @@ export function MovingScreen({ state, error, onPause, onResume }: MovingScreenPr
           onClick={isPaused ? onResume : onPause}
         >
           {isPaused ? texts.moving.resume : texts.moving.pause}
+        </button>
+        <button type="button" onClick={onCancel}>
+          {texts.moving.cancel}
         </button>
       </div>
     </Glass>

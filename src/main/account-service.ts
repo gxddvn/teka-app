@@ -1,6 +1,7 @@
 import { FloodWaitError, SignedOutError, TelegramRefusal } from '../core/telegram'
 import type { AccountState, SignInProblem } from '../core/types'
 import type { AppKey, AppKeyStore } from './app-key'
+import type { Log } from './log-file'
 import { UnreadableSecretError, type SecretFile } from './secret-file'
 import type { Connect, TelegramConnection } from './telegram/connection'
 import { qrCode } from './telegram/qr-code'
@@ -11,6 +12,7 @@ export interface AccountServiceDeps {
   connect: Connect
   /** Called on every change, so the window never has to ask twice. */
   onChange: (state: AccountState) => void
+  log: Pick<Log, 'problem'>
 }
 
 /** How long to wait for Telegram to confirm that the session has ended. */
@@ -112,7 +114,10 @@ export class AccountService {
     try {
       await this.connection.signOut(AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS))
     } catch (error) {
-      if (!(error instanceof SignedOutError)) return false
+      if (!(error instanceof SignedOutError)) {
+        this.deps.log.problem('Telegram has not confirmed the sign-out', error)
+        return false
+      }
     }
     await this.forgetSession(null)
     return true
@@ -172,7 +177,8 @@ export class AccountService {
     try {
       // This does not touch the network yet, so it fails only when the session itself is broken.
       this.connection = await this.deps.connect(key, session)
-    } catch {
+    } catch (error) {
+      this.deps.log.problem('The saved session does not fit', error)
       await this.sessionEnded()
       return 'ended'
     }
@@ -200,6 +206,7 @@ export class AccountService {
   }
 
   private fail(error: unknown): void {
+    this.deps.log.problem('There is no way into the account', error)
     if (error instanceof TelegramRefusal && KEY_REFUSALS.has(error.code)) {
       this.set({ step: 'key', problem: 'rejected' })
     } else {

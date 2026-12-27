@@ -23,6 +23,7 @@ import {
   plural,
   type PluralForms,
 } from './format'
+import type { WorkResult } from './work-result'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
 
@@ -56,10 +57,19 @@ function joinWords(parts: string[]): string {
   return parts.length < 2 ? last : `${parts.slice(0, -1).join(', ')} й ${last}`
 }
 
+export interface StopQuestion {
+  question: string
+  detail: string
+  keep: string
+  stop: string
+}
+
 /** Every text the owner sees lives here. */
 export const texts = {
   appName: 'Teka',
   version: (version: string) => `Teka ${version}`,
+  log: 'Журнал',
+  logHint: 'Що й коли робила Teka: без назв файлів і без паролів. Лежить лише на цьому Mac.',
   folder: {
     choose: 'Вибрати папку',
     dropHere: 'Відпустіть, щоб відкрити папку',
@@ -289,7 +299,8 @@ export const texts = {
     topicFiles: (done: number, total: number) => `${formatNumber(done)} з ${formatNumber(total)}`,
     topicDone: (total: number) => `${formatCount(total, FILES)}, готово`,
     checking: 'Перевіряю групу…',
-    pausing: 'Зупиняюся на цьому файлі. Продовжу, коли натиснете «Продовжити».',
+    pausing: 'Продовжу з цього самого місця, коли натиснете «Продовжити».',
+    cancel: 'Скасувати',
     order:
       'Teka йде знизу вгору, щоб у Telegram гілки стали в цьому самому порядку. Якщо її закрити, наступного разу вона продовжить з цього місця.',
     waits: {
@@ -303,13 +314,22 @@ export const texts = {
       detail:
         'Якщо закрити Teka зараз, решта файлів поки не піде. Teka запамʼятає це місце: відкрийте її знову й натисніть «Продовжити».',
       keep: 'Продовжити перенесення',
-      close: 'Закрити і зупинити',
-    },
+      stop: 'Закрити і зупинити',
+    } satisfies StopQuestion,
+    cancelling: {
+      question: 'Скасувати перенесення?',
+      detail:
+        'Усе, що вже надіслано, лишиться в Telegram, а решта файлів — у вашій папці. Teka запамʼятає це місце: будь-коли пізніше натисніть «Продовжити», і піде лише решта.',
+      keep: 'Не скасовувати',
+      stop: 'Скасувати перенесення',
+    } satisfies StopQuestion,
   },
   finished: {
-    allDone: 'Усе в Telegram',
-    almost: 'Майже все перенесено',
-    stopped: 'Перенесення зупинилося',
+    titles: {
+      'all-done': 'Усе в Telegram',
+      almost: 'Майже все перенесено',
+      stopped: 'Перенесення зупинилося',
+    } satisfies Record<WorkResult, string>,
     sent: (sent: number, total: number) =>
       `Надіслано ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
     tidy: 'Перенесене лежить у папці _done, папку _temp очищено.',
@@ -330,6 +350,12 @@ export const texts = {
     remembers:
       'Teka памʼятає, що вже надіслано. Наступного разу з того, що лишилося на місці, піде лише решта.',
     failedTitle: (count: number) => `Не надіслано: ${formatCount(count, FILES)}`,
+    waitingTitle: (count: number) => `Ще не дійшла черга: ${formatCount(count, FILES)}`,
+    waiting: 'Перенесення зупинилося раніше. Файл лишається на місці.',
+    // Files, and also whole folders and archives.
+    changedTitle: (count: number) => `Зʼявилося або змінилося: ${formatNumber(count)}`,
+    changed: 'Це сталося після «Обробити», тому в Telegram цього ще немає. Обробіть папку ще раз.',
+    showFolder: 'Показати у Finder',
     withoutPreviewTitle: (count: number) =>
       `Без превʼю: ${formatCount(count, ['фото', 'фото', 'фото'])}`,
     withoutPreview: 'Оригінал надіслано, а зменшену картинку зробити не вдалося.',
@@ -350,8 +376,16 @@ export const texts = {
       'chat-gone': 'Цієї групи вже немає серед ваших чатів.',
       'signed-out': 'Вхід у Telegram завершено. Увійдіть ще раз.',
       refused: 'Telegram кілька разів поспіль відмовився приймати файли. Спробуйте пізніше.',
+      crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
     } satisfies Record<UploadStop, string>,
-    crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
+  },
+  /** System notifications, which come when the window is out of sight. */
+  notification: {
+    seeReport: 'Що лишилося й чому, видно у звіті.',
+    planReady: 'План готовий',
+    planHint: 'Подивіться, що куди піде, і натисніть «Перенести».',
+    emptyHint: 'Подробиці видно у вікні Teka.',
+    notPrepared: 'Папку не оброблено',
   },
   size: formatSize,
   unexpectedError: 'Щось пішло не так. Спробуйте ще раз.',

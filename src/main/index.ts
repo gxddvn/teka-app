@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -7,14 +8,18 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  Notification,
+  powerMonitor,
+  powerSaveBlocker,
   safeStorage,
   session,
   shell,
 } from 'electron'
+import { DONE_FOLDER } from '../core/names'
 import { openStateDb } from '../core/state-db'
 import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
-import { texts } from '../shared/texts'
+import { texts, type StopQuestion } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
@@ -29,16 +34,19 @@ import {
   sendToWindows,
   twoTexts,
 } from './ipc'
+import { LogFile } from './log-file'
 import { makePhotoPreview } from './photo-preview'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
+import { StateLog } from './state-log'
 import type { Connect } from './telegram/connection'
 import { connectToTelegram } from './telegram/mtcute-connection'
 import { UnpackRecordFile } from './unpack-record'
 import { makeVideoThumbnail } from './video-thumbnail'
 import { createMainWindow } from './window'
 import { WorkService } from './work-service'
+import { WorkWatch, type OwnerMessage } from './work-watch'
 
 app.setName(texts.appName)
 // The window is always light, so the system dialogs over it are light too.
@@ -59,8 +67,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('activate', () => {
-  if (app.isReady() && BrowserWindow.getAllWindows().length === 0)
-    void createMainWindow(appUrl, closeGuard)
+  if (app.isReady() && BrowserWindow.getAllWindows().length === 0) showWindow()
 })
 
 // `pnpm dev:demo`: the whole app with a made-up Telegram. Not a part of the built app.
@@ -73,9 +80,20 @@ const probe =
 
 // Two copies would clear up each other's unpacked files.
 if (!app.requestSingleInstanceLock()) app.exit()
-app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+app.on('second-instance', showWindow)
 
 const dataFile = (name: string) => join(app.getPath('userData'), name)
+
+const log = new LogFile(dataFile('logs'), {
+  ...(app.isPackaged ? {} : { echo: (line) => console.info(line) }),
+})
+const stateLog = new StateLog(log)
+log.note(`Teka ${app.getVersion()} has started, macOS ${process.getSystemVersion()}`)
+process.on('uncaughtExceptionMonitor', (error) => log.problem('Nobody caught an error', error))
+process.on('unhandledRejection', (error) => log.problem('Nobody waited for an error', error))
+app.on('render-process-gone', (_event, _contents, { reason }) =>
+  log.note(`The window has crashed: ${reason}`),
+)
 
 const cipher: Cipher = {
   isAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
@@ -100,18 +118,38 @@ const account = new AccountService({
   keys: new AppKeyStore(new SecretFile(dataFile('telegram-key.bin'), cipher)),
   session: new SecretFile(dataFile('telegram-session.bin'), cipher),
   connect: demo?.connect ?? connect,
-  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'account:changed', state),
+  onChange: (state) => {
+    stateLog.account(state)
+    sendToWindows(BrowserWindow.getAllWindows(), 'account:changed', state)
+  },
+  log,
 })
 
-const chats = new ChatService({ account, settings })
+const chats = new ChatService({ account, settings, log })
 
 const tempRoot = app.getPath('temp')
 
 /** Telegram watches accounts in unofficial apps, so a calm pace is worth more than speed. */
 const MESSAGE_GAP_MS = 1000
 
+/** Only the newest one matters. Kept here, or a click on it would find nobody. */
+let notification: Notification | null = null
+
 /** Opened when it is needed for the first time; a failure is tried again. */
 let journal: UploadJournal | null = null
+
+const watch = new WorkWatch({
+  keepAwake: () => {
+    // The screen may go dark: only the Mac itself has to stay awake.
+    const id = powerSaveBlocker.start('prevent-app-suspension')
+    return () => void powerSaveBlocker.stop(id)
+  },
+  isWatched: () => BrowserWindow.getFocusedWindow() !== null,
+  // The first look at notifications makes macOS ask the owner, once, whether Teka may show them.
+  // Asked only at the end of the work, the question would hide the first notification.
+  prepareToNotify: () => void Notification.isSupported(),
+  notify: showNotification,
+})
 
 const work = new WorkService({
   account,
@@ -130,14 +168,18 @@ const work = new WorkService({
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
   messageGap: MESSAGE_GAP_MS,
-  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'work:changed', state),
-  log: (line) => console.info(line),
+  onChange: (state) => {
+    stateLog.work(state)
+    watch.follow(state)
+    sendToWindows(BrowserWindow.getAllWindows(), 'work:changed', state)
+  },
+  log,
 })
 
 const closeGuard = new CloseGuard({
   isIdle: () => work.isIdle(),
   isMoving: () => work.isMoving(),
-  confirm: confirmClose,
+  confirm: () => ask(texts.moving.closing),
   stop: () => work.stop(),
   quit: () => app.quit(),
 })
@@ -147,6 +189,7 @@ registerIpc(
   ipcMain,
   {
     'app:info': { parse: noArgs, handle: () => ({ version: app.getVersion() }) },
+    'app:show-log': { parse: noArgs, handle: () => shell.showItemInFolder(log.path) },
     'folder:choose': { parse: noArgs, handle: () => folders.choose() },
     'folder:open': { parse: oneAbsolutePath, handle: (path) => folders.open(path) },
     'folder:last': { parse: noArgs, handle: () => folders.last() },
@@ -171,7 +214,12 @@ registerIpc(
     'work:begin': { parse: oneInteger, handle: (chatId) => work.begin(chatId) },
     'work:pause': { parse: noArgs, handle: () => work.pause() },
     'work:resume': { parse: noArgs, handle: () => work.resume() },
+    'work:abandon': {
+      parse: noArgs,
+      handle: () => work.abandon(() => ask(texts.moving.cancelling)),
+    },
     'work:retry': { parse: noArgs, handle: () => work.retry() },
+    'work:show-folder': { parse: noArgs, handle: showWorkFolder },
     'work:topic-files': { parse: oneInteger, handle: (topicId) => work.topicFiles(topicId) },
   },
   (event) =>
@@ -187,19 +235,48 @@ void app.whenReady().then(async () => {
     return app.exit()
   }
   denyPermissions(session.defaultSession)
+  powerMonitor.on('suspend', () => log.note('The Mac falls asleep'))
+  powerMonitor.on('resume', () => log.note('The Mac has woken up'))
   work.start()
   // The Keychain answers only after the app is ready.
   void account.start()
   await createMainWindow(appUrl, closeGuard)
 })
 
-async function confirmClose(): Promise<boolean> {
-  const { question, detail, keep, close } = texts.moving.closing
+/** Brings the only window to the front, wherever it is, or makes a new one. */
+function showWindow(): void {
+  const [window] = BrowserWindow.getAllWindows()
+  if (!window) return void createMainWindow(appUrl, closeGuard)
+  if (window.isMinimized()) window.restore()
+  window.show()
+  app.focus({ steal: true })
+}
+
+function showNotification(message: OwnerMessage): void {
+  notification?.close()
+  notification = new Notification(message)
+  notification.on('click', showWindow)
+  notification.on('failed', () => log.note('macOS has not shown the notification'))
+  notification.show()
+}
+
+/** Finder opens the folder with `_done` marked in it. The window never names a path itself. */
+function showWorkFolder(): void {
+  const root = work.root()
+  if (root === null) return
+  const done = join(root, DONE_FOLDER)
+  // Nothing may have left yet, and Finder is silent about what is not there.
+  if (existsSync(done)) shell.showItemInFolder(done)
+  else void shell.openPath(root)
+}
+
+/** A question about the sending that goes on; true when the owner wants to stop it. */
+async function ask({ question, detail, keep, stop }: StopQuestion): Promise<boolean> {
   const options: Electron.MessageBoxOptions = {
     type: 'warning',
     message: question,
     detail,
-    buttons: [keep, close],
+    buttons: [keep, stop],
     defaultId: 0,
     cancelId: 0,
   }

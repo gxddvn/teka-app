@@ -14,6 +14,7 @@ function setup() {
 
 test('exposes only the listed actions, never a generic invoke', () => {
   expect(Object.keys(setup().api).sort()).toEqual([
+    'abandonUpload',
     'accountState',
     'appInfo',
     'beginUpload',
@@ -37,6 +38,8 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'selectChat',
     'selectedChat',
     'sendPassword',
+    'showLog',
+    'showWorkFolder',
     'signIn',
     'signOut',
     'topicFiles',
@@ -48,6 +51,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
 test('every action calls its own channel', async () => {
   const { invoke, api } = setup()
   await api.appInfo()
+  await api.showLog()
   await api.chooseFolder()
   await api.lastFolder()
   await api.openDroppedFolder({ path: '/Users/me/Фото' })
@@ -71,10 +75,13 @@ test('every action calls its own channel', async () => {
   await api.beginUpload(-100)
   await api.pauseUpload()
   await api.resumeUpload()
+  await api.abandonUpload()
   await api.retryUpload()
+  await api.showWorkFolder()
   await api.topicFiles(3)
   expect(invoke.mock.calls).toEqual([
     ['app:info'],
+    ['app:show-log'],
     ['folder:choose'],
     ['folder:last'],
     ['folder:open', '/Users/me/Фото'],
@@ -98,7 +105,9 @@ test('every action calls its own channel', async () => {
     ['work:begin', -100],
     ['work:pause'],
     ['work:resume'],
+    ['work:abandon'],
     ['work:retry'],
+    ['work:show-folder'],
     ['work:topic-files', 3],
   ])
 })

@@ -12,7 +12,7 @@ import type {
 import type { TekaApi } from '../../shared/ipc'
 import { texts } from '../../shared/texts'
 import { App } from './App'
-import { EMPTY_PLAN, installFakeApi, SIGNED_IN } from './testing/fake-api'
+import { EMPTY_PLAN, installFakeApi, PHOTOS, SIGNED_IN } from './testing/fake-api'
 
 const PLAN: PlanSummary = {
   ...EMPTY_PLAN,
@@ -54,6 +54,8 @@ const PROGRESS: UploadProgress = {
 const REPORT: UploadReport = {
   sentFiles: 340,
   failed: [],
+  waiting: [],
+  changed: [],
   withoutPreview: [],
   withoutCaption: [],
   stoppedBy: null,
@@ -69,14 +71,11 @@ const moving = (
   isPaused,
 })
 
-const finished = (
-  report: Partial<UploadReport> | null,
-  sources: (SourceOutcome | null)[],
-): WorkState => ({
+const finished = (report: Partial<UploadReport>, sources: (SourceOutcome | null)[]): WorkState => ({
   step: 'finished',
   plan: PLAN,
   progress: { ...PROGRESS, sources, current: null },
-  report: report && { ...REPORT, ...report },
+  report: { ...REPORT, ...report },
 })
 
 async function setup(state: WorkState, api: Partial<TekaApi<File>> = {}) {
@@ -163,8 +162,28 @@ describe('the sending', () => {
     expect(pauseUpload).toHaveBeenCalledOnce()
     changeWork(moving({}, true))
     expect(screen.getByRole('heading', { name: texts.moving.paused })).toBeTruthy()
+    // Nothing goes on until the owner says so, whatever Telegram has asked for.
+    changeWork(moving({ wait: { reason: 'flood', until: Date.now() + 75_000 } }, true))
+    expect(screen.queryByRole('timer')).toBeNull()
+    expect(screen.getByText(texts.moving.pausing)).toBeTruthy()
     await press(texts.moving.resume)
     expect(resumeUpload).toHaveBeenCalledOnce()
+  })
+
+  test('can be cancelled, and then the first screen offers to go on', async () => {
+    vi.useRealTimers()
+    const abandonUpload = action()
+    const { changeWork } = await setup(moving(), {
+      abandonUpload,
+      lastFolder: () => Promise.resolve(PHOTOS),
+      unfinishedUpload: () =>
+        Promise.resolve({ chatId: -1, chatTitle: 'Архів', fileCount: 340, sentFiles: 112 }),
+    })
+    await press(texts.moving.cancel)
+    expect(abandonUpload).toHaveBeenCalledOnce()
+    changeWork({ step: 'idle', problem: null })
+    expect(await screen.findByRole('button', { name: texts.home.goOn })).toBeTruthy()
+    expect(page()).toContain('Лишилося надіслати 228 файлів, ще 112 уже в Telegram')
   })
 })
 
@@ -174,8 +193,8 @@ describe('the report', () => {
     const { changeWork } = await setup(finished({}, [{ moved: true }, { moved: true }]), {
       cancelWork,
     })
-    expect(screen.getByRole('heading', { name: texts.finished.allDone })).toBeTruthy()
-    expect(screen.getByText(texts.finished.tidy)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: texts.finished.titles['all-done'] })).toBeTruthy()
+    expect(page()).toContain(texts.finished.tidy)
     expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
     await press(texts.finished.more)
     expect(cancelWork).toHaveBeenCalledOnce()
@@ -200,7 +219,7 @@ describe('the report', () => {
       ),
       { retryUpload },
     )
-    expect(screen.getByRole('heading', { name: texts.finished.almost })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
     // 338 of 340 is not everything, so it is never shown as 100%.
     expect(page()).toContain('99%Надіслано 338 з 340 файлів.')
     expect(page()).toContain(`Сімʼя.zip${texts.finished.stays['not-all-sent']}`)
@@ -210,13 +229,23 @@ describe('the report', () => {
     expect(screen.getByText(texts.finished.reasons['topic-closed'])).toBeTruthy()
     expect(screen.getByText(texts.finished.withoutPreviewTitle(1))).toBeTruthy()
     expect(screen.getByText(texts.finished.withoutCaptionTitle(1))).toBeTruthy()
-    expect(screen.getByText(texts.finished.remembers)).toBeTruthy()
+    expect(page()).toContain(texts.finished.remembers)
     await press(texts.finished.again)
     expect(retryUpload).toHaveBeenCalledOnce()
   })
 
+  test.each<[string, Partial<UploadReport>]>([
+    ['a file that has disappeared', { failed: [{ path: ['Дача', 'а'], reason: 'missing' }] }],
+    ['something new in the folder', { changed: [['Нова']] }],
+  ])('%s is not «everything», and there is nothing to send again', async (_name, report) => {
+    await setup(finished(report, [{ moved: true }, { moved: true }]))
+    expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
+  })
+
   test('does not offer to repeat what a repeat cannot help', async () => {
     await setup(finished({}, [{ moved: false, reason: 'changed' }, { moved: true }]))
+    expect(screen.queryByRole('heading', { name: texts.finished.titles['all-done'] })).toBeNull()
     expect(page()).toContain(texts.finished.stays.changed)
     expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
     expect(screen.getByRole('button', { name: texts.finished.toStart })).toBeTruthy()
@@ -229,19 +258,19 @@ describe('the report', () => {
       leavesBehind: true,
     }
     await setup({ ...finished({}, [{ moved: true }, { moved: true }]), plan } as WorkState)
-    expect(screen.queryByRole('heading', { name: texts.finished.allDone })).toBeNull()
-    expect(screen.getByRole('heading', { name: texts.finished.almost })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: texts.finished.titles['all-done'] })).toBeNull()
+    expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
     const reason = screen.getByText(texts.plan.warningReasons['zip-damaged'])
     expect(reason.closest('details')?.open).toBe(true)
     expect(screen.getByText('зламаний.zip')).toBeTruthy()
   })
 
-  test.each<UploadStop>(['topics-off', 'chat-gone', 'refused'])(
+  test.each<UploadStop>(['topics-off', 'chat-gone', 'refused', 'crashed'])(
     'of a stopped work says why and can go on: %s',
     async (stoppedBy) => {
       const retryUpload = action()
       await setup(finished({ stoppedBy }, [null, null]), { retryUpload })
-      expect(screen.getByRole('heading', { name: texts.finished.stopped })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: texts.finished.titles.stopped })).toBeTruthy()
       expect(screen.getByRole('alert').textContent).toBe(texts.finished.stops[stoppedBy])
       expect(page()).toContain(texts.finished.outcomes.waiting)
       await press(texts.finished.goOn)
@@ -249,10 +278,29 @@ describe('the report', () => {
     },
   )
 
-  test('of a work that broke down', async () => {
-    await setup(finished(null, [null, null]))
-    expect(screen.getByRole('alert').textContent).toBe(texts.finished.crashed)
-    expect(page()).toContain('Надіслано 112 з 340 файлів.')
+  test('names what is still waiting and what is new in the folder', async () => {
+    const report: Partial<UploadReport> = {
+      sentFiles: 337,
+      stoppedBy: 'refused',
+      waiting: [
+        ['Сімʼя', '1.jpg'],
+        ['Сімʼя', 'Море', '2.jpg'],
+      ],
+      changed: [['Дача', 'нове.jpg']],
+    }
+    await setup(finished(report, [null, { moved: false, reason: 'changed' }]))
+    expect(screen.getByText('Ще не дійшла черга: 2 файли')).toBeTruthy()
+    expect(screen.getByText('Сімʼя / Море / 2.jpg')).toBeTruthy()
+    expect(screen.getAllByText(texts.finished.waiting)).toHaveLength(2)
+    expect(screen.getByText('Зʼявилося або змінилося: 1')).toBeTruthy()
+    expect(screen.getByText('Дача / нове.jpg').closest('details')?.open).toBe(true)
+  })
+
+  test('opens the folder in Finder', async () => {
+    const showWorkFolder = action()
+    await setup(finished({}, [{ moved: true }, { moved: true }]), { showWorkFolder })
+    await press(texts.finished.showFolder)
+    expect(showWorkFolder).toHaveBeenCalledOnce()
   })
 
   test('stays when the account is signed out, and leads to the sign-in and back', async () => {

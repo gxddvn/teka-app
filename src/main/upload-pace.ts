@@ -26,9 +26,8 @@ export class UploadPace {
     this.lastWait = wait
   }
 
-  finish(progress: UploadProgress, report: UploadReport | null): void {
-    const sent = String(report?.sentFiles ?? 0)
-    this.log(`Upload: finished, sent ${sent} files, ${this.passed(progress)}`)
+  finish(progress: UploadProgress, { sentFiles }: UploadReport): void {
+    this.log(`Upload: finished, sent ${String(sentFiles)} files, ${this.passed(progress)}`)
   }
 
   private passed({ done: { files, bytes } }: UploadProgress): string {

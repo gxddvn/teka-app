@@ -15,6 +15,8 @@ import type {
  */
 export interface IpcContract {
   'app:info': { args: []; result: AppInfo }
+  /** Shows the log in Finder. */
+  'app:show-log': { args: []; result: void }
   /** Shows the system dialog; null when it was cancelled. */
   'folder:choose': { args: []; result: FolderResult | null }
   'folder:open': { args: [path: string]; result: FolderResult }
@@ -42,20 +44,24 @@ export interface IpcContract {
   'work:state': { args: []; result: WorkState }
   /** Unpacks the archives of the open folder and makes the plan; steps come as `work:changed`. */
   'work:prepare': { args: [chatId: number]; result: void }
-  /** Leaves the plan or the report, or stops the preparation. */
   /** The same preparation once more, after there was no space for it. */
   'work:prepare-again': { args: []; result: void }
   /** Goes on with the unfinished upload of the open folder. */
   'work:go-on': { args: []; result: void }
   /** What an earlier launch has not finished in the open folder. */
   'work:unfinished': { args: []; result: UnfinishedUpload | null }
+  /** Leaves the plan or the report, or stops the preparation. */
   'work:cancel': { args: []; result: void }
   /** Sends the plan that is on the screen. */
   'work:begin': { args: [chatId: number]; result: void }
   'work:pause': { args: []; result: void }
   'work:resume': { args: []; result: void }
+  /** Asks the owner and stops the sending. What is in Telegram stays there. */
+  'work:abandon': { args: []; result: void }
   /** Sends once more what has not got through. */
   'work:retry': { args: []; result: void }
+  /** Shows the folder of the report in Finder, with everything that is done and that has stayed. */
+  'work:show-folder': { args: []; result: void }
   /** Files of one topic of the plan; null when there is no such topic. */
   'work:topic-files': { args: [topicId: number]; result: TopicContents | null }
 }
@@ -78,6 +84,7 @@ export interface AppInfo {
 /** What the window sees as `window.teka`. `TFile` is the DOM `File`, unknown outside the window. */
 export interface TekaApi<TFile = unknown> {
   appInfo(): Promise<AppInfo>
+  showLog(): Promise<void>
   chooseFolder(): Promise<FolderResult | null>
   openDroppedFolder(file: TFile): Promise<FolderResult>
   lastFolder(): Promise<FolderResult | null>
@@ -105,6 +112,8 @@ export interface TekaApi<TFile = unknown> {
   beginUpload(chatId: number): Promise<void>
   pauseUpload(): Promise<void>
   resumeUpload(): Promise<void>
+  abandonUpload(): Promise<void>
   retryUpload(): Promise<void>
+  showWorkFolder(): Promise<void>
   topicFiles(topicId: number): Promise<TopicContents | null>
 }

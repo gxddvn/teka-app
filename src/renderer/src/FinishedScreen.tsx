@@ -1,5 +1,6 @@
 import type { SourceOutcome, SourceSummary, UploadReport, WorkState } from '../../core/types'
 import { texts } from '../../shared/texts'
+import { resultOf } from '../../shared/work-result'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
@@ -12,21 +13,24 @@ interface FinishedScreenProps {
   isSignedIn: boolean
   onSignIn: () => void
   onRetry: () => void
+  onShowFolder: () => void
   onClose: () => void
 }
 
 /** What has got to Telegram, what has not, and what can be done about it. */
 export function FinishedScreen(props: FinishedScreenProps) {
-  const { state, error, isSignedIn, onSignIn, onRetry, onClose } = props
+  const { state, error, isSignedIn, onSignIn, onRetry, onShowFolder, onClose } = props
   const { plan, progress, report } = state
   const { sources: outcomes } = progress
-  const sent = report?.sentFiles ?? progress.done.files
-  const isStopped = report === null || report.stoppedBy !== null
+  const { sentFiles: sent, stoppedBy } = report
+  const result = resultOf(state)
+  const isStopped = result === 'stopped'
+  const isAllDone = result === 'all-done'
   const isAllMoved = outcomes.every((outcome) => outcome?.moved)
-  const isAllDone = !isStopped && isAllMoved && !plan.leavesBehind
+  // A file that has disappeared from a folder that has left cannot be sent any more.
   const canRetry =
     isStopped ||
-    report.failed.length > 0 ||
+    (report.failed.length > 0 && !isAllMoved) ||
     outcomes.some((outcome) => outcome?.moved === false && outcome.reason === 'move-failed')
   const share = progress.size > 0 ? progress.done.bytes / progress.size : 0
 
@@ -48,14 +52,8 @@ export function FinishedScreen(props: FinishedScreenProps) {
         )
       }
     >
-      <h1>
-        {isStopped
-          ? texts.finished.stopped
-          : isAllDone
-            ? texts.finished.allDone
-            : texts.finished.almost}
-      </h1>
-      <ErrorNote error={error ?? findStop(report)} />
+      <h1>{texts.finished.titles[result]}</h1>
+      <ErrorNote error={error ?? (stoppedBy && texts.finished.stops[stoppedBy])} />
       <div className="fill">
         <section className="pane">
           <ul className="outcomes">
@@ -64,10 +62,15 @@ export function FinishedScreen(props: FinishedScreenProps) {
             ))}
           </ul>
         </section>
-        {report && <ReportLists report={report} />}
+        <ReportLists report={report} />
         <PlanIssues plan={plan} isOpen={plan.leavesBehind} />
       </div>
-      <p className="quiet">{isAllMoved ? texts.finished.tidy : texts.finished.remembers}</p>
+      <p className="quiet">
+        {isAllMoved ? texts.finished.tidy : texts.finished.remembers}{' '}
+        <button type="button" className="link" onClick={onShowFolder}>
+          {texts.finished.showFolder}
+        </button>
+      </p>
       <div className="actions">
         {canRetry &&
           (isSignedIn ? (
@@ -85,11 +88,6 @@ export function FinishedScreen(props: FinishedScreenProps) {
       </div>
     </Glass>
   )
-}
-
-function findStop(report: UploadReport | null): string | null {
-  if (!report) return texts.finished.crashed
-  return report.stoppedBy && texts.finished.stops[report.stoppedBy]
 }
 
 interface OutcomeProps {
@@ -110,7 +108,7 @@ function Outcome({ source: { name }, outcome }: OutcomeProps) {
 }
 
 function ReportLists({ report }: { report: UploadReport }) {
-  const { failed, withoutPreview, withoutCaption } = report
+  const { failed, waiting, changed, withoutPreview, withoutCaption } = report
   return (
     <>
       {failed.length > 0 && (
@@ -121,6 +119,19 @@ function ReportLists({ report }: { report: UploadReport }) {
             note: texts.finished.reasons[reason],
           }))}
           isOpen
+        />
+      )}
+      {changed.length > 0 && (
+        <IssueList
+          title={texts.finished.changedTitle(changed.length)}
+          items={changed.map((path) => ({ path, note: texts.finished.changed }))}
+          isOpen
+        />
+      )}
+      {waiting.length > 0 && (
+        <IssueList
+          title={texts.finished.waitingTitle(waiting.length)}
+          items={waiting.map((path) => ({ path, note: texts.finished.waiting }))}
         />
       )}
       {withoutPreview.length > 0 && (

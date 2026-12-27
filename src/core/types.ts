@@ -136,12 +136,26 @@ export type StayReason =
 export type SourceOutcome = { moved: true } | { moved: false; reason: StayReason }
 
 /** Why the upload ended before the end of the plan. */
-export type UploadStop = ChatObstacle | 'chat-gone' | 'signed-out' | 'refused'
+export type UploadStop =
+  | ChatObstacle
+  | 'chat-gone'
+  | 'signed-out'
+  | 'refused'
+  /** Something that nobody has foreseen. */
+  | 'crashed'
 
+/** Every file of the plan is counted as sent or named in `failed` or in `waiting`. */
 export interface UploadReport {
   /** Together with the files of earlier attempts. */
   sentFiles: number
   failed: UploadIssue[]
+  /** Their turn has not come: the upload was stopped before. */
+  waiting: string[][]
+  /**
+   * Not in Telegram as they are now: the owner has added or changed them since the plan. A new
+   * folder or archive in the root is one item here.
+   */
+  changed: string[][]
   /** Photos that went only as a file, because no small picture could be made. */
   withoutPreview: string[][]
   /** Folders whose caption was refused: their files stand under the caption before. */
@@ -371,5 +385,4 @@ export type WorkState =
   | { step: 'no-space'; need: number; free: number }
   | { step: 'plan'; plan: PlanSummary }
   | { step: 'moving'; sources: SourceSummary[]; progress: UploadProgress; isPaused: boolean }
-  /** `report` is null when the upload broke down for an unknown reason. */
-  | { step: 'finished'; plan: PlanSummary; progress: UploadProgress; report: UploadReport | null }
+  | { step: 'finished'; plan: PlanSummary; progress: UploadProgress; report: UploadReport }

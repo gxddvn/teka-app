@@ -1,4 +1,5 @@
 import { DoneFolder } from '../core/done-folder'
+import { findNewcomers, listRoot } from '../core/newcomers'
 import { plannedTopics } from '../core/plan'
 import { summarizePlan, summarizeSources, topicContents } from '../core/plan-summary'
 import { prepareFolder, ReadOnlyFolderError, type PrepareDeps } from '../core/prepare'
@@ -9,12 +10,14 @@ import { clearUnpacked, TempFolder, type UnpackRecord } from '../core/temp-folde
 import type {
   FolderResult,
   PlannedSource,
+  PlanSummary,
   ScanWarning,
   TopicContents,
   TopicFile,
   UnfinishedUpload,
   UploadPlan,
   UploadReport,
+  UploadStop,
   WorkProblem,
   WorkState,
 } from '../core/types'
@@ -22,6 +25,7 @@ import {
   newJob,
   progressOf,
   refreshPlan,
+  reportOf,
   uploadPlan,
   type UploadDeps,
   type UploadJob,
@@ -30,6 +34,8 @@ import type { UploadJournal } from '../core/upload-journal'
 import type { UploadRules } from '../core/upload-rules'
 import type { AccountService } from './account-service'
 import { Gate } from './gate'
+import type { Log } from './log-file'
+import { describeError } from './safe-error'
 import { UploadPace } from './upload-pace'
 
 export interface WorkServiceDeps
@@ -43,7 +49,7 @@ export interface WorkServiceDeps
   /** Throws when the state of earlier uploads cannot be read: without it files would go twice. */
   journal: () => UploadJournal
   onChange: (state: WorkState) => void
-  log: (line: string) => void
+  log: Log
 }
 
 /** Everything that was made ready for the open folder. */
@@ -52,6 +58,8 @@ interface Prepared {
   root: string
   /** Stays the same when the folder is renamed or moved. */
   rootStamp: string | null
+  /** What stood right in the folder before the plan was made. */
+  inRoot: string[]
   chatId: number
   /** Something in the plan is new to the owner. */
   hasNews: boolean
@@ -80,6 +88,7 @@ export class WorkService {
   private job: UploadJob | null = null
   private again: (() => void) | null = null
   private readonly gate = new Gate()
+  private isAsking = false
   private running: { controller: AbortController; done: Promise<void> } | null = null
   /** Removing of unpacked files. Nothing new is unpacked until it is over. */
   private cleaning: Promise<void> = Promise.resolve()
@@ -117,7 +126,7 @@ export class WorkService {
       await journal.forgetGone(folder.path, (source) => isGone(folder.path, source))
       return journal.unfinished(folder.path)
     } catch (error) {
-      console.error('Nobody knows whether something is unfinished', error)
+      this.deps.log.problem('Nobody knows whether something is unfinished', error)
       return null
     }
   }
@@ -127,7 +136,10 @@ export class WorkService {
     if (this.running) return
     this.again = () => this.prepare(chatId)
     this.setPreparing()
-    this.run((signal) => this.makePlan(signal, () => chatId))
+    this.run(async (signal) => {
+      const plan = await this.makePlan(signal, () => chatId)
+      if (plan) this.set({ step: 'plan', plan })
+    })
   }
 
   /**
@@ -139,10 +151,11 @@ export class WorkService {
     this.again = () => this.goOn()
     this.setPreparing()
     this.run(async (signal) => {
-      await this.makePlan(signal, (root) => this.deps.journal().unfinished(root)?.chatId ?? null)
+      const findChat = (root: string) => this.deps.journal().unfinished(root)?.chatId ?? null
+      const plan = await this.makePlan(signal, findChat)
       const { prepared } = this
-      if (signal.aborted || this.current.step !== 'plan' || !prepared) return
-      if (prepared.hasNews || prepared.plan.sources.length === 0) return
+      if (!plan || !prepared) return
+      if (prepared.hasNews || plan.sources.length === 0) return this.set({ step: 'plan', plan })
       await this.move(prepared, this.newJob(prepared, prepared.chatId), signal)
     })
   }
@@ -159,6 +172,21 @@ export class WorkService {
   /** Leaves the plan or the report, or stops the preparation. Never stops the sending. */
   async cancel(): Promise<void> {
     if (!this.isMoving()) await this.stop()
+  }
+
+  /**
+   * Stops the sending when the owner is sure. What has got to Telegram stays there, everything else
+   * stays in the folder, and the journal knows the difference: the rest can be sent at any time.
+   */
+  async abandon(isSure: () => Promise<boolean>): Promise<void> {
+    if (!this.isMoving() || this.isAsking) return
+    this.isAsking = true
+    try {
+      // It may come to its end while the owner thinks, and then there is a report to read.
+      if ((await isSure()) && this.isMoving()) await this.stop()
+    } finally {
+      this.isAsking = false
+    }
   }
 
   /** Sends the plan that is on the screen: exactly what the owner agreed to. */
@@ -194,12 +222,17 @@ export class WorkService {
     this.set({ ...this.current, isPaused: false })
   }
 
+  /** The folder with everything that has left for `_done` and everything that has stayed. */
+  root(): string | null {
+    return this.prepared?.root ?? null
+  }
+
   topicFiles(topicId: number): TopicContents | null {
     const topic = this.prepared && plannedTopics(this.prepared.plan)[topicId]
     return topic ? topicContents(topic, FILES_TO_SHOW) : null
   }
 
-  /** Ends everything at once and clears up, for example because the window is being closed. */
+  /** Ends everything at once and clears up. The journal keeps the place where it was. */
   async stop(): Promise<void> {
     this.running?.controller.abort()
     await this.running?.done
@@ -221,14 +254,17 @@ export class WorkService {
   private clean(): void {
     this.cleaning = this.cleaning
       .then(() => clearUnpacked(this.deps.record))
-      .catch((error: unknown) => console.error('Unpacked files were not removed', error))
+      .catch((error: unknown) => this.deps.log.problem('Unpacked files were not removed', error))
   }
 
-  /** `findChat` gets the path of the folder; without a group there is nothing to do. */
+  /**
+   * Null when there is no plan, and then the state already says why. `findChat` gets the path of
+   * the folder; without a group there is nothing to do.
+   */
   private async makePlan(
     signal: AbortSignal,
     findChat: (root: string) => number | null,
-  ): Promise<void> {
+  ): Promise<PlanSummary | null> {
     const { currentFolder, freeSpace, record } = this.deps
     this.prepared = null
     this.job = null
@@ -241,6 +277,7 @@ export class WorkService {
       if (!this.canRemember()) return this.giveUp('no-journal')
       const root = folder.path
       const rootStamp = await readFolderStamp(root)
+      const inRoot = await listRoot(root)
       this.deps.journal().follow(root, rootStamp)
       const chatId = findChat(root)
       if (chatId === null) return this.giveUp(null)
@@ -253,27 +290,31 @@ export class WorkService {
       const deps = { rules, temp, freeSpace, titles: known.titleOf, onProgress }
       const result = await prepareFolder(folder, deps, signal)
       signal.throwIfAborted()
-      if (!result.ok) return this.set({ step: 'no-space', need: result.need, free: result.free })
+      if (!result.ok) {
+        this.set({ step: 'no-space', need: result.need, free: result.free })
+        return null
+      }
 
       const { plan, warnings } = result
       const { sent, hasNews, changed } = comparePlan(known, plan.sources)
       const missing = await findMissing(root, known, plan)
+      signal.throwIfAborted()
       // Nothing is left to finish: the owner took away what had not been sent.
       if (plan.sources.length === 0) this.deps.journal().begin(root, chatId, [], rootStamp)
       const done = new DoneFolder(root)
       const news = { hasNews, changed, missing }
-      this.prepared = { root, rootStamp, chatId, ...news, plan, warnings, rules, temp, done }
-      const summary = summarizePlan(plan, warnings, rules, { sent, changed, missing })
-      this.set({ step: 'plan', plan: summary })
+      const place = { root, rootStamp, inRoot, chatId }
+      this.prepared = { ...place, ...news, plan, warnings, rules, temp, done }
+      return summarizePlan(plan, warnings, rules, { sent, changed, missing })
     } catch (error) {
-      if (signal.aborted) return
+      if (signal.aborted) return null
       this.clean()
       // The folder may have disappeared in the middle of the work.
       const now = folder && (await checkRootFolder(folder.path))
       if (now?.ok === false) return this.giveUp(now.problem)
       if (error instanceof ReadOnlyFolderError) return this.giveUp('read-only')
-      console.error('The folder was not prepared', error)
-      this.giveUp('failed')
+      this.deps.log.problem('The folder was not prepared', error)
+      return this.giveUp('failed')
     }
   }
 
@@ -282,13 +323,14 @@ export class WorkService {
       this.deps.journal()
       return true
     } catch (error) {
-      console.error('The state of the uploads was not opened', error)
+      this.deps.log.problem('The state of the uploads was not opened', error)
       return false
     }
   }
 
-  private giveUp(problem: WorkProblem | null): void {
+  private giveUp(problem: WorkProblem | null): null {
     this.set({ step: 'idle', problem })
+    return null
   }
 
   private async move(prepared: Prepared, job: UploadJob, signal: AbortSignal): Promise<void> {
@@ -303,11 +345,13 @@ export class WorkService {
   }
 
   private async send(prepared: Prepared, job: UploadJob, signal: AbortSignal): Promise<void> {
-    const { account, makePreview, makeThumbnail, messageGap, pause } = this.deps
-    const pace = new UploadPace(this.deps.log)
+    const { account, makePreview, makeThumbnail, messageGap, pause, log } = this.deps
+    const pace = new UploadPace((line) => log.note(line))
     let report: UploadReport | null = null
+    let stoppedBy: UploadStop = 'signed-out'
     try {
       prepared.plan = job.plan = await refreshPlan(job, prepared.rules)
+      signal.throwIfAborted()
       const left = job.plan.sources.filter((_source, index) => !job.outcomes[index]?.moved)
       const record = this.deps.journal().begin(prepared.root, job.chatId, left, prepared.rootStamp)
       for (const file of record.files.keys()) if (record.isSent(file)) job.sent.add(file)
@@ -317,9 +361,10 @@ export class WorkService {
           record,
           {
             telegram,
-            finishSource: (source, sent) => finishSource(prepared, source, sent),
+            finishSource: (source, sent) => finishSource(prepared, source, sent, log),
             passGate: (stop) => this.gate.pass(stop),
             onMessage: () => pace.countMessage(),
+            onTrouble: (error) => log.note(`Upload: ${describeError(error)}`),
             makePreview,
             makeThumbnail,
             onProgress: (progress) => {
@@ -336,11 +381,17 @@ export class WorkService {
       })
     } catch (error) {
       if (signal.aborted) return
-      if (!(error instanceof SignedOutError)) console.error('The upload has failed', error)
-      // The account was signed out before the first request.
-      else report ??= signedOutReport(job)
+      if (!(error instanceof SignedOutError)) {
+        log.problem('The upload has failed', error)
+        stoppedBy = 'crashed'
+        report = null
+      }
     }
-    if (this.current.step !== 'moving') return
+    // Without a report it ended before the first request or in the middle of something.
+    report ??= reportOf(job, stoppedBy)
+    const newcomers = await findNewcomers(prepared.root, prepared.inRoot, job.plan, job.outcomes)
+    report = { ...report, changed: [...report.changed, ...newcomers.map((name) => [name])] }
+    if (signal.aborted || this.current.step !== 'moving') return
     const progress = { ...this.current.progress, current: null, wait: null }
     pace.finish(progress, report)
     const { warnings, rules, changed, missing } = prepared
@@ -373,21 +424,18 @@ export class WorkService {
 
 /** The source leaves the root, and what was unpacked from it is not needed any more. */
 async function finishSource(
-  { temp, done }: Prepared,
+  { temp, done, plan }: Prepared,
   source: PlannedSource,
   sent: ReadonlySet<TopicFile>,
+  log: Log,
 ) {
-  const outcome = await done.take(source, sent)
+  const skipped = plan.skipped.map(({ file }) => file)
+  const outcome = await done.take(source, sent, skipped)
   if (outcome.moved && source.kind === 'archive') {
     await temp.remove(source.diskPath).catch((error: unknown) => {
       // The next launch will try again.
-      console.error('Unpacked files were not removed', error)
+      log.problem('Unpacked files were not removed', error)
     })
   }
   return outcome
-}
-
-function signedOutReport({ sent, withoutPreview, withoutCaption }: UploadJob): UploadReport {
-  const sentFiles = sent.size
-  return { sentFiles, failed: [], withoutPreview, withoutCaption, stoppedBy: 'signed-out' }
 }

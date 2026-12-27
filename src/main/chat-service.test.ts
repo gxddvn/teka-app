@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { ConnectionLostError, FloodWaitError, SignedOutError } from '../core/telegram'
 import { FakeTelegram } from '../testing/fake-telegram'
+import { memoryLog } from '../testing/memory-log'
 import { makeTempDir } from '../testing/temp-dir'
 import { ChatService } from './chat-service'
 import { SettingsStore } from './settings'
@@ -11,7 +12,9 @@ async function setup() {
   const telegram = new FakeTelegram()
   const family = telegram.addChat({ title: 'Сімейний архів' })
   const news = telegram.addChat({ title: 'Новини', kind: 'channel', hasTopics: false })
-  const launch = () => new ChatService({ account: { use: (work) => work(telegram) }, settings })
+  const log = memoryLog()
+  const launch = () =>
+    new ChatService({ account: { use: (work) => work(telegram) }, settings, log })
   return { settings, telegram, family, news, launch, chats: launch() }
 }
 

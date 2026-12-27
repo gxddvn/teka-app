@@ -1,5 +1,5 @@
 import { chmod, readdir, rename, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { checkRootFolder } from '../core/root-folder'
 import { prepareFolder } from '../core/prepare'
@@ -8,6 +8,7 @@ import { FloodWaitError, SignedOutError, TelegramRefusal } from '../core/telegra
 import type { WorkState } from '../core/types'
 import { uploadRules } from '../core/upload-rules'
 import { FakeTelegram } from '../testing/fake-telegram'
+import { memoryLog } from '../testing/memory-log'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
@@ -37,6 +38,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
   const { root, telegram, chat, record, journal } = (world ??= await makeWorld())
   const states: WorkState[] = []
   const errors: unknown[] = []
+  const log = memoryLog()
   const work = new WorkService({
     account: {
       use: async (use) => {
@@ -57,17 +59,17 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     makeThumbnail: () => Promise.resolve(null),
     pause: () => Promise.resolve(),
     onChange: (state) => states.push(state),
-    log: () => undefined,
+    log,
     ...deps,
   })
   const reaches = (step: WorkState['step']) =>
-    vi.waitFor(() => expect(work.state().step).toBe(step))
+    vi.waitFor(() => expect(work.state().step).toBe(step), { interval: 5 })
   const prepare = async () => {
     work.prepare(chat.id)
     await reaches('plan')
   }
   const inTemp = () => listTree(join(root, '_temp'))
-  return { ...world, world, states, errors, work, reaches, prepare, inTemp }
+  return { ...world, world, states, errors, log, work, reaches, prepare, inTemp }
 }
 
 /** Waits for the end of time or for a stop. */
@@ -173,7 +175,6 @@ describe('preparation', () => {
   })
 
   test('without the journal nothing starts: files could go twice', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const journal = () => {
       throw new Error('file is not a database')
     }
@@ -181,16 +182,14 @@ describe('preparation', () => {
     work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'no-journal' }))
     await expect(inTemp()).rejects.toThrow('ENOENT')
-    log.mockRestore()
   })
 
   test('an unforeseen error is not silent', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { work, chat } = await setup({ freeSpace: () => Promise.reject(new Error('boom')) })
+    const freeSpace = () => Promise.reject(new Error('boom'))
+    const { work, chat, log } = await setup({ freeSpace })
     work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'failed' }))
-    expect(log).toHaveBeenCalledOnce()
-    log.mockRestore()
+    expect(log.problems).toHaveLength(1)
   })
 })
 
@@ -288,7 +287,298 @@ describe('sending', () => {
   })
 })
 
+describe('a cancelled sending', () => {
+  const yes = () => Promise.resolve(true)
+
+  test('goes on when the owner is not sure', async () => {
+    const { work, prepare, chat, reaches } = await setup()
+    await prepare()
+    work.begin(chat.id)
+    work.pause()
+    await work.abandon(() => Promise.resolve(false))
+    expect(work.isMoving()).toBe(true)
+    work.resume()
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 4 } })
+  })
+
+  test('leaves everything in its place and tells what is left', async () => {
+    const { work, prepare, root, telegram, chat, record } = await setup({ pause: forever })
+    await prepare()
+    let count = 0
+    const send = telegram.send.bind(telegram)
+    telegram.send = (...args) => {
+      count += 1
+      if (count === 2) telegram.failNext('send', new FloodWaitError(3600))
+      return send(...args)
+    }
+    work.begin(chat.id)
+    await vi.waitFor(() =>
+      expect(work.state()).toMatchObject({ progress: { wait: { reason: 'flood' } } }),
+    )
+    await work.abandon(yes)
+    expect(work.state()).toEqual({ step: 'idle', problem: null })
+    // «4.txt» was the only one that got through.
+    await expect(listTree(root)).resolves.toEqual(['_done/4.txt', 'Дача/3.txt', 'Фото.zip'])
+    expect(record.folders).toEqual([])
+    await expect(work.unfinished()).resolves.toMatchObject({ fileCount: 3, sentFiles: 0 })
+  })
+
+  test('does not take away a report that came while the owner was thinking', async () => {
+    const { work, prepare, chat, reaches } = await setup()
+    await prepare()
+    work.begin(chat.id)
+    const answer = Promise.withResolvers<boolean>()
+    const isSure = vi.fn(() => answer.promise)
+    const asked = work.abandon(isSure)
+    // The button may be pressed twice before the question comes up.
+    await work.abandon(isSure)
+    expect(isSure).toHaveBeenCalledOnce()
+    await reaches('finished')
+    answer.resolve(true)
+    await asked
+    expect(work.state()).toMatchObject({ step: 'finished', report: { sentFiles: 4 } })
+    await work.abandon(isSure)
+    expect(isSure).toHaveBeenCalledOnce()
+  })
+})
+
+describe('at any request to Telegram', () => {
+  const REQUESTS = ['getChat', 'listTopics', 'createTopic', 'upload', 'send'] as const
+  /** Long enough for everything that does not wait for anything. */
+  const moment = () => new Promise((resolve) => setTimeout(resolve, 2))
+
+  /** Calls `act` before the request with this number, or right after the server has done it. */
+  async function run(number: number, isDone: boolean, act: (work: WorkService) => Promise<void>) {
+    const world = await setup()
+    const { work, telegram, chat, prepare, reaches, root } = world
+    await prepare()
+    let count = 0
+    const watched = telegram as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+    for (const method of REQUESTS) {
+      const request = watched[method]?.bind(telegram)
+      watched[method] = async (...args) => {
+        count += 1
+        const isNow = count === number
+        if (isNow && !isDone) await act(work)
+        const answer = await request?.(...args)
+        if (isNow && isDone) {
+          await act(work)
+          // The answer never arrives when the request is cancelled.
+          const { signal } = args.at(-1) as { signal?: AbortSignal }
+          signal?.throwIfAborted()
+        }
+        return answer
+      }
+    }
+    work.begin(chat.id)
+    await vi.waitFor(() => expect(work.isMoving()).toBe(false), { interval: 5 })
+    if (work.state().step === 'idle') {
+      await vi.waitFor(() => expect(work.isIdle()).toBe(true))
+      if (await work.unfinished()) work.goOn()
+      else work.prepare(chat.id)
+      await reaches('finished')
+    }
+    const topics = telegram.topicsOf(chat.id).map(({ title }) => ({
+      // Loose files go to a topic that is called like the folder, and that is new every time.
+      title: title === basename(root) ? 'корінь' : title,
+      files: telegram.messagesIn(chat.id, title).map(({ name, text }) => name ?? text),
+    }))
+    return { count, topics, state: work.state(), tree: await listTree(root) }
+  }
+
+  test.each([
+    [
+      'a pause',
+      async (work: WorkService) => {
+        work.pause()
+        await moment()
+        work.resume()
+      },
+    ],
+    [
+      'a cancelled sending that goes on later',
+      async (work: WorkService) => {
+        void work.abandon(() => Promise.resolve(true))
+        await moment()
+      },
+    ],
+  ])('%s loses nothing and sends nothing twice', async (_name, act) => {
+    const calm = await run(0, false, act)
+    expect(calm.count).toBeGreaterThan(10)
+    for (let number = 1; number <= calm.count; number += 1) {
+      for (const isDone of [false, true]) {
+        const { topics, tree, state } = await run(number, isDone, act)
+        const which = `request ${number}, done: ${isDone}`
+        expect(topics, which).toEqual(calm.topics)
+        expect(tree, which).toEqual(calm.tree)
+        expect(state, which).toMatchObject({ report: { failed: [], stoppedBy: null } })
+      }
+    }
+  })
+})
+
+describe('the report', () => {
+  /** A folder with everything that can go wrong. */
+  async function trouble() {
+    const world = await setup({ rules: () => ({ ...uploadRules(), maxFileSize: 60 }) })
+    const { root, work, telegram, chat, reaches } = world
+    await writeTree(root, {
+      'Дача/велике.txt': 'х'.repeat(61),
+      'Дача/порожнє.txt': '',
+      'Дача/Сад/5.txt': '5',
+      'Дача/змінене.txt': 'було',
+      'Закрита/6.txt': '6',
+      'Закрита/7.txt': '7',
+      'зламаний.zip': 'не архів',
+    })
+    const { id } = telegram.addTopic(chat.id, { title: 'Закрита' })
+    telegram.closeTopic(chat.id, id)
+    await world.prepare()
+    // The owner goes on with the folder while the plan is on the screen, and during the sending.
+    await writeTree(root, { 'Дача/Сад/нове.txt': 'н' })
+    const send = telegram.send.bind(telegram)
+    telegram.send = async (message, options) => {
+      const answer = await send(message, options)
+      const { content } = message
+      if (content.kind === 'document' && content.file.name === 'змінене.txt')
+        await writeTree(root, { 'Дача/змінене.txt': 'стало інакше' })
+      return answer
+    }
+    return {
+      ...world,
+      /** Every file that is not in `_done` and not named in the report. */
+      forgotten: async () => {
+        work.begin(chat.id)
+        await reaches('finished')
+        const state = work.state()
+        if (state.step !== 'finished') throw new Error('Not finished')
+        const { plan, report } = state
+        const named = [
+          ...report.failed.map(({ path }) => path),
+          ...report.waiting,
+          ...report.changed,
+          ...plan.skipped.map(({ path }) => path),
+          ...plan.warnings.map(({ path }) => path),
+        ].map((path) => path.join('/'))
+        expect(new Set(named).size, named.join(', ')).toBe(named.length)
+        const left = (await listTree(root)).filter((path) => !/^_(done|temp)\//.test(path))
+        // Topics of an archive have names of their own, loose files stand under the root.
+        const places = named.map((path) => path.replace(`${basename(root)}/`, ''))
+        return { report, left: left.filter((path) => !places.includes(path)) }
+      },
+    }
+  }
+
+  test('names every file that is not in Telegram, with the reason', async () => {
+    const { forgotten } = await trouble()
+    const { report, left } = await forgotten()
+    expect(report).toMatchObject({
+      failed: [
+        { path: ['Закрита', '6.txt'], reason: 'topic-closed' },
+        { path: ['Закрита', '7.txt'], reason: 'topic-closed' },
+      ],
+      waiting: [],
+      changed: [
+        ['Дача', 'змінене.txt'],
+        ['Дача', 'Сад', 'нове.txt'],
+      ],
+    })
+    // It has arrived, and its folder stays only because of the others.
+    expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/5.txt'])
+  })
+
+  test.each([new SignedOutError(), new Error('boom')])(
+    'names what is still waiting after a stop: %s',
+    async (error) => {
+      const { forgotten, telegram } = await trouble()
+      // The closed topic is passed by, «4.txt» and one more file get through.
+      const send = telegram.send.bind(telegram)
+      let count = 0
+      telegram.send = (...args) => {
+        count += 1
+        if (count === 3) telegram.failNext('send', error)
+        return send(...args)
+      }
+      const { report, left } = await forgotten()
+      expect(report.failed).toHaveLength(2)
+      expect(report.sentFiles + report.failed.length + report.waiting.length).toBe(8)
+      expect(report.waiting).toContainEqual(['Фото', '1.txt'])
+      expect(report.waiting).toContainEqual(['Море', '2.txt'])
+      // The archive is named by its files. The folder was not looked at again, so nobody has seen
+      // the new file yet; the source itself is shown as one that is still waiting.
+      expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/нове.txt', 'Фото.zip'])
+    },
+  )
+})
+
+describe('something new in the folder during the sending', () => {
+  test('is named in the report, or it would say that everything is in Telegram', async () => {
+    const { root, work, chat, prepare, reaches } = await setup()
+    await prepare()
+    await writeTree(root, {
+      'Нова/1.txt': '1',
+      'нове.pdf': 'н',
+      '.DS_Store': 'x',
+      '_temp/чуже.txt': 'x',
+    })
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 4, stoppedBy: null } })
+    const { report } = work.state() as Extract<WorkState, { step: 'finished' }>
+    expect(report.changed.toSorted()).toEqual([['Нова'], ['нове.pdf']])
+  })
+
+  test('is noticed even in the place of what has left', async () => {
+    const { root, work, chat, telegram, prepare, reaches } = await setup()
+    await prepare()
+    const send = telegram.send.bind(telegram)
+    telegram.send = async (message, options) => {
+      // Topics go from the last one: «4.txt» and «Дача» have left before the archive.
+      if (message.content.kind === 'document' && message.content.file.name === '1.txt')
+        await writeTree(root, { 'Дача/ще.txt': 'щ', '4.txt': 'інше' })
+      return send(message, options)
+    }
+    work.begin(chat.id)
+    await reaches('finished')
+    const { report } = work.state() as Extract<WorkState, { step: 'finished' }>
+    expect(report.changed.toSorted()).toEqual([['4.txt'], ['Дача']])
+    await expect(listTree(root)).resolves.toEqual([
+      '4.txt',
+      '_done/4.txt',
+      '_done/Дача/3.txt',
+      '_done/Фото.zip',
+      'Дача/ще.txt',
+    ])
+  })
+})
+
 describe('another attempt', () => {
+  test('still says that a file is gone after its folder has left', async () => {
+    const { root, work, chat, telegram, prepare, reaches } = await setup()
+    await writeTree(root, { 'Дача/зникне.txt': 'з' })
+    await prepare()
+    await rm(join(root, 'Дача/зникне.txt'))
+    telegram.failNext('send', new TelegramRefusal('MEDIA_INVALID'))
+    work.begin(chat.id)
+    await reaches('finished')
+    const gone = { path: ['Дача', 'зникне.txt'], reason: 'missing' }
+    const loose = { path: [basename(root), '4.txt'], reason: 'refused' }
+    expect(work.state()).toMatchObject({
+      progress: { sources: [{ moved: true }, { moved: true }, { moved: false }] },
+      report: { failed: [loose, gone], waiting: [] },
+    })
+    // A new folder with the old name must not bring the file back either.
+    await writeTree(root, { 'Дача/зникне.txt': 'зовсім інше' })
+    work.retry()
+    await reaches('finished')
+    expect(work.state()).toMatchObject({
+      progress: { sources: [{ moved: true }, { moved: true }, { moved: true }] },
+      report: { sentFiles: 4, failed: [gone], waiting: [], changed: [['Дача']] },
+    })
+    expect(telegram.messagesIn(chat.id, 'Дача')).toHaveLength(1)
+  })
+
   test('sends the rest, and the archive leaves too', async () => {
     const { work, prepare, root, telegram, chat, reaches, inTemp } = await setup()
     await prepare()
@@ -343,18 +633,23 @@ describe('another attempt', () => {
   })
 
   test('is possible after an unforeseen error', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { work, prepare, telegram, chat, reaches } = await setup()
+    const { work, prepare, telegram, chat, reaches, log } = await setup()
     await prepare()
     telegram.failNext('send', new Error('boom'))
     work.begin(chat.id)
     await reaches('finished')
-    expect(work.state()).toMatchObject({ report: null })
-    expect(log).toHaveBeenCalledOnce()
+    expect(work.state()).toMatchObject({
+      report: {
+        sentFiles: 0,
+        failed: [],
+        waiting: expect.objectContaining({ length: 4 }) as unknown,
+        stoppedBy: 'crashed',
+      },
+    })
+    expect(log.problems).toHaveLength(1)
     work.retry()
     await reaches('finished')
     expect(work.state()).toMatchObject({ report: { sentFiles: 4 } })
-    log.mockRestore()
   })
 })
 
@@ -633,13 +928,54 @@ describe('after a sudden end', () => {
   })
 
   test('an unreadable journal is not a reason to hide the window', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { work } = await setup({
       journal: () => {
         throw new Error('file is not a database')
       },
     })
     await expect(work.unfinished()).resolves.toBeNull()
-    log.mockRestore()
   })
+})
+
+test('going on that is cancelled while the plan is made never begins to send', async () => {
+  const world = await makeWorld()
+  const first = await setup({}, world)
+  await first.prepare()
+  world.telegram.failNext('send', new SignedOutError())
+  first.work.begin(world.chat.id)
+  await first.reaches('finished')
+  await first.work.stop()
+
+  /** Cancels right after the given look into the journal; there are looks up to the very end. */
+  const goOnUntil = async (number: number) => {
+    let looks = 0
+    let wasMoving = false
+    let stopped = null as Promise<void> | null
+    const load = world.journal.load.bind(world.journal)
+    const journal: typeof world.journal = Object.create(world.journal) as typeof world.journal
+    journal.load = (...args) =>
+      new Proxy(load(...args), {
+        get: (known, key) => {
+          looks += 1
+          if (looks === number)
+            queueMicrotask(() => {
+              wasMoving = work.isMoving()
+              stopped = work.stop()
+            })
+          return Reflect.get(known, key) as unknown
+        },
+      })
+    const { work, states } = await setup({ journal: () => journal, pause: forever }, world)
+    work.goOn()
+    await vi.waitFor(() => expect(stopped).not.toBeNull(), { interval: 1 })
+    await stopped
+    return { wasMoving, steps: states.map(({ step }) => step) }
+  }
+  let number = 1
+  for (; ; number += 1) {
+    const { wasMoving, steps } = await goOnUntil(number)
+    if (wasMoving) break
+    expect(steps, `look ${number}`).not.toContain('moving')
+  }
+  expect(number).toBeGreaterThan(3)
 })

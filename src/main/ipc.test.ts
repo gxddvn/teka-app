@@ -27,6 +27,7 @@ function setup(options: { trusted?: boolean } = {}) {
   const selectChat = vi.fn(() => ({ ok: true as const, chat: null }))
   const handlers: IpcHandlers = {
     'app:info': { parse: noArgs, handle },
+    'app:show-log': { parse: noArgs, handle: () => undefined },
     'folder:choose': { parse: noArgs, handle: () => null },
     'folder:open': { parse: oneAbsolutePath, handle: openFolder },
     'folder:last': { parse: noArgs, handle: () => null },
@@ -50,6 +51,8 @@ function setup(options: { trusted?: boolean } = {}) {
     'work:begin': { parse: oneInteger, handle: () => undefined },
     'work:pause': { parse: noArgs, handle: () => undefined },
     'work:resume': { parse: noArgs, handle: () => undefined },
+    'work:abandon': { parse: noArgs, handle: () => undefined },
+    'work:show-folder': { parse: noArgs, handle: () => undefined },
     'work:retry': { parse: noArgs, handle: () => undefined },
     'work:topic-files': { parse: oneInteger, handle: () => null },
   }

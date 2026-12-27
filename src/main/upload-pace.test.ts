@@ -30,6 +30,8 @@ test('writes every wait once and the total, without any names', () => {
   pace.finish(PROGRESS, {
     sentFiles: 2,
     failed: [],
+    waiting: [],
+    changed: [],
     withoutPreview: [],
     withoutCaption: [],
     stoppedBy: null,

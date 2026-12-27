@@ -57,7 +57,7 @@
 | `pnpm test:crash` | вбиває апку на кожному кроці й перевіряє, що нічого не зникло і не подвоїлося; пів хвилини |
 | `pnpm build` | збирає код у `out/` |
 | `pnpm probe` | проба TEKA-025 у **справжньому** Telegram, лише зі згоди власника й коли Teka закрита |
-| `pnpm app` | збирає `release/mac-arm64/Teka.app`; потрібен Xcode 26+, бо іконка у форматі Icon Composer (`build/Teka.icon`) |
+| `pnpm app` | збирає `release/mac-arm64/Teka.app` і `release/Teka-<версія>.dmg` для іншого Mac; потрібен Xcode 26+, бо іконка у форматі Icon Composer (`build/Teka.icon`) |
 
 Telegram: `src/core/telegram.ts` — межа, `src/main/telegram` — `mtcute`, `src/testing` — фейк для тестів і `dev:demo`.
 
