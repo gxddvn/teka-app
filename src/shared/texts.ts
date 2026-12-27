@@ -68,6 +68,8 @@ export interface StopQuestion {
 export const texts = {
   appName: 'Teka',
   version: (version: string) => `Teka ${version}`,
+  log: 'Журнал',
+  logHint: 'Що й коли робила Teka: без назв файлів і без паролів. Лежить лише на цьому Mac.',
   folder: {
     choose: 'Вибрати папку',
     dropHere: 'Відпустіть, щоб відкрити папку',

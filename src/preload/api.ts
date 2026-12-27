@@ -21,6 +21,7 @@ export function createApi<TFile>({
 
   return {
     appInfo: () => call('app:info'),
+    showLog: () => call('app:show-log'),
     chooseFolder: () => call('folder:choose'),
     openDroppedFolder: (file) => {
       const path = getPathForFile(file)

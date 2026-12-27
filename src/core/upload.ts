@@ -145,6 +145,8 @@ export interface UploadDeps {
   passGate?: (signal: AbortSignal) => Promise<void>
   /** Called before every message. */
   onMessage?: () => void
+  /** Called when a request has not got through or was refused. Only for the log. */
+  onTrouble?: (error: unknown) => void
   /** Makes a small JPEG of a photo; null when that is not possible. */
   makePreview: (photoPath: string, signal: AbortSignal) => Promise<Uint8Array | null>
   /** Makes a tiny JPEG of a video; null when that is not possible. */
@@ -597,6 +599,8 @@ class Uploader {
         return await request()
       } catch (error) {
         this.signal.throwIfAborted()
+        // A wait is not a trouble: everybody sees it in the progress.
+        if (!(error instanceof FloodWaitError)) this.deps.onTrouble?.(error)
         if (error instanceof FloodWaitError) {
           await this.wait('flood', error.seconds)
         } else if (error instanceof ConnectionLostError) {

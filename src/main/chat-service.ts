@@ -1,7 +1,8 @@
 import { isOwnGroup } from '../core/chat-check'
 import type { TelegramChat } from '../core/telegram'
-import type { ChatListResult, ChatResult, TopicListResult } from '../core/types'
+import type { ChatListResult, ChatResult, TelegramProblem, TopicListResult } from '../core/types'
 import type { AccountService } from './account-service'
+import type { Log } from './log-file'
 import type { SettingsStore } from './settings'
 import { toTelegramProblem } from './telegram-problem'
 
@@ -10,6 +11,7 @@ type FoundChat = { ok: true; chat: TelegramChat } | Extract<ChatResult, { ok: fa
 export interface ChatServiceDeps {
   account: Pick<AccountService, 'use'>
   settings: Pick<SettingsStore, 'read' | 'update'>
+  log: Pick<Log, 'problem'>
 }
 
 /** Knows which group the files go to. It is remembered by id, because a name can change. */
@@ -22,7 +24,7 @@ export class ChatService {
       const chats = await this.deps.account.use((telegram) => telegram.listChats())
       return { ok: true, chats: chats.filter(isOwnGroup) }
     } catch (error) {
-      return { ok: false, problem: toTelegramProblem(error) }
+      return this.failed(error)
     }
   }
 
@@ -46,8 +48,13 @@ export class ChatService {
       const topics = await this.deps.account.use((telegram) => telegram.listTopics(chatId))
       return { ok: true, topics }
     } catch (error) {
-      return { ok: false, problem: toTelegramProblem(error) }
+      return this.failed(error)
     }
+  }
+
+  private failed(error: unknown): { ok: false; problem: TelegramProblem } {
+    this.deps.log.problem('Telegram has not told about chats', error)
+    return { ok: false, problem: toTelegramProblem(error) }
   }
 
   private remember(chatId: number): Promise<void> {
@@ -59,7 +66,7 @@ export class ChatService {
       const chat = await this.deps.account.use((telegram) => telegram.getChat(chatId))
       return chat ? { ok: true, chat } : { ok: false, problem: 'chat-gone' }
     } catch (error) {
-      return { ok: false, problem: toTelegramProblem(error) }
+      return this.failed(error)
     }
   }
 }

@@ -46,7 +46,7 @@ const work = new WorkService({
   makeThumbnail: () => Promise.resolve(null),
   pause: () => Promise.resolve(),
   onChange: (state) => onState(state),
-  log: () => undefined,
+  log: { note: () => undefined, problem: () => undefined },
 })
 
 /** The next state in which the app waits for the owner. */

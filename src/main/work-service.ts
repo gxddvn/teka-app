@@ -33,6 +33,8 @@ import type { UploadJournal } from '../core/upload-journal'
 import type { UploadRules } from '../core/upload-rules'
 import type { AccountService } from './account-service'
 import { Gate } from './gate'
+import type { Log } from './log-file'
+import { describeError } from './safe-error'
 import { UploadPace } from './upload-pace'
 
 export interface WorkServiceDeps
@@ -46,7 +48,7 @@ export interface WorkServiceDeps
   /** Throws when the state of earlier uploads cannot be read: without it files would go twice. */
   journal: () => UploadJournal
   onChange: (state: WorkState) => void
-  log: (line: string) => void
+  log: Log
 }
 
 /** Everything that was made ready for the open folder. */
@@ -121,7 +123,7 @@ export class WorkService {
       await journal.forgetGone(folder.path, (source) => isGone(folder.path, source))
       return journal.unfinished(folder.path)
     } catch (error) {
-      console.error('Nobody knows whether something is unfinished', error)
+      this.deps.log.problem('Nobody knows whether something is unfinished', error)
       return null
     }
   }
@@ -249,7 +251,7 @@ export class WorkService {
   private clean(): void {
     this.cleaning = this.cleaning
       .then(() => clearUnpacked(this.deps.record))
-      .catch((error: unknown) => console.error('Unpacked files were not removed', error))
+      .catch((error: unknown) => this.deps.log.problem('Unpacked files were not removed', error))
   }
 
   /**
@@ -305,7 +307,7 @@ export class WorkService {
       const now = folder && (await checkRootFolder(folder.path))
       if (now?.ok === false) return this.giveUp(now.problem)
       if (error instanceof ReadOnlyFolderError) return this.giveUp('read-only')
-      console.error('The folder was not prepared', error)
+      this.deps.log.problem('The folder was not prepared', error)
       return this.giveUp('failed')
     }
   }
@@ -315,7 +317,7 @@ export class WorkService {
       this.deps.journal()
       return true
     } catch (error) {
-      console.error('The state of the uploads was not opened', error)
+      this.deps.log.problem('The state of the uploads was not opened', error)
       return false
     }
   }
@@ -337,8 +339,8 @@ export class WorkService {
   }
 
   private async send(prepared: Prepared, job: UploadJob, signal: AbortSignal): Promise<void> {
-    const { account, makePreview, makeThumbnail, messageGap, pause } = this.deps
-    const pace = new UploadPace(this.deps.log)
+    const { account, makePreview, makeThumbnail, messageGap, pause, log } = this.deps
+    const pace = new UploadPace((line) => log.note(line))
     let report: UploadReport | null = null
     let stoppedBy: UploadStop = 'signed-out'
     try {
@@ -352,9 +354,10 @@ export class WorkService {
           record,
           {
             telegram,
-            finishSource: (source, sent) => finishSource(prepared, source, sent),
+            finishSource: (source, sent) => finishSource(prepared, source, sent, log),
             passGate: (stop) => this.gate.pass(stop),
             onMessage: () => pace.countMessage(),
+            onTrouble: (error) => log.note(`Upload: ${describeError(error)}`),
             makePreview,
             makeThumbnail,
             onProgress: (progress) => {
@@ -372,7 +375,7 @@ export class WorkService {
     } catch (error) {
       if (signal.aborted) return
       if (!(error instanceof SignedOutError)) {
-        console.error('The upload has failed', error)
+        log.problem('The upload has failed', error)
         stoppedBy = 'crashed'
         report = null
       }
@@ -415,13 +418,14 @@ async function finishSource(
   { temp, done, plan }: Prepared,
   source: PlannedSource,
   sent: ReadonlySet<TopicFile>,
+  log: Log,
 ) {
   const skipped = plan.skipped.map(({ file }) => file)
   const outcome = await done.take(source, sent, skipped)
   if (outcome.moved && source.kind === 'archive') {
     await temp.remove(source.diskPath).catch((error: unknown) => {
       // The next launch will try again.
-      console.error('Unpacked files were not removed', error)
+      log.problem('Unpacked files were not removed', error)
     })
   }
   return outcome

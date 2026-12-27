@@ -15,6 +15,8 @@ import type {
  */
 export interface IpcContract {
   'app:info': { args: []; result: AppInfo }
+  /** Shows the log in Finder. */
+  'app:show-log': { args: []; result: void }
   /** Shows the system dialog; null when it was cancelled. */
   'folder:choose': { args: []; result: FolderResult | null }
   'folder:open': { args: [path: string]; result: FolderResult }
@@ -82,6 +84,7 @@ export interface AppInfo {
 /** What the window sees as `window.teka`. `TFile` is the DOM `File`, unknown outside the window. */
 export interface TekaApi<TFile = unknown> {
   appInfo(): Promise<AppInfo>
+  showLog(): Promise<void>
   chooseFolder(): Promise<FolderResult | null>
   openDroppedFolder(file: TFile): Promise<FolderResult>
   lastFolder(): Promise<FolderResult | null>

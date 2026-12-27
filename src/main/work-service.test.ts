@@ -8,6 +8,7 @@ import { FloodWaitError, SignedOutError, TelegramRefusal } from '../core/telegra
 import type { WorkState } from '../core/types'
 import { uploadRules } from '../core/upload-rules'
 import { FakeTelegram } from '../testing/fake-telegram'
+import { memoryLog } from '../testing/memory-log'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
@@ -37,6 +38,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
   const { root, telegram, chat, record, journal } = (world ??= await makeWorld())
   const states: WorkState[] = []
   const errors: unknown[] = []
+  const log = memoryLog()
   const work = new WorkService({
     account: {
       use: async (use) => {
@@ -57,7 +59,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     makeThumbnail: () => Promise.resolve(null),
     pause: () => Promise.resolve(),
     onChange: (state) => states.push(state),
-    log: () => undefined,
+    log,
     ...deps,
   })
   const reaches = (step: WorkState['step']) =>
@@ -67,7 +69,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     await reaches('plan')
   }
   const inTemp = () => listTree(join(root, '_temp'))
-  return { ...world, world, states, errors, work, reaches, prepare, inTemp }
+  return { ...world, world, states, errors, log, work, reaches, prepare, inTemp }
 }
 
 /** Waits for the end of time or for a stop. */
@@ -173,7 +175,6 @@ describe('preparation', () => {
   })
 
   test('without the journal nothing starts: files could go twice', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const journal = () => {
       throw new Error('file is not a database')
     }
@@ -181,16 +182,14 @@ describe('preparation', () => {
     work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'no-journal' }))
     await expect(inTemp()).rejects.toThrow('ENOENT')
-    log.mockRestore()
   })
 
   test('an unforeseen error is not silent', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { work, chat } = await setup({ freeSpace: () => Promise.reject(new Error('boom')) })
+    const freeSpace = () => Promise.reject(new Error('boom'))
+    const { work, chat, log } = await setup({ freeSpace })
     work.prepare(chat.id)
     await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'failed' }))
-    expect(log).toHaveBeenCalledOnce()
-    log.mockRestore()
+    expect(log.problems).toHaveLength(1)
   })
 })
 
@@ -492,7 +491,6 @@ describe('the report', () => {
   test.each([new SignedOutError(), new Error('boom')])(
     'names what is still waiting after a stop: %s',
     async (error) => {
-      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
       const { forgotten, telegram } = await trouble()
       // The closed topic is passed by, «4.txt» and one more file get through.
       const send = telegram.send.bind(telegram)
@@ -510,7 +508,6 @@ describe('the report', () => {
       // The archive is named by its files. The folder was not looked at again, so nobody has seen
       // the new file yet; the source itself is shown as one that is still waiting.
       expect(left).toEqual(['Дача/3.txt', 'Дача/Сад/нове.txt', 'Фото.zip'])
-      log.mockRestore()
     },
   )
 })
@@ -570,8 +567,7 @@ describe('another attempt', () => {
   })
 
   test('is possible after an unforeseen error', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { work, prepare, telegram, chat, reaches } = await setup()
+    const { work, prepare, telegram, chat, reaches, log } = await setup()
     await prepare()
     telegram.failNext('send', new Error('boom'))
     work.begin(chat.id)
@@ -584,11 +580,10 @@ describe('another attempt', () => {
         stoppedBy: 'crashed',
       },
     })
-    expect(log).toHaveBeenCalledOnce()
+    expect(log.problems).toHaveLength(1)
     work.retry()
     await reaches('finished')
     expect(work.state()).toMatchObject({ report: { sentFiles: 4 } })
-    log.mockRestore()
   })
 })
 
@@ -867,13 +862,11 @@ describe('after a sudden end', () => {
   })
 
   test('an unreadable journal is not a reason to hide the window', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { work } = await setup({
       journal: () => {
         throw new Error('file is not a database')
       },
     })
     await expect(work.unfinished()).resolves.toBeNull()
-    log.mockRestore()
   })
 })

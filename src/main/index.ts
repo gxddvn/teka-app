@@ -8,6 +8,7 @@ import {
   ipcMain,
   nativeTheme,
   Notification,
+  powerMonitor,
   powerSaveBlocker,
   safeStorage,
   session,
@@ -32,10 +33,12 @@ import {
   sendToWindows,
   twoTexts,
 } from './ipc'
+import { LogFile } from './log-file'
 import { makePhotoPreview } from './photo-preview'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
+import { StateLog } from './state-log'
 import type { Connect } from './telegram/connection'
 import { connectToTelegram } from './telegram/mtcute-connection'
 import { UnpackRecordFile } from './unpack-record'
@@ -80,6 +83,17 @@ app.on('second-instance', showWindow)
 
 const dataFile = (name: string) => join(app.getPath('userData'), name)
 
+const log = new LogFile(dataFile('logs'), {
+  ...(app.isPackaged ? {} : { echo: (line) => console.info(line) }),
+})
+const stateLog = new StateLog(log)
+log.note(`Teka ${app.getVersion()} has started, macOS ${process.getSystemVersion()}`)
+process.on('uncaughtExceptionMonitor', (error) => log.problem('Nobody caught an error', error))
+process.on('unhandledRejection', (error) => log.problem('Nobody waited for an error', error))
+app.on('render-process-gone', (_event, _contents, { reason }) =>
+  log.note(`The window has crashed: ${reason}`),
+)
+
 const cipher: Cipher = {
   isAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
   encrypt: (text) => safeStorage.encryptStringAsync(text),
@@ -103,10 +117,14 @@ const account = new AccountService({
   keys: new AppKeyStore(new SecretFile(dataFile('telegram-key.bin'), cipher)),
   session: new SecretFile(dataFile('telegram-session.bin'), cipher),
   connect: demo?.connect ?? connect,
-  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'account:changed', state),
+  onChange: (state) => {
+    stateLog.account(state)
+    sendToWindows(BrowserWindow.getAllWindows(), 'account:changed', state)
+  },
+  log,
 })
 
-const chats = new ChatService({ account, settings })
+const chats = new ChatService({ account, settings, log })
 
 const tempRoot = app.getPath('temp')
 
@@ -150,10 +168,11 @@ const work = new WorkService({
   makeThumbnail: makeVideoThumbnail,
   messageGap: MESSAGE_GAP_MS,
   onChange: (state) => {
+    stateLog.work(state)
     watch.follow(state)
     sendToWindows(BrowserWindow.getAllWindows(), 'work:changed', state)
   },
-  log: (line) => console.info(line),
+  log,
 })
 
 const closeGuard = new CloseGuard({
@@ -169,6 +188,7 @@ registerIpc(
   ipcMain,
   {
     'app:info': { parse: noArgs, handle: () => ({ version: app.getVersion() }) },
+    'app:show-log': { parse: noArgs, handle: () => shell.showItemInFolder(log.path) },
     'folder:choose': { parse: noArgs, handle: () => folders.choose() },
     'folder:open': { parse: oneAbsolutePath, handle: (path) => folders.open(path) },
     'folder:last': { parse: noArgs, handle: () => folders.last() },
@@ -214,6 +234,8 @@ void app.whenReady().then(async () => {
     return app.exit()
   }
   denyPermissions(session.defaultSession)
+  powerMonitor.on('suspend', () => log.note('The Mac falls asleep'))
+  powerMonitor.on('resume', () => log.note('The Mac has woken up'))
   work.start()
   // The Keychain answers only after the app is ready.
   void account.start()
@@ -233,7 +255,7 @@ function showNotification(message: OwnerMessage): void {
   notification?.close()
   notification = new Notification(message)
   notification.on('click', showWindow)
-  notification.on('failed', (_event, error) => console.error('No notification', error))
+  notification.on('failed', () => log.note('macOS has not shown the notification'))
   notification.show()
 }
 

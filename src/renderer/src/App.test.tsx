@@ -104,6 +104,13 @@ test('the version is shown', async () => {
   expect(await screen.findByText('Teka 1.0.0')).toBeTruthy()
 })
 
+test('the log can be opened from the first screen', async () => {
+  const showLog = vi.fn(() => Promise.resolve())
+  setup({ showLog })
+  await userEvent.click(await button(texts.log))
+  expect(showLog).toHaveBeenCalledOnce()
+})
+
 test.each<[FolderContents, string]>([
   [{ archives: 2, folders: 1, files: 0 }, '2 архіви й 1 папка чекають'],
   [{ archives: 1, folders: 0, files: 0 }, '1 архів чекає'],

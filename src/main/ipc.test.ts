@@ -27,6 +27,7 @@ function setup(options: { trusted?: boolean } = {}) {
   const selectChat = vi.fn(() => ({ ok: true as const, chat: null }))
   const handlers: IpcHandlers = {
     'app:info': { parse: noArgs, handle },
+    'app:show-log': { parse: noArgs, handle: () => undefined },
     'folder:choose': { parse: noArgs, handle: () => null },
     'folder:open': { parse: oneAbsolutePath, handle: openFolder },
     'folder:last': { parse: noArgs, handle: () => null },

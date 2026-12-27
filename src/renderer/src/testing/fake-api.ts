@@ -51,6 +51,7 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
   Element.prototype.scrollIntoView = () => undefined
   window.teka = {
     appInfo: () => Promise.resolve({ version: '1.0.0' }),
+    showLog: unexpected,
     chooseFolder: () => Promise.resolve(null),
     openDroppedFolder: unexpected,
     lastFolder: () => Promise.resolve(null),

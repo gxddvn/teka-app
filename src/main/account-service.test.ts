@@ -5,6 +5,7 @@ import { ConnectionLostError, SignedOutError } from '../core/telegram'
 import type { AccountState } from '../core/types'
 import { FakeAccount } from '../testing/fake-account'
 import { fakeCipher } from '../testing/fake-cipher'
+import { memoryLog } from '../testing/memory-log'
 import { makeTempDir } from '../testing/temp-dir'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
@@ -28,6 +29,7 @@ async function setup(cipher = fakeCipher()) {
       session: new SecretFile(join(dir, 'session.bin'), cipher),
       connect: telegram.connect,
       onChange: (state) => states.push(state),
+      log: memoryLog(),
     })
     await account.start()
     return account

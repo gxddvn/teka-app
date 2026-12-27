@@ -75,6 +75,7 @@ export function App() {
         error={account.error ?? work.error}
         onPickChat={() => undefined}
         onSignOut={() => undefined}
+        onShowLog={work.showLog}
         onStart={() => undefined}
         onGoOn={() => undefined}
       />
@@ -129,6 +130,7 @@ function Workspace({ account, name, folder, work }: WorkspaceProps) {
           error={account.error ?? work.error}
           onPickChat={() => setPicking(true)}
           onSignOut={account.signOut}
+          onShowLog={work.showLog}
           onStart={work.prepare}
           onGoOn={(chatId) => {
             if (chosen.chat?.id !== chatId) chosen.select(chatId)

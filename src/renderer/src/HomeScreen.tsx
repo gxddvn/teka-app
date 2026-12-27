@@ -18,6 +18,7 @@ interface HomeScreenProps {
   error: string | null
   onPickChat: () => void
   onSignOut: () => void
+  onShowLog: () => void
   onStart: (chatId: number) => void
   /** Goes on with what was not finished, in the group where it was started. */
   onGoOn: (chatId: number) => void
@@ -31,6 +32,7 @@ export function HomeScreen({
   error,
   onPickChat,
   onSignOut,
+  onShowLog,
   onStart,
   onGoOn,
 }: HomeScreenProps) {
@@ -103,6 +105,9 @@ export function HomeScreen({
               </button>
             </>
           )}
+          <button type="button" className="link" title={texts.logHint} onClick={onShowLog}>
+            {texts.log}
+          </button>
           <Version />
         </footer>
       </Glass>
