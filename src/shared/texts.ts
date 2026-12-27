@@ -23,6 +23,7 @@ import {
   plural,
   type PluralForms,
 } from './format'
+import type { WorkResult } from './work-result'
 
 const UNPACK_BY_HAND = 'Розпакуйте його у Finder і покладіть папку сюди.'
 
@@ -322,9 +323,11 @@ export const texts = {
     } satisfies StopQuestion,
   },
   finished: {
-    allDone: 'Усе в Telegram',
-    almost: 'Майже все перенесено',
-    stopped: 'Перенесення зупинилося',
+    titles: {
+      'all-done': 'Усе в Telegram',
+      almost: 'Майже все перенесено',
+      stopped: 'Перенесення зупинилося',
+    } satisfies Record<WorkResult, string>,
     sent: (sent: number, total: number) =>
       `Надіслано ${formatNumber(sent)} з ${formatCount(total, ['файла', 'файлів', 'файлів'])}.`,
     tidy: 'Перенесене лежить у папці _done, папку _temp очищено.',
@@ -372,6 +375,14 @@ export const texts = {
       refused: 'Telegram кілька разів поспіль відмовився приймати файли. Спробуйте пізніше.',
       crashed: 'Сталася непередбачена помилка, решта файлів не пішла.',
     } satisfies Record<UploadStop, string>,
+  },
+  /** System notifications, which come when the window is out of sight. */
+  notification: {
+    seeReport: 'Що лишилося й чому, видно у звіті.',
+    planReady: 'План готовий',
+    planHint: 'Подивіться, що куди піде, і натисніть «Перенести».',
+    emptyHint: 'Подробиці видно у вікні Teka.',
+    notPrepared: 'Папку не оброблено',
   },
   size: formatSize,
   unexpectedError: 'Щось пішло не так. Спробуйте ще раз.',

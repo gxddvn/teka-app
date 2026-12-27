@@ -193,7 +193,7 @@ describe('the report', () => {
     const { changeWork } = await setup(finished({}, [{ moved: true }, { moved: true }]), {
       cancelWork,
     })
-    expect(screen.getByRole('heading', { name: texts.finished.allDone })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: texts.finished.titles['all-done'] })).toBeTruthy()
     expect(page()).toContain(texts.finished.tidy)
     expect(screen.queryByRole('button', { name: texts.finished.again })).toBeNull()
     await press(texts.finished.more)
@@ -219,7 +219,7 @@ describe('the report', () => {
       ),
       { retryUpload },
     )
-    expect(screen.getByRole('heading', { name: texts.finished.almost })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
     // 338 of 340 is not everything, so it is never shown as 100%.
     expect(page()).toContain('99%Надіслано 338 з 340 файлів.')
     expect(page()).toContain(`Сімʼя.zip${texts.finished.stays['not-all-sent']}`)
@@ -248,8 +248,8 @@ describe('the report', () => {
       leavesBehind: true,
     }
     await setup({ ...finished({}, [{ moved: true }, { moved: true }]), plan } as WorkState)
-    expect(screen.queryByRole('heading', { name: texts.finished.allDone })).toBeNull()
-    expect(screen.getByRole('heading', { name: texts.finished.almost })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: texts.finished.titles['all-done'] })).toBeNull()
+    expect(screen.getByRole('heading', { name: texts.finished.titles.almost })).toBeTruthy()
     const reason = screen.getByText(texts.plan.warningReasons['zip-damaged'])
     expect(reason.closest('details')?.open).toBe(true)
     expect(screen.getByText('зламаний.zip')).toBeTruthy()
@@ -260,7 +260,7 @@ describe('the report', () => {
     async (stoppedBy) => {
       const retryUpload = action()
       await setup(finished({ stoppedBy }, [null, null]), { retryUpload })
-      expect(screen.getByRole('heading', { name: texts.finished.stopped })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: texts.finished.titles.stopped })).toBeTruthy()
       expect(screen.getByRole('alert').textContent).toBe(texts.finished.stops[stoppedBy])
       expect(page()).toContain(texts.finished.outcomes.waiting)
       await press(texts.finished.goOn)

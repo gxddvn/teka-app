@@ -7,6 +7,8 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  Notification,
+  powerSaveBlocker,
   safeStorage,
   session,
   shell,
@@ -40,6 +42,7 @@ import { UnpackRecordFile } from './unpack-record'
 import { makeVideoThumbnail } from './video-thumbnail'
 import { createMainWindow } from './window'
 import { WorkService } from './work-service'
+import { WorkWatch, type OwnerMessage } from './work-watch'
 
 app.setName(texts.appName)
 // The window is always light, so the system dialogs over it are light too.
@@ -60,8 +63,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('activate', () => {
-  if (app.isReady() && BrowserWindow.getAllWindows().length === 0)
-    void createMainWindow(appUrl, closeGuard)
+  if (app.isReady() && BrowserWindow.getAllWindows().length === 0) showWindow()
 })
 
 // `pnpm dev:demo`: the whole app with a made-up Telegram. Not a part of the built app.
@@ -74,7 +76,7 @@ const probe =
 
 // Two copies would clear up each other's unpacked files.
 if (!app.requestSingleInstanceLock()) app.exit()
-app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+app.on('second-instance', showWindow)
 
 const dataFile = (name: string) => join(app.getPath('userData'), name)
 
@@ -111,8 +113,24 @@ const tempRoot = app.getPath('temp')
 /** Telegram watches accounts in unofficial apps, so a calm pace is worth more than speed. */
 const MESSAGE_GAP_MS = 1000
 
+/** Only the newest one matters. Kept here, or a click on it would find nobody. */
+let notification: Notification | null = null
+
 /** Opened when it is needed for the first time; a failure is tried again. */
 let journal: UploadJournal | null = null
+
+const watch = new WorkWatch({
+  keepAwake: () => {
+    // The screen may go dark: only the Mac itself has to stay awake.
+    const id = powerSaveBlocker.start('prevent-app-suspension')
+    return () => void powerSaveBlocker.stop(id)
+  },
+  isWatched: () => BrowserWindow.getFocusedWindow() !== null,
+  // The first look at notifications makes macOS ask the owner, once, whether Teka may show them.
+  // Asked only at the end of the work, the question would hide the first notification.
+  prepareToNotify: () => void Notification.isSupported(),
+  notify: showNotification,
+})
 
 const work = new WorkService({
   account,
@@ -131,7 +149,10 @@ const work = new WorkService({
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
   makeThumbnail: makeVideoThumbnail,
   messageGap: MESSAGE_GAP_MS,
-  onChange: (state) => sendToWindows(BrowserWindow.getAllWindows(), 'work:changed', state),
+  onChange: (state) => {
+    watch.follow(state)
+    sendToWindows(BrowserWindow.getAllWindows(), 'work:changed', state)
+  },
   log: (line) => console.info(line),
 })
 
@@ -198,6 +219,23 @@ void app.whenReady().then(async () => {
   void account.start()
   await createMainWindow(appUrl, closeGuard)
 })
+
+/** Brings the only window to the front, wherever it is, or makes a new one. */
+function showWindow(): void {
+  const [window] = BrowserWindow.getAllWindows()
+  if (!window) return void createMainWindow(appUrl, closeGuard)
+  if (window.isMinimized()) window.restore()
+  window.show()
+  app.focus({ steal: true })
+}
+
+function showNotification(message: OwnerMessage): void {
+  notification?.close()
+  notification = new Notification(message)
+  notification.on('click', showWindow)
+  notification.on('failed', (_event, error) => console.error('No notification', error))
+  notification.show()
+}
 
 /** Finder opens the folder with `_done` marked in it. The window never names a path itself. */
 function showWorkFolder(): void {

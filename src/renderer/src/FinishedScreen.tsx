@@ -1,5 +1,6 @@
 import type { SourceOutcome, SourceSummary, UploadReport, WorkState } from '../../core/types'
 import { texts } from '../../shared/texts'
+import { resultOf } from '../../shared/work-result'
 import { ErrorNote } from './ErrorNote'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
@@ -22,9 +23,10 @@ export function FinishedScreen(props: FinishedScreenProps) {
   const { plan, progress, report } = state
   const { sources: outcomes } = progress
   const { sentFiles: sent, stoppedBy } = report
-  const isStopped = stoppedBy !== null
+  const result = resultOf(state)
+  const isStopped = result === 'stopped'
+  const isAllDone = result === 'all-done'
   const isAllMoved = outcomes.every((outcome) => outcome?.moved)
-  const isAllDone = !isStopped && isAllMoved && !plan.leavesBehind
   const canRetry =
     isStopped ||
     report.failed.length > 0 ||
@@ -49,13 +51,7 @@ export function FinishedScreen(props: FinishedScreenProps) {
         )
       }
     >
-      <h1>
-        {isStopped
-          ? texts.finished.stopped
-          : isAllDone
-            ? texts.finished.allDone
-            : texts.finished.almost}
-      </h1>
+      <h1>{texts.finished.titles[result]}</h1>
       <ErrorNote error={error ?? (stoppedBy && texts.finished.stops[stoppedBy])} />
       <div className="fill">
         <section className="pane">

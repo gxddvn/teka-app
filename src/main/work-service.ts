@@ -9,6 +9,7 @@ import { clearUnpacked, TempFolder, type UnpackRecord } from '../core/temp-folde
 import type {
   FolderResult,
   PlannedSource,
+  PlanSummary,
   ScanWarning,
   TopicContents,
   TopicFile,
@@ -130,7 +131,10 @@ export class WorkService {
     if (this.running) return
     this.again = () => this.prepare(chatId)
     this.setPreparing()
-    this.run((signal) => this.makePlan(signal, () => chatId))
+    this.run(async (signal) => {
+      const plan = await this.makePlan(signal, () => chatId)
+      if (plan) this.set({ step: 'plan', plan })
+    })
   }
 
   /**
@@ -142,10 +146,11 @@ export class WorkService {
     this.again = () => this.goOn()
     this.setPreparing()
     this.run(async (signal) => {
-      await this.makePlan(signal, (root) => this.deps.journal().unfinished(root)?.chatId ?? null)
+      const findChat = (root: string) => this.deps.journal().unfinished(root)?.chatId ?? null
+      const plan = await this.makePlan(signal, findChat)
       const { prepared } = this
-      if (signal.aborted || this.current.step !== 'plan' || !prepared) return
-      if (prepared.hasNews || prepared.plan.sources.length === 0) return
+      if (!plan || !prepared) return
+      if (prepared.hasNews || plan.sources.length === 0) return this.set({ step: 'plan', plan })
       await this.move(prepared, this.newJob(prepared, prepared.chatId), signal)
     })
   }
@@ -247,11 +252,14 @@ export class WorkService {
       .catch((error: unknown) => console.error('Unpacked files were not removed', error))
   }
 
-  /** `findChat` gets the path of the folder; without a group there is nothing to do. */
+  /**
+   * Null when there is no plan, and then the state already says why. `findChat` gets the path of
+   * the folder; without a group there is nothing to do.
+   */
   private async makePlan(
     signal: AbortSignal,
     findChat: (root: string) => number | null,
-  ): Promise<void> {
+  ): Promise<PlanSummary | null> {
     const { currentFolder, freeSpace, record } = this.deps
     this.prepared = null
     this.job = null
@@ -276,7 +284,10 @@ export class WorkService {
       const deps = { rules, temp, freeSpace, titles: known.titleOf, onProgress }
       const result = await prepareFolder(folder, deps, signal)
       signal.throwIfAborted()
-      if (!result.ok) return this.set({ step: 'no-space', need: result.need, free: result.free })
+      if (!result.ok) {
+        this.set({ step: 'no-space', need: result.need, free: result.free })
+        return null
+      }
 
       const { plan, warnings } = result
       const { sent, hasNews, changed } = comparePlan(known, plan.sources)
@@ -286,17 +297,16 @@ export class WorkService {
       const done = new DoneFolder(root)
       const news = { hasNews, changed, missing }
       this.prepared = { root, rootStamp, chatId, ...news, plan, warnings, rules, temp, done }
-      const summary = summarizePlan(plan, warnings, rules, { sent, changed, missing })
-      this.set({ step: 'plan', plan: summary })
+      return summarizePlan(plan, warnings, rules, { sent, changed, missing })
     } catch (error) {
-      if (signal.aborted) return
+      if (signal.aborted) return null
       this.clean()
       // The folder may have disappeared in the middle of the work.
       const now = folder && (await checkRootFolder(folder.path))
       if (now?.ok === false) return this.giveUp(now.problem)
       if (error instanceof ReadOnlyFolderError) return this.giveUp('read-only')
       console.error('The folder was not prepared', error)
-      this.giveUp('failed')
+      return this.giveUp('failed')
     }
   }
 
@@ -310,8 +320,9 @@ export class WorkService {
     }
   }
 
-  private giveUp(problem: WorkProblem | null): void {
+  private giveUp(problem: WorkProblem | null): null {
     this.set({ step: 'idle', problem })
+    return null
   }
 
   private async move(prepared: Prepared, job: UploadJob, signal: AbortSignal): Promise<void> {
