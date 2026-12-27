@@ -1,4 +1,5 @@
-# `pnpm app` makes release/mac-arm64/Teka.app. Needs Xcode 26 or newer: it compiles the icon.
+# `pnpm app` makes release/mac-arm64/Teka.app for this Mac and release/Teka-<version>.dmg with the
+# same app for another one. Needs Xcode 26 or newer: it compiles the icon.
 appId: io.github.gxddvn.teka
 productName: Teka
 copyright: Copyright © 2026 gxddvn
@@ -18,7 +19,7 @@ mac:
   icon: build/Teka.icon
   category: public.app-category.utilities
   target:
-    - target: dir
+    - target: dmg
       arch: arm64
   electronLanguages: [uk, en]
   # Signed without an Apple certificate: opens on this Mac. The hardened runtime needs a real one.
@@ -32,6 +33,19 @@ mac:
     NSDownloadsFolderUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
     NSRemovableVolumesUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
     NSNetworkVolumesUsageDescription: Teka читає папку, яку ви вибрали, щоб перенести файли в Telegram.
+
+dmg:
+  title: Teka
+  artifactName: Teka-${version}.${ext}
+  # Only an app that updates itself needs it.
+  writeUpdateInfo: false
+  iconSize: 96
+  # The places fit the arrow on the usual background of `electron-builder`, 540 × 380.
+  contents:
+    - { x: 130, y: 224 }
+    - { x: 410, y: 224, type: link, path: /Applications }
+    # Without an Apple certificate another Mac does not open the app at the first double click.
+    - { x: 270, y: 80, type: file, path: build/first-open.txt, name: Як відкрити вперше.txt }
 
 # The app holds a Telegram session, so nobody may run their own code inside it.
 electronFuses:
