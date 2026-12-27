@@ -3,7 +3,7 @@ import { crc32, deflateSync } from 'node:zlib'
 import sharp, { type Sharp } from 'sharp'
 import { readBmp } from './bmp'
 import { readHeic } from './heic'
-import { MAX_RATIO, MAX_SIDE, QUALITY } from './photo-preview'
+import { MAX_RATIO, MAX_SIDE, QUALITY } from './picture-limits'
 
 // The photos of an archive go by once, so there is nothing to keep in memory.
 sharp.cache(false)

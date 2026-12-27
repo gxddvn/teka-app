@@ -27,8 +27,6 @@ import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
 import { CloseGuard } from './close-guard'
-import { macCloudFiles } from './cloud-files'
-import { windowsCloudFiles } from './windows-cloud-files'
 import { FolderService } from './folder-service'
 import {
   noArgs,
@@ -44,15 +42,14 @@ import {
 import { LanguageService } from './language-service'
 import { LogFile } from './log-file'
 import { menuTemplate } from './menu'
-import { makePhotoPreview } from './photo-preview'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
 import { StateLog } from './state-log'
+import { loadSystemParts } from './system'
 import type { Connect } from './telegram/connection'
 import { connectToTelegram } from './telegram/mtcute-connection'
 import { UnpackRecordFile } from './unpack-record'
-import { makeVideoThumbnail } from './video-thumbnail'
 import { createMainWindow } from './window'
 import { WorkService } from './work-service'
 import { WorkWatch, type OwnerMessage } from './work-watch'
@@ -184,16 +181,9 @@ const work = new WorkService({
     const free = bavail * bsize
     return demo?.freeSpace(free) ?? free
   },
-  cloud: process.platform === 'win32' ? windowsCloudFiles() : macCloudFiles(),
+  ...(await loadSystemParts(tempRoot)),
   record: new UnpackRecordFile(dataFile('unpacked.json')),
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
-  makePreview: async (path, signal) => {
-    if (process.platform !== 'win32') return makePhotoPreview(path, tempRoot, signal)
-    // The app for a Mac does not have these libraries at all.
-    const { makePhotoPreviewOnWindows } = await import('./photo-preview-windows')
-    return makePhotoPreviewOnWindows(path, signal)
-  },
-  makeThumbnail: makeVideoThumbnail,
   // The owner may have changed the language after an attempt that got through without an answer.
   describeParts: (file) => ({
     text: language.texts().inTopic.parts(file),
