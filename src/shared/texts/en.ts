@@ -170,7 +170,7 @@ export const en: Texts = {
     checkAgain: 'Check Again',
   },
   home: {
-    title: 'What goes where?',
+    title: 'What to move and where?',
     from: 'From',
     to: 'To',
     noFolder: 'No folder chosen yet',
@@ -188,7 +188,7 @@ export const en: Texts = {
     nothingWaits: 'There are no new archives, folders or files in this folder.',
     dropFolder: 'Drag a folder here',
     start: 'Prepare',
-    safe: 'Teka will unpack the archives into the _temp folder and show what goes to which topic. Nothing is sent to Telegram at this step.',
+    safe: 'Teka will unpack the archives into the _temp folder and show what goes to which topic. Nothing goes to Telegram yet.',
     unfinished: 'Unfinished move',
     unfinishedInGroup: 'To your group',
     unfinishedFiles: (sent, total) => {
@@ -343,7 +343,7 @@ export const en: Texts = {
   finished: {
     titles: {
       'all-done': 'Everything is in Telegram',
-      almost: 'Almost everything has been moved',
+      almost: 'Almost everything is moved',
       stopped: 'The move has stopped',
     },
     sent: (sent, total) => `${format.number(sent)} of ${formatCount(total, FILES)} in Telegram.`,
