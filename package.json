@@ -1,7 +1,7 @@
 {
   "name": "teka-app",
   "productName": "Teka",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Mac app that uploads folders and ZIP archives into the topics of a Telegram group",
   "license": "MIT",
