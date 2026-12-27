@@ -9,6 +9,7 @@ const PLAN: PlanSummary = {
   size: 50,
   sentFiles: 0,
   sentSize: 0,
+  inCloud: { files: 0, bytes: 0 },
   changed: [],
   missing: [],
   split: [],
@@ -135,9 +136,9 @@ describe('a notification', () => {
     [
       'a full disk',
       PREPARING,
-      { step: 'no-space', need: 2e9, free: 1e9 },
+      { step: 'no-space', need: 2e9, free: 1e9, cloudSize: 0 },
       texts.noSpace.title,
-      texts.noSpace.text(2e9, 1e9),
+      texts.noSpace.text({ need: 2e9, free: 1e9, cloudSize: 0 }),
     ],
     [
       'a folder that cannot be prepared',

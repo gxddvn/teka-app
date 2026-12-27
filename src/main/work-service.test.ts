@@ -130,7 +130,7 @@ describe('preparation', () => {
     const { work, chat, reaches, inTemp } = await setup({ freeSpace })
     work.prepare(chat.id)
     await reaches('no-space')
-    expect(work.state()).toEqual({ step: 'no-space', need: 500_008_192, free: 1000 })
+    expect(work.state()).toEqual({ step: 'no-space', need: 500_008_192, free: 1000, cloudSize: 0 })
     await expect(inTemp()).resolves.toEqual([])
     freeSpace.mockResolvedValue(1e12)
     work.prepareAgain()

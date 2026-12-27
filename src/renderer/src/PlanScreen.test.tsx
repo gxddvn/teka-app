@@ -162,6 +162,12 @@ test('big and skipped files and warnings are listed apart, each with its reason'
   expect(plain(warnings)).toContain('старий.zipАрхів під паролем.')
 })
 
+test('files that are only in iCloud are counted, so a long wait is no surprise', async () => {
+  setup({ plan: { ...PLAN, inCloud: { files: 2, bytes: 3_000_000_000 } } })
+  const note = await screen.findByText(/лише в iCloud/)
+  expect(plain(note)).toContain('2 файли (3 ГБ) лежать лише в iCloud. Teka завантажить їх')
+})
+
 test('a very long list is cut and says how much is left', async () => {
   const warnings = Array.from({ length: 250 }, (_, index) => ({
     path: [`${index}.zip`],

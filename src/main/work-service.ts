@@ -42,7 +42,7 @@ import { UploadPace } from './upload-pace'
 
 export interface WorkServiceDeps
   extends
-    Pick<PrepareDeps, 'freeSpace'>,
+    Pick<PrepareDeps, 'freeSpace' | 'cloud'>,
     Pick<UploadDeps, 'makePreview' | 'makeThumbnail' | 'describeParts' | 'messageGap' | 'pause'> {
   account: Pick<AccountService, 'use'>
   currentFolder: () => Promise<FolderResult | null>
@@ -282,7 +282,7 @@ export class WorkService {
     signal: AbortSignal,
     findChat: (root: string) => number | null,
   ): Promise<PlanSummary | null> {
-    const { currentFolder, freeSpace, record } = this.deps
+    const { currentFolder, freeSpace, cloud, record } = this.deps
     this.prepared = null
     this.job = null
     let folder: FolderResult | null = null
@@ -304,11 +304,12 @@ export class WorkService {
       const temp = new TempFolder(root, record)
       const onProgress: PrepareDeps['onProgress'] = (progress) =>
         this.set({ step: 'preparing', progress })
-      const deps = { rules, temp, freeSpace, titles: known.titleOf, onProgress }
+      const deps = { rules, temp, freeSpace, cloud, titles: known.titleOf, onProgress }
       const result = await prepareFolder(folder, deps, signal)
       signal.throwIfAborted()
       if (!result.ok) {
-        this.set({ step: 'no-space', need: result.need, free: result.free })
+        const { need, free, cloudSize } = result
+        this.set({ step: 'no-space', need, free, cloudSize })
         return null
       }
 
@@ -417,6 +418,7 @@ export class WorkService {
             onTrouble: (error) => log.note(`Upload: ${describeError(error)}`),
             makePreview,
             makeThumbnail,
+            cloud: this.deps.cloud,
             partSize: prepared.rules.partSize,
             describeParts,
             onProgress: (progress) => {

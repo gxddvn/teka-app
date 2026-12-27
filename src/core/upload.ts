@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bytesContent } from './bytes-content'
 import { findObstacle } from './chat-check'
+import type { CloudFiles } from './cloud-files'
 import type { TakeResult } from './done-folder'
 import { nameParts, partSizes, type FilePart } from './file-parts'
 import { FileProblemError, isSameStamp, openContent, readStamp } from './local-files'
@@ -157,6 +158,8 @@ export interface UploadDeps {
   makePreview: (photoPath: string, signal: AbortSignal) => Promise<Uint8Array | null>
   /** Makes a tiny JPEG of a video; null when that is not possible. */
   makeThumbnail: (videoPath: string) => Promise<Uint8Array | null>
+  /** Brings files that are only in iCloud. */
+  cloud?: Pick<CloudFiles, 'download'> | undefined
   /** How big the pieces of a file over the limit are. */
   partSize: number
   /** What stands over the pieces in the topic: whose they are and how to put them together. */
@@ -225,6 +228,8 @@ class Uploader {
   private lastMessageAt = -Infinity
   /** Bytes of files that are on their way: they are in the progress, though the file is not. */
   private readonly onTheWay = new Map<TopicFile, number>()
+  /** Files that were only in iCloud and are on this Mac now. */
+  private readonly brought = new Set<TopicFile>()
   /** The newest message in every topic, as far as it is known. */
   private readonly newest = new Map<number, number>()
 
@@ -414,6 +419,7 @@ class Uploader {
     topic: PlannedTopic,
     { file, type }: Extract<PlannedMessage, { kind: 'file' }>,
   ): Promise<void> {
+    await this.bringHere(file)
     if (type === 'split' || this.record.isCut(file)) {
       await this.uploadInParts(topicId, topic, file)
     } else if (type === 'photo') {
@@ -426,6 +432,38 @@ class Uploader {
       const content: OutgoingContent = { kind: 'document', file: original }
       await this.send(topicId, this.record.slotOf(file, 'main'), content, sha256)
     }
+  }
+
+  /**
+   * Has to be done before anything looks into the file: such a read hangs until iCloud answers, and
+   * nobody would know what the app is waiting for.
+   */
+  private async bringHere(file: TopicFile): Promise<void> {
+    const { cloud, telegram } = this.deps
+    if (!file.isInCloud || !cloud || this.brought.has(file)) return
+    const { signal } = this
+    const download = async (): Promise<boolean> => {
+      await this.passGate()
+      this.update({ wait: { reason: 'icloud', until: null } })
+      try {
+        await cloud.download(file.diskPath, file.size, signal)
+        return true
+      } catch (error) {
+        signal.throwIfAborted()
+        // It may simply be gone.
+        await readStamp(file.diskPath)
+        this.deps.onTrouble?.(error)
+        return false
+      } finally {
+        this.update({ wait: null })
+      }
+    }
+    if (!(await download())) {
+      // Without the internet iCloud is not to blame. The other files wait for it in the same way.
+      await this.persist(() => telegram.getChat(this.job.chatId, { signal }))
+      if (!(await download())) throw new FileProblemError('not-downloaded')
+    }
+    this.brought.add(file)
   }
 
   /**
@@ -693,7 +731,7 @@ class Uploader {
     }
   }
 
-  private async wait(reason: UploadWait['reason'], seconds: number): Promise<void> {
+  private async wait(reason: TelegramWait, seconds: number): Promise<void> {
     this.update({ wait: waitFor(reason, seconds) })
     await this.pause(seconds * 1000, this.signal)
     this.update({ wait: null })
@@ -776,7 +814,9 @@ function looksLike(content: TopicMessage['content'], look: TopicMessage['content
   return content.kind === 'photo' && look.kind === 'photo'
 }
 
-function waitFor(reason: UploadWait['reason'], seconds: number): UploadWait {
+type TelegramWait = Exclude<UploadWait['reason'], 'icloud'>
+
+function waitFor(reason: TelegramWait, seconds: number): UploadWait {
   return { reason, until: Date.now() + seconds * 1000 }
 }
 

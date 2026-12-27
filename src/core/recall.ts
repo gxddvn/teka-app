@@ -111,6 +111,8 @@ function collectQuestions(
         if (messageIds.length > 0) question.sent.push({ file, messageIds })
         // The upload looks for a message on its way by itself, and the wish of the owner comes first.
         if (same?.isAgain || same?.messages.main?.status === 'sending') continue
+        // Nobody can compare it without downloading, and that may take hours.
+        if (file.isInCloud) continue
         const delivered = journal.findDelivered(chatId, deliveredPath(file), file.size)
         if (delivered.length > 0) question.candidates.push({ file, delivered })
       }

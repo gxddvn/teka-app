@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { appendFile, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
+import { FakeCloud } from '../testing/fake-cloud'
 import { FakeTelegram } from '../testing/fake-telegram'
 import { buildMovie } from '../testing/movie'
 import { memoryRecord } from '../testing/memory-record'
@@ -33,10 +34,13 @@ async function setup(
   tree: Tree,
   chatChanges: Partial<TelegramChat> = {},
   changes: Partial<UploadRules> = {},
+  inCloud: string[] = [],
 ) {
   const rules = { ...uploadRules(), ...changes }
   const root = await makeTempDir()
   await writeTree(root, tree)
+  const cloud = new FakeCloud()
+  await cloud.takeAway(...inCloud.map((path) => join(root, path)))
 
   const telegram = new FakeTelegram()
   const chat = telegram.addChat(chatChanges)
@@ -45,7 +49,7 @@ async function setup(
   const temp = new TempFolder(root, memoryRecord())
   const prepared = await prepareFolder(
     { path: root, name: 'Архів' },
-    { rules, temp, freeSpace: () => Promise.resolve(1e12) },
+    { rules, temp, cloud, freeSpace: () => Promise.resolve(1e12) },
   )
   if (!prepared.ok) throw new Error('No space')
   const { plan } = prepared
@@ -63,6 +67,7 @@ async function setup(
         finishSource: (source, sent) => done.take(source, sent),
         makePreview: () => Promise.resolve(new Uint8Array(PREVIEW)),
         makeThumbnail: () => Promise.resolve(null),
+        cloud,
         partSize: rules.partSize,
         describeParts: ({ name, size, parts }) => `${name}: ${size} / ${parts}`,
         onProgress: (state) => progress.push(state),
@@ -92,6 +97,7 @@ async function setup(
       .find((file) => file.place === place)?.messages[part]
   return {
     root,
+    cloud,
     telegram,
     chat,
     plan,
@@ -679,6 +685,74 @@ describe('problems with files', () => {
     await expect(upload()).resolves.toMatchObject({ sentFiles: 0, stoppedBy: 'refused' })
     await expect(retry()).resolves.toMatchObject({ sentFiles: 3, stoppedBy: null })
     expect(topic('А')).toEqual(['3.txt', '4.txt', '5.txt'])
+  })
+})
+
+describe('files that are only in iCloud', () => {
+  const tree = { 'А/1.txt': 'один', 'А/2.txt': 'два', 'А/3.jpg': 'три' }
+  const start = () => setup(tree, {}, {}, ['А/1.txt', 'А/3.jpg'])
+
+  test('come one by one, each before its turn, and go as they were', async () => {
+    const { upload, telegram, chat, cloud, root, progress, inRoot } = await start()
+    const seen: string[][] = []
+    const send = telegram.send.bind(telegram)
+    telegram.send = (...args) => {
+      seen.push(cloud.asked.map((path) => path.slice(root.length + 1)))
+      return send(...args)
+    }
+    await expect(upload()).resolves.toMatchObject({ sentFiles: 3, failed: [] })
+    expect(seen).toEqual([['А/1.txt'], ['А/1.txt'], ['А/1.txt', 'А/3.jpg'], ['А/1.txt', 'А/3.jpg']])
+    expect(telegram.messagesIn(chat.id, 'А')[0]).toMatchObject({
+      name: '1.txt',
+      sha256: createHash('sha256').update('один').digest('hex'),
+    })
+    const waits = progress.filter(({ wait }) => wait?.reason === 'icloud')
+    expect(new Set(waits.map(({ current }) => current?.name))).toEqual(new Set(['1.txt', '3.jpg']))
+    expect(progress.at(-1)?.wait).toBeNull()
+    await expect(inRoot()).resolves.toEqual([])
+  })
+
+  test('that iCloud does not give are named, the rest goes, and the folder stays', async () => {
+    const { upload, retry, cloud, topic, inRoot } = await start()
+    cloud.isReachable = false
+    await expect(upload()).resolves.toMatchObject({
+      sentFiles: 1,
+      failed: [
+        { path: ['А', '1.txt'], reason: 'not-downloaded' },
+        { path: ['А', '3.jpg'], reason: 'not-downloaded' },
+      ],
+      stoppedBy: null,
+    })
+    expect(topic('А')).toEqual(['2.txt'])
+    await expect(inRoot()).resolves.toHaveLength(3)
+
+    cloud.isReachable = true
+    await expect(retry()).resolves.toMatchObject({ sentFiles: 3, failed: [] })
+    await expect(inRoot()).resolves.toEqual([])
+  })
+
+  test('that have disappeared are called missing', async () => {
+    const { upload, cloud, root } = await start()
+    await rm(join(root, 'А/1.txt'))
+    cloud.isReachable = false
+    const { failed } = await upload()
+    expect(failed[0]).toEqual({ path: ['А', '1.txt'], reason: 'missing' })
+  })
+
+  test('do not hold the app: a cancel ends the wait at once', async () => {
+    const { upload, topic } = await start()
+    const controller = new AbortController()
+    const download = vi.fn<NonNullable<UploadDeps['cloud']>['download']>(
+      (_path, _size, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        }),
+    )
+    const work = upload({ cloud: { download } }, controller.signal)
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    controller.abort()
+    await expect(work).rejects.toThrow('aborted')
+    expect(topic('А')).toEqual([])
   })
 })
 

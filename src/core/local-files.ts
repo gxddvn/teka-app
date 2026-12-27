@@ -88,10 +88,16 @@ const PROBLEMS: Partial<Record<string, FileProblem>> = {
   ENOTDIR: 'missing',
   EACCES: 'no-access',
   EPERM: 'no-access',
+  // Some clouds give a file bit by bit, so it may also stop in the middle.
+  ETIMEDOUT: 'not-downloaded',
+  EDEADLK: 'not-downloaded',
 }
+/** Node does not know the name of `EDEADLK` on a Mac. */
+const NO_BYTES = -11
 
 function toFileProblem(error: unknown): FileProblemError {
   if (error instanceof FileProblemError) return error
-  const { code } = error as NodeJS.ErrnoException
-  return new FileProblemError(PROBLEMS[code ?? ''] ?? 'unreadable', { cause: error })
+  const { code, errno } = error as NodeJS.ErrnoException
+  const problem = errno === NO_BYTES ? 'not-downloaded' : PROBLEMS[code ?? '']
+  return new FileProblemError(problem ?? 'unreadable', { cause: error })
 }

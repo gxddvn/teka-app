@@ -1,6 +1,7 @@
 import { chmod, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { FakeCloud } from '../testing/fake-cloud'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec } from '../testing/zip-builder'
@@ -183,7 +184,7 @@ describe('free space', () => {
   test('with too little of it nothing is unpacked', async () => {
     const { root, prepare, record } = await setup(tree)
     const result = await prepare({ freeSpace: () => Promise.resolve(need - 1) })
-    expect(result).toEqual({ ok: false, need, free: need - 1 })
+    expect(result).toEqual({ ok: false, need, free: need - 1, cloudSize: 0 })
     await expect(readdir(join(root, '_temp'))).resolves.toEqual([])
     expect(record.folders).toEqual([])
   })
@@ -219,4 +220,69 @@ test('a cancelled preparation stops', async () => {
   await mkdir(join(root, 'Нова'))
   await writeFile(join(root, 'Нова', 'б.txt'), 'б')
   await expect(prepare()).resolves.toMatchObject({ ok: true })
+})
+
+describe('files that are only in iCloud', () => {
+  const inCloud = async (tree: Record<string, string | Uint8Array>, ...away: string[]) => {
+    const context = await setup(tree)
+    const cloud = new FakeCloud()
+    await cloud.takeAway(...away.map((path) => join(context.root, path)))
+    return { ...context, cloud }
+  }
+  const ARCHIVE = zip({ name: 'a.txt', data: 'a' })
+
+  test('are counted in the plan and stay where they are', async () => {
+    const { prepare, cloud } = await inCloud(
+      { 'Фото/1.jpg': '123', 'Фото/2.jpg': '45', 'Фото/3.jpg': '6' },
+      'Фото/1.jpg',
+      'Фото/3.jpg',
+    )
+    const result = await prepare({ cloud })
+    if (!result.ok) throw new Error('No space')
+    expect(summarizePlan(result.plan, result.warnings, rules)).toMatchObject({
+      fileCount: 3,
+      inCloud: { files: 2, bytes: 4 },
+    })
+    expect(cloud.asked).toEqual([])
+  })
+
+  test('need free space even when there is nothing to unpack', async () => {
+    const { prepare, cloud } = await inCloud({ 'Фото/1.jpg': 'x'.repeat(9000) }, 'Фото/1.jpg')
+    const freeSpace = () => Promise.resolve(500_000_000)
+    await expect(prepare({ cloud, freeSpace })).resolves.toMatchObject({
+      ok: false,
+      free: 500_000_000,
+      cloudSize: 12_288,
+    })
+  })
+
+  test('are added to the space for archives', async () => {
+    const tree = { 'Фото/1.jpg': 'x'.repeat(9000), 'А.zip': ARCHIVE }
+    const { prepare, cloud } = await inCloud(tree, 'Фото/1.jpg')
+    const freeSpace = () => Promise.resolve(500_012_288)
+    const result = await prepare({ cloud, freeSpace })
+    expect(result).toMatchObject({ ok: false, need: 500_016_384, cloudSize: 12_288 })
+  })
+
+  test('an archive comes at once, because the plan needs what is inside', async () => {
+    const { root, prepare, progress, cloud } = await inCloud({ 'А.zip': ARCHIVE }, 'А.zip')
+    await expect(prepare({ cloud })).resolves.toMatchObject({
+      ok: true,
+      plan: { sources: [{ name: 'А.zip', topics: [{ fileCount: 1 }] }] },
+      warnings: [],
+    })
+    expect(cloud.asked).toEqual([join(root, 'А.zip')])
+    expect(progress.map(({ stage }) => stage)).toContain('downloading')
+  })
+
+  test('an archive that iCloud has not given is named, and the rest is planned', async () => {
+    const tree = { 'А.zip': ARCHIVE, 'Фото/1.jpg': 'x' }
+    const { prepare, cloud } = await inCloud(tree, 'А.zip')
+    cloud.isReachable = false
+    await expect(prepare({ cloud })).resolves.toMatchObject({
+      ok: true,
+      plan: { sources: [{ name: 'Фото' }] },
+      warnings: [{ path: ['А.zip'], reason: 'not-downloaded' }],
+    })
+  })
 })

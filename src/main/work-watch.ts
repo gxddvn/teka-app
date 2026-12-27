@@ -61,7 +61,7 @@ function toMessage(state: WorkState): OwnerMessage | null {
         ? { title: texts.notification.planReady, body: texts.notification.planHint }
         : { title: texts.plan.emptyTitle, body: texts.notification.emptyHint }
     case 'no-space':
-      return { title: texts.noSpace.title, body: texts.noSpace.text(state.need, state.free) }
+      return { title: texts.noSpace.title, body: texts.noSpace.text(state) }
     case 'idle':
       // Without a problem the owner has cancelled it, and knows about that.
       return (

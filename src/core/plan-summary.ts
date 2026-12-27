@@ -24,15 +24,18 @@ export function summarizePlan(
   }: { sent?: ReadonlySet<TopicFile>; changed?: string[][]; missing?: string[][] } = {},
 ): PlanSummary {
   const topics = plannedTopics(plan)
-  const known = topics.flatMap(filesOf).filter((file) => sent.has(file))
+  const files = topics.flatMap(filesOf)
+  const known = files.filter((file) => sent.has(file))
+  const inCloud = files.filter((file) => file.isInCloud && !sent.has(file))
   return {
     sources: summarizeSources(plan.sources, sent),
     fileCount: topics.reduce((sum, topic) => sum + topic.fileCount, 0),
     size: topics.reduce((sum, topic) => sum + topic.size, 0),
     sentFiles: known.length,
-    sentSize: known.reduce((sum, { size }) => sum + size, 0),
+    sentSize: sizeOf(known),
     changed,
     missing,
+    inCloud: { files: inCloud.length, bytes: sizeOf(inCloud) },
     split: topics.flatMap(({ title, messages }) =>
       messages.flatMap((message) => {
         if (message.kind !== 'file' || message.type !== 'split') return []
@@ -51,6 +54,10 @@ export function summarizePlan(
     leavesBehind: warnings.some(({ reason }) => isGap(reason)),
     maxFileSize: rules.maxFileSize,
   }
+}
+
+function sizeOf(files: readonly { size: number }[]): number {
+  return files.reduce((sum, { size }) => sum + size, 0)
 }
 
 export function summarizeSources(

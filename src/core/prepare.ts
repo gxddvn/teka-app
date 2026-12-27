@@ -1,5 +1,6 @@
 import { access, constants, lstat, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { CloudFiles } from './cloud-files'
 import { isGap } from './done-folder'
 import { DONE_FOLDER } from './names'
 import { buildPlan } from './plan'
@@ -15,6 +16,8 @@ export interface PrepareDeps {
   temp: TempFolder
   /** Free bytes on the disk that holds this folder. */
   freeSpace: (path: string) => Promise<number>
+  /** Without it every file is taken for one that is on the disk. */
+  cloud?: CloudFiles | undefined
   /** What the topics were called when a part of the folder was sent. */
   titles?: KnownTitles | undefined
   onProgress?: (progress: PrepareProgress) => void
@@ -22,8 +25,8 @@ export interface PrepareDeps {
 
 export type PrepareResult =
   | { ok: true; plan: UploadPlan; warnings: ScanWarning[] }
-  /** Nothing is left unpacked. */
-  | { ok: false; need: number; free: number }
+  /** Nothing is left unpacked. `cloudSize` bytes are for files that are only in iCloud. */
+  | { ok: false; need: number; free: number; cloudSize: number }
 
 /** The app's own folders cannot be made in the root. */
 export class ReadOnlyFolderError extends Error {
@@ -47,7 +50,7 @@ const SUSPICIOUS_SIZE = 1_000_000_000
  */
 export async function prepareFolder(
   root: OpenFolder,
-  { rules, temp, freeSpace, titles, onProgress }: PrepareDeps,
+  { rules, temp, freeSpace, cloud, titles, onProgress }: PrepareDeps,
   signal?: AbortSignal,
 ): Promise<PrepareResult> {
   const progress: PrepareProgress = {
@@ -65,11 +68,30 @@ export async function prepareFolder(
   // An earlier launch may have ended before it could clean up.
   await clearUnpacked(temp.record)
   await makeOwnFolders(root.path, temp.path)
-  const { files, archives, warnings } = await scanFolder(root.path, signal)
+  const { files, archives, warnings } = await scanFolder(root.path, signal, cloud?.find)
+
+  // Every file comes here sooner or later, and a ZIP at once: nobody knows what is in it.
+  const cloudSize = spaceFor(files.filter(isOnlyInCloud))
+  const cloudArchives = archives.filter(isOnlyInCloud)
+  if (cloudSize + cloudArchives.length > 0) {
+    const need = cloudSize + spaceFor(cloudArchives) + SPARE_BYTES
+    const free = await freeSpace(temp.path)
+    if (free < need) return { ok: false, need, free, cloudSize: need - SPARE_BYTES }
+  }
 
   const listed: ListedArchive[] = []
-  for (const { path, diskPath, size, modifiedAt } of archives) {
+  for (const { path, diskPath, size, modifiedAt, isInCloud } of archives) {
     const name = path.join('/')
+    if (isInCloud && cloud) {
+      tell({ stage: 'downloading', archive: name })
+      try {
+        await cloud.download(diskPath, size, signal)
+      } catch {
+        signal?.throwIfAborted()
+        warnings.push({ path: [name], reason: 'not-downloaded' })
+        continue
+      }
+    }
     const listing = await listArchive(diskPath, signal)
     warnings.push(...listing.warnings.map((warning) => inArchive(name, warning)))
     if (isSuspicious(listing.files, size)) {
@@ -81,9 +103,10 @@ export async function prepareFolder(
 
   const unpacked: UnpackedArchive[] = []
   if (listed.length > 0) {
-    const need = listed.reduce((sum, archive) => sum + spaceFor(archive.files), SPARE_BYTES)
+    const unpackedSize = listed.reduce((sum, archive) => sum + spaceFor(archive.files), 0)
+    const need = unpackedSize + cloudSize + SPARE_BYTES
     const free = await freeSpace(temp.path)
-    if (free < need) return { ok: false, need, free }
+    if (free < need) return { ok: false, need, free, cloudSize }
 
     tell({ size: listed.reduce((sum, archive) => sum + sizeOf(archive.files), 0) })
     for (const archive of listed) {
@@ -100,7 +123,7 @@ export async function prepareFolder(
         // Something else has filled the disk in the meantime.
         const left = await freeSpace(temp.path)
         await clearUnpacked(temp.record)
-        return { ok: false, need, free: left + progress.bytesDone }
+        return { ok: false, need, free: left + progress.bytesDone, cloudSize }
       }
     }
   }
@@ -129,6 +152,10 @@ async function makeOwnFolders(root: string, temp: string): Promise<void> {
 
 function inArchive(name: string, { path, reason }: ScanWarning): ScanWarning {
   return { path: [name, ...path], reason }
+}
+
+function isOnlyInCloud(file: { isInCloud?: boolean }): boolean {
+  return file.isInCloud === true
 }
 
 function sizeOf(files: { size: number }[]): number {

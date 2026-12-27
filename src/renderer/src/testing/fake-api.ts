@@ -9,6 +9,7 @@ export const EMPTY_PLAN: PlanSummary = {
   size: 0,
   sentFiles: 0,
   sentSize: 0,
+  inCloud: { files: 0, bytes: 0 },
   changed: [],
   missing: [],
   split: [],

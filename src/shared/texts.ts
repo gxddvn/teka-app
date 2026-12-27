@@ -3,6 +3,7 @@ import type {
   ChatObstacle,
   FolderContents,
   FolderProblem,
+  PrepareProgress,
   SignInProblem,
   SkipReason,
   SourceKind,
@@ -218,16 +219,24 @@ export const texts = {
   },
   preparing: {
     title: 'Обробляю папку',
-    scanning: 'Дивлюся, що в папці…',
-    comparing: 'Звіряю з тим, що вже в Telegram…',
-    unpacking: (archive: string) => `Розпаковую «${archive}»`,
+    stages: {
+      scanning: () => 'Дивлюся, що в папці…',
+      downloading: (archive) => `Завантажую з iCloud «${archive}»…`,
+      unpacking: (archive) => `Розпаковую «${archive}»`,
+      comparing: () => 'Звіряю з тим, що вже в Telegram…',
+    } satisfies Record<PrepareProgress['stage'], (archive: string) => string>,
     bytes: (done: number, total: number) => `${formatSize(done)} з ${formatSize(total)}`,
     cancel: 'Скасувати',
   },
   noSpace: {
     title: 'Бракує місця на диску',
-    text: (need: number, free: number) =>
-      `Щоб розпакувати архіви, потрібно ${formatSize(need)}, а вільно лише ${formatSize(free)}. Звільніть ще ${formatSize(need - free)} і перевірте знову.`,
+    text: ({ need, free, cloudSize }: { need: number; free: number; cloudSize: number }) => {
+      const what =
+        cloudSize > 0
+          ? `Щоб розпакувати архіви й завантажити файли з iCloud (${formatSize(cloudSize)}), потрібно`
+          : 'Щоб розпакувати архіви, потрібно'
+      return `${what} ${formatSize(need)}, а вільно лише ${formatSize(free)}. Звільніть ще ${formatSize(need - free)} і перевірте знову.`
+    },
     calm: 'Нічого ще не розпаковано й не надіслано.',
     free: 'вільно на диску',
     need: (need: number) => `потрібно ${formatSize(need)}`,
@@ -274,6 +283,8 @@ export const texts = {
     missing: 'Минулого разу це було в плані, а тепер його немає на місці. У Telegram не піде.',
     changedTitle: (count: number) => `Змінилося після відправки: ${formatCount(count, FILES)}`,
     changed: 'Це вже інша версія, тому вона йде окремо. Стара лишається в гілці.',
+    inCloud: (count: number, size: number) =>
+      `${formatCount(count, FILES)} (${formatSize(size)}) ${plural(count, ['лежить', 'лежать', 'лежить'])} лише в iCloud. Teka завантажить їх на цей Mac по черзі, коли дійде до кожного. На диску вони й залишаться.`,
     splitTitle: (count: number) => `Підуть частинами: ${formatCount(count, FILES)}`,
     split: (parts: number, maxFileSize: number) =>
       `${formatCount(parts, PARTS)}, бо Telegram приймає файли до ${formatSize(maxFileSize)}. Над ними буде підказка, як зібрати файл назад.`,
@@ -286,6 +297,8 @@ export const texts = {
     warningReasons: {
       'no-access': 'Немає доступу, тому не потрапить у Telegram.',
       unreadable: 'Не вдалося прочитати.',
+      'not-downloaded':
+        'Лежить лише в iCloud, і завантажити не вдалося. Відкрийте у Finder, дочекайтеся завантаження й натисніть «Обробити» ще раз.',
       link: 'Це посилання на інше місце, Teka за такими не ходить.',
       'not-a-file': 'Це не звичайний файл.',
       'zip-damaged': 'Архів пошкоджений або це не ZIP.',
@@ -322,7 +335,8 @@ export const texts = {
     waits: {
       flood: (time: string) => `Telegram просить зачекати. Продовжу за ${time}.`,
       'no-connection': (time: string) => `Telegram не відповідає. Спробую ще раз за ${time}.`,
-    } satisfies Record<UploadWait['reason'], (time: string) => string>,
+    } satisfies Record<Exclude<UploadWait['reason'], 'icloud'>, (time: string) => string>,
+    fromCloud: (path: string) => `Завантажую з iCloud: ${path}`,
     offline: 'Немає звʼязку з Telegram. Продовжу, щойно він зʼявиться.',
     time: formatDuration,
     closing: {
@@ -385,6 +399,8 @@ export const texts = {
       missing: 'Файла вже немає на місці.',
       'no-access': 'Немає доступу до файла.',
       unreadable: 'Не вдалося прочитати файл.',
+      'not-downloaded':
+        'Файл лежить лише в iCloud, і iCloud його не віддав. Перевірте інтернет і місце на диску.',
       'topic-closed': 'Гілка закрита. Відкрийте її в Telegram.',
       'topic-gone': 'Гілку видалили під час перенесення.',
       refused: 'Telegram не прийняв цей файл.',

@@ -9,9 +9,12 @@ interface PlanIssuesProps {
 
 /** What cannot go to Telegram at all, and why; what is not as it was the last time. */
 export function PlanIssues({ plan, isOpen = false }: PlanIssuesProps) {
-  const { changed, missing, split, skipped, warnings, maxFileSize } = plan
+  const { changed, missing, inCloud, split, skipped, warnings, maxFileSize } = plan
   return (
     <>
+      {inCloud.files > 0 && (
+        <p className="pane">{texts.plan.inCloud(inCloud.files, inCloud.bytes)}</p>
+      )}
       {missing.length > 0 && (
         <IssueList
           title={texts.plan.missingTitle(missing.length)}

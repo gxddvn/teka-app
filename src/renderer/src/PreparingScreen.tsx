@@ -31,9 +31,7 @@ export function PreparingScreen({ state: { progress }, onCancel }: PreparingScre
     >
       <h1>{texts.preparing.title}</h1>
       <p role="status" className="wrap">
-        {stage === 'unpacking' && archive !== null
-          ? texts.preparing.unpacking(archive)
-          : texts.preparing[stage === 'comparing' ? 'comparing' : 'scanning']}
+        {texts.preparing.stages[stage](archive ?? '')}
       </p>
       <p className="quiet">{texts.home.safe}</p>
       <div className="actions">
@@ -55,7 +53,8 @@ interface NoSpaceScreenProps {
 const MARK = 0.84
 
 /** Not enough room on the disk: how much there is and how much is needed. */
-export function NoSpaceScreen({ state: { need, free }, onCheckAgain, onBack }: NoSpaceScreenProps) {
+export function NoSpaceScreen({ state, onCheckAgain, onBack }: NoSpaceScreenProps) {
+  const { need, free } = state
   const [number, unit] = texts.size(free).split(/\s(?=\D+$)/)
   return (
     <Glass
@@ -73,7 +72,7 @@ export function NoSpaceScreen({ state: { need, free }, onCheckAgain, onBack }: N
     >
       <h1>{texts.noSpace.title}</h1>
       <section className="pane" role="alert">
-        <p>{texts.noSpace.text(need, free)}</p>
+        <p>{texts.noSpace.text(state)}</p>
       </section>
       <p className="quiet">{texts.noSpace.calm}</p>
       <div className="actions">

@@ -99,7 +99,7 @@ describe('the preparation', () => {
       { step: 'preparing', progress: { stage: 'scanning', archive: null, size: 0, bytesDone: 0 } },
       { cancelWork },
     )
-    expect(screen.getByRole('status').textContent).toBe(texts.preparing.scanning)
+    expect(screen.getByRole('status').textContent).toBe('Дивлюся, що в папці…')
     const progress = {
       stage: 'unpacking' as const,
       archive: 'Сімʼя.zip',
@@ -109,6 +109,8 @@ describe('the preparation', () => {
     changeWork({ step: 'preparing', progress })
     expect(screen.getByRole('status').textContent).toBe('Розпаковую «Сімʼя.zip»')
     expect(page()).toContain('25%500 МБ з 2 ГБ')
+    changeWork({ step: 'preparing', progress: { ...progress, stage: 'downloading' } })
+    expect(screen.getByRole('status').textContent).toBe('Завантажую з iCloud «Сімʼя.zip»…')
     await press(texts.preparing.cancel)
     expect(cancelWork).toHaveBeenCalledOnce()
   })
@@ -116,14 +118,21 @@ describe('the preparation', () => {
   test('without space on the disk says how much to free', async () => {
     const prepareAgain = action()
     const cancelWork = action()
-    await setup(
-      { step: 'no-space', need: 48_200_000_000, free: 12_600_000_000 },
-      { prepareAgain, cancelWork },
-    )
+    const state = {
+      step: 'no-space' as const,
+      need: 48_200_000_000,
+      free: 12_600_000_000,
+      cloudSize: 0,
+    }
+    const { changeWork } = await setup(state, { prepareAgain, cancelWork })
     expect(screen.getByRole('alert').textContent.replace(/\s/g, ' ')).toBe(
       'Щоб розпакувати архіви, потрібно 48,2 ГБ, а вільно лише 12,6 ГБ. Звільніть ще 35,6 ГБ і перевірте знову.',
     )
     expect(page()).toContain('12,6ГБ вільно на диску')
+    changeWork({ ...state, cloudSize: 40_000_000_000 })
+    expect(screen.getByRole('alert').textContent.replace(/\s/g, ' ')).toContain(
+      'Щоб розпакувати архіви й завантажити файли з iCloud (40 ГБ), потрібно 48,2 ГБ',
+    )
     await press(texts.noSpace.checkAgain)
     expect(prepareAgain).toHaveBeenCalledOnce()
     await press(texts.noSpace.back)
@@ -155,6 +164,8 @@ describe('the sending', () => {
     changeWork(moving({ wait: { reason: 'no-connection', until: null } }))
     expect(screen.queryByRole('timer')).toBeNull()
     expect(screen.getByRole('status').textContent).toBe(texts.moving.offline)
+    changeWork(moving({ wait: { reason: 'icloud', until: null } }))
+    expect(page()).toContain('Завантажую з iCloud: Подорожі / Львів / Ніч / їжак.jpg')
     changeWork(moving())
     expect(screen.queryByText(texts.moving.offline)).toBeNull()
   })

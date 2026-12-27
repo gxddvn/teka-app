@@ -90,7 +90,12 @@ export type ChatObstacle =
 /** Why the bytes of a file cannot be sent. */
 export type FileProblem =
   /** The size or the date is not the same as in the plan. */
-  'changed' | 'missing' | 'no-access' | 'unreadable'
+  | 'changed'
+  | 'missing'
+  | 'no-access'
+  | 'unreadable'
+  /** It is only in iCloud, and iCloud has not given it. */
+  | 'not-downloaded'
 
 export type UploadIssueReason = FileProblem | 'topic-closed' | 'topic-gone' | 'refused'
 
@@ -101,10 +106,10 @@ export interface UploadIssue {
 }
 
 /** What the app waits for. `until` is a time as in `Date.now()`; null when nobody knows it. */
-export interface UploadWait {
-  reason: 'flood' | 'no-connection'
-  until: number | null
-}
+export type UploadWait =
+  | { reason: 'flood' | 'no-connection'; until: number | null }
+  /** iCloud brings the file whose turn it is. */
+  | { reason: 'icloud'; until: null }
 
 /** Files and bytes that are dealt with: sent or found impossible to send. */
 export interface Amount {
@@ -171,6 +176,8 @@ export type WarningReason =
   | 'no-access'
   /** Could not be read for another reason, for example it disappeared during the scan. */
   | 'unreadable'
+  /** It is only in iCloud, and the app cannot bring it here. */
+  | 'not-downloaded'
   /** Symbolic links are never followed. */
   | 'link'
   /** A socket, pipe or device. */
@@ -206,6 +213,8 @@ export interface ScannedFile extends FileStamp {
   diskPath: string
   /** Only for a file from a ZIP. */
   crc32?: number
+  /** Its bytes were not on this Mac when the folder was looked through. */
+  isInCloud?: boolean
 }
 
 export interface ScanResult {
@@ -250,6 +259,8 @@ export interface TopicFile extends FileStamp {
   place: string
   /** Only for a file from a ZIP, whose date means nothing: it depends on the time zone. */
   crc32?: number
+  /** Its bytes were not on this Mac when the plan was made. */
+  isInCloud?: boolean
 }
 
 export interface Topic {
@@ -352,6 +363,8 @@ export interface PlanSummary {
   changed: string[][]
   /** What an earlier plan had and what is not on the disk any more, not sent. */
   missing: string[][]
+  /** Files that are not on this Mac yet: iCloud brings them one by one while the rest is sent. */
+  inCloud: Amount
   /** Files that go in pieces. */
   split: SplitSummary[]
   skipped: SkippedSummary[]
@@ -377,9 +390,12 @@ export interface UnfinishedUpload {
 }
 
 export interface PrepareProgress {
-  /** `comparing`: files of a known folder are compared with those that are in Telegram. */
-  stage: 'scanning' | 'unpacking' | 'comparing'
-  /** The ZIP that is being unpacked. */
+  /**
+   * `downloading`: a ZIP comes from iCloud, because its content is needed for the plan.
+   * `comparing`: files of a known folder are compared with those that are in Telegram.
+   */
+  stage: 'scanning' | 'downloading' | 'unpacking' | 'comparing'
+  /** The ZIP that is being downloaded or unpacked. */
   archive: string | null
   size: number
   bytesDone: number
@@ -399,8 +415,11 @@ export type WorkProblem =
 export type WorkState =
   | { step: 'idle'; problem: WorkProblem | null }
   | { step: 'preparing'; progress: PrepareProgress }
-  /** Nothing was unpacked: `need` bytes have to be free, and only `free` are. */
-  | { step: 'no-space'; need: number; free: number }
+  /**
+   * Nothing was unpacked: `need` bytes have to be free, and only `free` are. `cloudSize` of them are
+   * for files that are only in iCloud now.
+   */
+  | { step: 'no-space'; need: number; free: number; cloudSize: number }
   | { step: 'plan'; plan: PlanSummary }
   | { step: 'moving'; sources: SourceSummary[]; progress: UploadProgress; isPaused: boolean }
   | { step: 'finished'; plan: PlanSummary; progress: UploadProgress; report: UploadReport }

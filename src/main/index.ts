@@ -24,6 +24,7 @@ import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
 import { CloseGuard } from './close-guard'
+import { macCloudFiles } from './cloud-files'
 import { FolderService } from './folder-service'
 import {
   noArgs,
@@ -164,6 +165,7 @@ const work = new WorkService({
     const free = bavail * bsize
     return demo?.freeSpace(free) ?? free
   },
+  cloud: macCloudFiles(),
   record: new UnpackRecordFile(dataFile('unpacked.json')),
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
   makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
