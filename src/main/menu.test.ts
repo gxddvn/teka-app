@@ -16,6 +16,11 @@ test('every item of the menu has a name in every language', () => {
   }
 })
 
+test('the text of the window can be made bigger and back', () => {
+  const roles = itemsOf(menuTemplate(en, false)).map(({ role }) => role)
+  expect(roles).toEqual(expect.arrayContaining(['resetZoom', 'zoomIn', 'zoomOut']))
+})
+
 test('the tools for whoever writes Teka are not in the built app', () => {
   const roles = (isDev: boolean) => itemsOf(menuTemplate(en, isDev)).map(({ role }) => role)
   expect(roles(true)).toContain('toggleDevTools')

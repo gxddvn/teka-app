@@ -299,7 +299,9 @@ export const uk = {
     changedTitle: (count: number) => `Змінилося після відправки: ${formatCount(count, FILES)}`,
     changed: 'Це вже інша версія, тому вона йде окремо. Стара лишається в гілці.',
     inCloud: (count: number, size: number) =>
-      `${formatCount(count, FILES)} (${format.size(size)}) ${plural(count, ['лежить', 'лежать', 'лежить'])} лише в iCloud. Teka завантажить їх на цей Mac по черзі, коли дійде до кожного. На диску вони й залишаться.`,
+      count === 1
+        ? `1 файл (${format.size(size)}) лежить лише в iCloud. Teka завантажить його на цей Mac, коли дійде до нього. На диску він і залишиться.`
+        : `${formatCount(count, FILES)} (${format.size(size)}) ${plural(count, ['лежить', 'лежать', 'лежить'])} лише в iCloud. Teka завантажить їх на цей Mac по черзі, коли дійде до кожного. На диску вони й залишаться.`,
     splitTitle: (count: number) => `Підуть частинами: ${formatCount(count, FILES)}`,
     split: (parts: number, maxFileSize: number) =>
       `${formatCount(parts, PARTS)}, бо Telegram приймає файли до ${format.size(maxFileSize)}. Над ними буде підказка, як зібрати файл назад.`,
@@ -466,6 +468,11 @@ export const uk = {
     copy: 'Скопіювати',
     paste: 'Вставити',
     selectAll: 'Вибрати все',
+    view: 'Перегляд',
+    actualSize: 'Фактичний розмір',
+    zoomIn: 'Наблизити',
+    zoomOut: 'Віддалити',
+    fullScreen: 'На весь екран',
     window: 'Вікно',
     minimize: 'Згорнути',
     close: 'Закрити',

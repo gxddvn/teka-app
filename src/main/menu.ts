@@ -43,6 +43,16 @@ export function menuTemplate(
       ],
     },
     {
+      label: menu.view,
+      submenu: [
+        { role: 'resetZoom', label: menu.actualSize },
+        { role: 'zoomIn', label: menu.zoomIn },
+        { role: 'zoomOut', label: menu.zoomOut },
+        SEPARATOR,
+        { role: 'togglefullscreen', label: menu.fullScreen },
+      ],
+    },
+    {
       role: 'window',
       label: menu.window,
       submenu: [

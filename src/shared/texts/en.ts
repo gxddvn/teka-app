@@ -100,7 +100,7 @@ export const en: Texts = {
       ],
       problems: {
         ended: 'The sign-in on this Mac was ended from another device. Sign in again.',
-        'too-many': 'Too many attempts, Telegram asks to wait. Try again in a few minutes.',
+        'too-many': 'Too many attempts, Telegram asks you to wait. Try again in a few minutes.',
         failed: 'Could not sign in. Check the internet connection and try again.',
       },
     },
@@ -162,7 +162,7 @@ export const en: Texts = {
       'no-connection': 'No connection to Telegram. Check the internet connection and try again.',
       'signed-out': 'The Telegram sign-in has ended. Sign in again.',
       'chat-gone': 'This group is not among your chats any more. Choose another one.',
-      'too-many': 'Telegram asks to wait. Try again in a minute.',
+      'too-many': 'Telegram asks you to wait. Try again in a minute.',
       failed: 'Telegram did not answer properly. Try again.',
     },
     retry: 'Try Again',
@@ -271,7 +271,9 @@ export const en: Texts = {
     changedTitle: (count) => `Changed after sending: ${formatCount(count, FILES)}`,
     changed: 'This is another version, so it goes separately. The old one stays in the topic.',
     inCloud: (count, size) =>
-      `${formatCount(count, FILES)} (${format.size(size)}) ${plural(count, ['is', 'are'])} only in iCloud. Teka will download them to this Mac one by one, when it gets to each of them. They will stay on the disk.`,
+      count === 1
+        ? `1 file (${format.size(size)}) is only in iCloud. Teka will download it to this Mac when its turn comes. It will stay on the disk.`
+        : `${formatCount(count, FILES)} (${format.size(size)}) are only in iCloud. Teka will download them to this Mac one by one, when it gets to each of them. They will stay on the disk.`,
     splitTitle: (count) => `Will go in parts: ${formatCount(count, FILES)}`,
     split: (parts, maxFileSize) =>
       `${formatCount(parts, PARTS)}, because Telegram accepts files up to ${format.size(maxFileSize)}. A note above them will explain how to put the file back together.`,
@@ -312,18 +314,18 @@ export const en: Texts = {
     topicFiles: (done, total) => `${format.number(done)} of ${format.number(total)}`,
     topicDone: (total) => `${formatCount(total, FILES)}, done`,
     checking: 'Checking the group…',
-    pausing: 'Will go on from this very place when you press “Continue”.',
+    pausing: 'Teka will go on from this very place when you press “Continue”.',
     cancel: 'Cancel',
     order:
       'Teka goes from the bottom up, so that the topics in Telegram end up in this same order. If you close it, next time it will go on from this place.',
     waits: {
-      flood: (time) => `Telegram asks to wait. Will go on in ${time}.`,
-      'no-connection': (time) => `Telegram does not answer. Will try again in ${time}.`,
+      flood: (time) => `Telegram asks Teka to wait. It will go on in ${time}.`,
+      'no-connection': (time) => `Telegram does not answer. Teka will try again in ${time}.`,
     },
     pace: ({ bytesPerSecond, secondsLeft }) =>
       `${format.size(bytesPerSecond)}/s, ${format.timeLeft(secondsLeft)} left`,
     fromCloud: (path) => `Downloading from iCloud: ${path}`,
-    offline: 'No connection to Telegram. Will go on as soon as it is back.',
+    offline: 'No connection to Telegram. Teka will go on as soon as it is back.',
     time: formatDuration,
     closing: {
       question: 'The move is still going on',
@@ -395,7 +397,7 @@ export const en: Texts = {
       'chat-gone': 'This group is not among your chats any more.',
       'signed-out': 'The Telegram sign-in has ended. Sign in again.',
       refused: 'Telegram refused to accept files several times in a row. Try again later.',
-      crashed: 'An unexpected error has happened, the rest of the files did not go.',
+      crashed: 'An unexpected error has happened. The rest of the files did not go.',
     },
   },
   inTopic: {
@@ -431,6 +433,11 @@ export const en: Texts = {
     copy: 'Copy',
     paste: 'Paste',
     selectAll: 'Select All',
+    view: 'View',
+    actualSize: 'Actual Size',
+    zoomIn: 'Zoom In',
+    zoomOut: 'Zoom Out',
+    fullScreen: 'Full Screen',
     window: 'Window',
     minimize: 'Minimize',
     close: 'Close',
