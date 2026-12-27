@@ -1,5 +1,5 @@
-import { readdir } from 'node:fs/promises'
 import { basename } from 'node:path'
+import { listFolder } from './list-folder'
 import { normalizeName } from './names'
 import { isPassedOverInRoot } from './root-items'
 import { filesOf } from './plan'
@@ -7,10 +7,9 @@ import type { SourceOutcome, UploadPlan } from './types'
 
 /** Folders and files right in the root that the app would take. Empty when it cannot be read. */
 export async function listRoot(root: string): Promise<string[]> {
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
-  return entries
-    .filter(({ name }) => !isPassedOverInRoot(name))
-    .filter((entry) => entry.isDirectory() || entry.isFile())
+  const items = await listFolder(root).catch(() => [])
+  return items
+    .filter(({ name, kind }) => kind !== 'other' && !isPassedOverInRoot(name))
     .map(({ name }) => name)
 }
 

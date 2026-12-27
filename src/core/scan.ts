@@ -1,13 +1,11 @@
-import { constants, type Dirent } from 'node:fs'
-import { access, lstat, readdir } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { placeholderFor, type CloudFiles } from './cloud-files'
+import { listFolder, PARALLEL_READS, type FolderItem } from './list-folder'
 import { compareNames, isSystemJunk, isZipName, normalizeName } from './names'
 import { isPassedOverInRoot } from './root-items'
 import type { ScannedFile, ScanResult, WarningReason } from './types'
-
-/** Enough to keep the disk busy without holding thousands of open requests. */
-const PARALLEL_READS = 32
 
 /**
  * Lists every file under the root with its size. Reads only, never follows links.
@@ -41,7 +39,7 @@ async function scan(start: string, startPath: string[], signal?: AbortSignal): P
 
   const warn = (path: string[], reason: WarningReason) => result.warnings.push({ path, reason })
 
-  async function walk(diskPath: string, path: string[], entries: Dirent[]): Promise<void> {
+  async function walk(diskPath: string, path: string[], entries: FolderItem[]): Promise<void> {
     signal?.throwIfAborted()
     const isRoot = path.length === 0
     const items = entries
@@ -49,7 +47,7 @@ async function scan(start: string, startPath: string[], signal?: AbortSignal): P
       .filter(({ name }) => !(isRoot ? isPassedOverInRoot(name) : isSystemJunk(name)))
       .sort((a, b) => compareNames(a.name, b.name) || compareNames(a.entry.name, b.entry.name))
 
-    const files = items.filter(({ entry }) => !entry.isDirectory())
+    const files = items.filter(({ entry }) => entry.kind !== 'folder')
     for (let from = 0; from < files.length; from += PARALLEL_READS) {
       signal?.throwIfAborted()
       const batch = files.slice(from, from + PARALLEL_READS).map(({ entry, name }) => ({
@@ -77,11 +75,11 @@ async function scan(start: string, startPath: string[], signal?: AbortSignal): P
     }
 
     for (const { entry, name } of items) {
-      if (!entry.isDirectory()) continue
+      if (entry.kind !== 'folder') continue
       const folder = { path: [...path, name], diskPath: join(diskPath, entry.name) }
-      let children: Dirent[]
+      let children: FolderItem[]
       try {
-        children = await readdir(folder.diskPath, { withFileTypes: true })
+        children = await listFolder(folder.diskPath)
       } catch (error) {
         warn(folder.path, toReason(error))
         continue
@@ -90,7 +88,7 @@ async function scan(start: string, startPath: string[], signal?: AbortSignal): P
     }
   }
 
-  await walk(start, startPath, await readdir(start, { withFileTypes: true }))
+  await walk(start, startPath, await listFolder(start))
   return result
 }
 

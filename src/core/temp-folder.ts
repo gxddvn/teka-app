@@ -1,6 +1,7 @@
-import { lstat, mkdir, readdir, rename, rm, rmdir, stat, unlink, utimes } from 'node:fs/promises'
+import { lstat, mkdir, rename, rm, rmdir, stat, unlink, utimes } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { whenFree } from './held-files'
+import { listFolder } from './list-folder'
 import { isSystemJunk, TEMP_FOLDER } from './names'
 import { cleanTitle } from './topic-title'
 import type {
@@ -201,9 +202,9 @@ async function removeUnpacked({ path: root, files }: UnpackedFolder): Promise<vo
 async function removeEmpty(folder: string): Promise<void> {
   // One folder may be listed twice when a ZIP writes its name now with «Ф» and now with «ф».
   if (!(await isFolder(folder))) return
-  const entries = await readdir(folder, { withFileTypes: true })
+  const entries = await listFolder(folder)
   // Finder leaves its notes in every folder that was looked at.
-  if (!entries.every((entry) => entry.isFile() && isSystemJunk(entry.name))) return
+  if (!entries.every(({ name, kind }) => kind === 'file' && isSystemJunk(name))) return
   for (const { name } of entries) await whenFree(() => unlink(join(folder, name)))
   await whenFree(() => rmdir(folder))
 }
