@@ -68,3 +68,30 @@ jobs:
       - name: What has failed
         if: failure()
         run: node scripts/ci-notices.ts $env:RUNNER_TEMP/output.txt
+
+  screens:
+    # The real app, hidden and with a made-up Telegram, from the first launch to the report.
+    name: windows, screens
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec install-electron
+      - run: node scripts/walk-screens.ts $env:RUNNER_TEMP/screens 2>&1 | Tee-Object -FilePath $env:RUNNER_TEMP/output.txt
+      - name: What has failed
+        if: failure()
+        run: node scripts/ci-notices.ts $env:RUNNER_TEMP/output.txt
+      - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 0
+      - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 1
+      - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 2
