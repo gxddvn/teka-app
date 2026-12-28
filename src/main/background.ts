@@ -2,8 +2,7 @@ import { app, BrowserWindow, dialog, Notification, shell } from 'electron'
 
 /**
  * For automatic checks, which nobody should see; `launch-mode.ts` decides when. The app has no icon
- * in the Dock, and nothing of it comes to the screen: no window, dialog, notification or Finder. On
- * Windows a program without a window is not in the taskbar anyway.
+ * in the Dock, and nothing of it comes to the screen: no window, dialog, notification or Finder.
  * The page is still drawn, so it can be looked at through the debugging port.
  */
 export function stayInBackground(): void {
@@ -15,10 +14,11 @@ export function stayInBackground(): void {
 
   const tell = (what: string) => console.info(`hidden: ${what}`)
   const skip = (what: string) => () => tell(what)
+  const show = process.platform === 'win32' ? openUnseen(() => tell('window')) : skip('window')
   Object.assign(app, { focus: skip('focus of the app') })
   Object.assign(BrowserWindow.prototype, {
-    show: skip('window'),
-    showInactive: skip('window'),
+    show,
+    showInactive: show,
     focus: skip('focus of the window'),
     moveTop: skip('window on top'),
     restore: skip('window out of the Dock'),
@@ -48,4 +48,21 @@ export function stayInBackground(): void {
     console.error(error)
     app.exit(1)
   })
+}
+
+/**
+ * Windows draws a page only in a window that is open and not covered by others. So it opens clear
+ * as glass, without the focus and a place in the taskbar, and a click goes through it.
+ */
+function openUnseen(tell: () => void): (this: BrowserWindow) => void {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  // Taken now: later the same name leads here.
+  const open = Reflect.get(BrowserWindow.prototype, 'showInactive') as (this: BrowserWindow) => void
+  return function () {
+    tell()
+    this.setOpacity(0)
+    this.setSkipTaskbar(true)
+    this.setIgnoreMouseEvents(true)
+    open.call(this)
+  }
 }
