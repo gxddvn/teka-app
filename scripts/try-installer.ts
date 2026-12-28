@@ -89,10 +89,12 @@ async function open(program: string): Promise<string> {
         once: true,
       })
     })
-    const params = { expression: 'document.body.innerText', returnByValue: true }
+    // A window that has just opened may have no page in it yet.
+    const params = { expression: "document.body?.innerText ?? ''", returnByValue: true }
     socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params }))
-    const { result } = JSON.parse(await answer) as { result: { result: { value: string } } }
-    return result.result.value.length > 100 && result.result.value
+    const { result } = JSON.parse(await answer) as { result?: { result: { value?: string } } }
+    const words = result?.result.value ?? ''
+    return words.length > 100 && words
   })
   socket.close()
   return text

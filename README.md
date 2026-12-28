@@ -151,7 +151,7 @@ The language of the window changes in its top right corner at any time.
 > [!NOTE]
 > Not tried with real files yet, only in tests: files above 2 GB, which go in parts, and files that are only in iCloud or OneDrive.
 >
-> Teka for Windows is new. It goes through the same tests as the one for the Mac, but has been tried by hand much less.
+> Teka for Windows is new. It goes through the same tests as the one for the Mac, but has been tried by hand much less, and only on Windows 10. For Windows 11 there are only automatic tests, on a Windows server.
 
 <details>
 <summary><b>What is in Telegram already</b></summary>
@@ -373,7 +373,7 @@ macOS може вважати нову версію іншою програмо�
 > [!NOTE]
 > Ще не перевірено на справжніх файлах, лише в тестах: файли понад 2 ГБ, які йдуть частинами, і файли, що є тільки в iCloud або OneDrive.
 >
-> Teka для Windows нова. Вона проходить ті самі тести, що й для Mac, але руками її пробували значно менше.
+> Teka для Windows нова. Вона проходить ті самі тести, що й для Mac, але руками її пробували значно менше, і лише на Windows 10. Для Windows 11 є тільки автоматичні тести на сервері з Windows.
 
 <details>
 <summary><b>Що вже в Telegram</b></summary>
