@@ -25,7 +25,7 @@ Years of photos, videos and documents lie in folders and ZIPs on an old disk. Yo
 
 <p align="center">
   <a href="https://github.com/gxddvn/teka-app/releases/latest"><img src="https://img.shields.io/badge/Download_for_Mac-1C8FD3?style=for-the-badge&logo=apple&logoColor=white" height="40" alt="Download for Mac"></a>
-  <a href="https://github.com/gxddvn/teka-app/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-1C8FD3?style=for-the-badge" height="40" alt="Download for Windows"></a>
+  <a href="https://github.com/gxddvn/teka-app/releases/tag/v1.1.0-windows"><img src="https://img.shields.io/badge/Download_for_Windows-1C8FD3?style=for-the-badge" height="40" alt="Download for Windows"></a>
 </p>
 
 [How it works](#how-it-works) · [Screenshots](#screenshots) · [Folders and topics](#how-folders-become-topics) · [Install](#installation) · [First launch](#first-launch) · [Good to know](#good-to-know)
@@ -109,7 +109,7 @@ macOS may take the new version for another app. It may ask for steps 2–4 again
 
 You need Windows 10 or 11 on an ordinary computer with an Intel or AMD processor (x64). The rights of an administrator are not needed.
 
-1. Download `Teka-<version>.exe` from [the latest release](https://github.com/gxddvn/teka-app/releases/latest). If the browser says that the file is not commonly downloaded, choose to keep it.
+1. Download `Teka-<version>.exe` from [the release for Windows](https://github.com/gxddvn/teka-app/releases/tag/v1.1.0-windows). If the browser says that the file is not commonly downloaded, choose to keep it.
 2. Open the file with a double click. Windows will show a blue window **Windows protected your PC**, because the app has no paid certificate. Press **More info**, then **Run anyway**.
 3. Teka installs in a few seconds and opens. From then on it is on the desktop and in the Start menu.
 
@@ -247,7 +247,7 @@ How to run, check and build Teka: [docs/development.md](docs/development.md). Ch
 
 <p align="center">
   <a href="https://github.com/gxddvn/teka-app/releases/latest"><img src="https://img.shields.io/badge/%D0%97%D0%B0%D0%B2%D0%B0%D0%BD%D1%82%D0%B0%D0%B6%D0%B8%D1%82%D0%B8_%D0%B4%D0%BB%D1%8F_Mac-1C8FD3?style=for-the-badge&logo=apple&logoColor=white" height="40" alt="Завантажити для Mac"></a>
-  <a href="https://github.com/gxddvn/teka-app/releases/latest"><img src="https://img.shields.io/badge/%D0%97%D0%B0%D0%B2%D0%B0%D0%BD%D1%82%D0%B0%D0%B6%D0%B8%D1%82%D0%B8_%D0%B4%D0%BB%D1%8F_Windows-1C8FD3?style=for-the-badge" height="40" alt="Завантажити для Windows"></a>
+  <a href="https://github.com/gxddvn/teka-app/releases/tag/v1.1.0-windows"><img src="https://img.shields.io/badge/%D0%97%D0%B0%D0%B2%D0%B0%D0%BD%D1%82%D0%B0%D0%B6%D0%B8%D1%82%D0%B8_%D0%B4%D0%BB%D1%8F_Windows-1C8FD3?style=for-the-badge" height="40" alt="Завантажити для Windows"></a>
 </p>
 
 [Як це працює](#як-це-працює) · [Знімки екрана](#знімки-екрана) · [Папки й гілки](#як-папки-стають-гілками) · [Встановлення](#встановлення) · [Перший запуск](#перший-запуск) · [Варто знати](#варто-знати)
@@ -331,7 +331,7 @@ macOS може вважати нову версію іншою програмо�
 
 Потрібен Windows 10 або 11 на звичайному комп'ютері з процесором Intel чи AMD (x64). Права адміністратора не потрібні.
 
-1. Завантажте `Teka-<версія>.exe` з [останнього релізу](https://github.com/gxddvn/teka-app/releases/latest). Якщо браузер скаже, що цей файл рідко завантажують, виберіть «Зберегти».
+1. Завантажте `Teka-<версія>.exe` з [релізу для Windows](https://github.com/gxddvn/teka-app/releases/tag/v1.1.0-windows). Якщо браузер скаже, що цей файл рідко завантажують, виберіть «Зберегти».
 2. Відкрийте файл подвійним кліком. Windows покаже синє вікно (Windows protected your PC), бо апка не має платного сертифіката. Натисніть **«Докладніше»** (More info), а тоді кнопку, яка все одно запускає файл (Run anyway).
 3. Teka встановиться за кілька секунд і відкриється. Далі вона є на робочому столі й у меню «Пуск».
 
