@@ -164,10 +164,12 @@ async function removeRecorded(
 
 /** Gives the whole file its name and date. Never replaces anything. */
 async function putInPlace(part: string, target: string, file: ArchivedFile): Promise<ScannedFile> {
-  if (await exists(target)) throw new Error('The disk takes two different names for the same one')
   const time = new Date(file.modifiedAt)
   await utimes(part, time, time)
-  await whenFree(() => rename(part, target))
+  await whenFree(async () => {
+    if (await exists(target)) throw new Error('The disk takes two different names for the same one')
+    await rename(part, target)
+  })
   const { size, mtimeMs } = await stat(target)
   const { path, crc32 } = file
   return { path, diskPath: target, size, modifiedAt: mtimeMs, crc32 }
@@ -191,9 +193,11 @@ async function removeUnpacked({ path: root, files }: UnpackedFolder): Promise<vo
   if (real.has(root)) await whenFree(() => rm(join(root, PART_NAME), { force: true }))
   for (const file of files) {
     const target = join(root, file.path)
-    if (real.has(dirname(target)) && (await isUntouched(target, file))) {
-      await whenFree(() => unlink(target))
-    }
+    if (!real.has(dirname(target))) continue
+    // Whoever holds it may be changing it, so every attempt looks at it again.
+    await whenFree(async () => {
+      if (await isUntouched(target, file)) await unlink(target)
+    })
   }
   // The deepest go first. A folder with anything foreign inside is not empty and stays.
   for (const folder of [...real].sort((a, b) => b.length - a.length)) await removeEmpty(folder)
