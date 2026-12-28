@@ -13,8 +13,8 @@ const PATHS_IN_LINE = 200
 const ASK_ATTRIBUTES = `
 $input | ForEach-Object {
   foreach ($path in (ConvertFrom-Json $_)) {
-    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    if ($item) { [int]$item.Attributes } else { 0 }
+    # Many times quicker than Get-Item, and a folder may have a hundred thousand files.
+    try { [int][IO.File]::GetAttributes($path) } catch { 0 }
   }
 }`
 

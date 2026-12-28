@@ -65,6 +65,12 @@ describe.runIf(isWindows)('with the real Windows', { timeout: 60_000 }, () => {
     await expect(windowsCloudFiles().find([...paths, `${root}\\зник`])).resolves.toEqual(
       new Set(marked),
     )
+
+    // The same files a hundred times over, as in a big archive.
+    const many = Array.from({ length: 100 }, () => paths).flat()
+    const started = performance.now()
+    await expect(windowsCloudFiles().find(many)).resolves.toEqual(new Set(marked))
+    expect(performance.now() - started).toBeLessThan(15_000)
   })
 
   test('brings a file and ends at once when it is cancelled', async () => {
