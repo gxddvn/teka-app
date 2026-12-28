@@ -57,12 +57,13 @@ export function stayInBackground(): void {
 function openUnseen(tell: () => void): (this: BrowserWindow) => void {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
   // Taken now: later the same name leads here.
-  const open = Reflect.get(BrowserWindow.prototype, 'showInactive') as (this: BrowserWindow) => void
+  const real: { showInactive: (this: BrowserWindow) => void } = BrowserWindow.prototype
+  const { showInactive } = real
   return function () {
     tell()
     this.setOpacity(0)
     this.setSkipTaskbar(true)
     this.setIgnoreMouseEvents(true)
-    open.call(this)
+    showInactive.call(this)
   }
 }
