@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - not released yet
+## [1.1.0] - 2026-12-28
 
 ### Added
 
@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Known limits
 
 - Teka for Windows has no paid certificate: Windows warns before the first opening, and with Smart App Control turned on it does not open at all.
+- Not tried with real files yet, only in tests: files above 2 GB and files that are only in iCloud or OneDrive.
+- Not tried on a real computer with Windows 11: for it there are only automatic tests, on a Windows server.
 - A video that neither the video card nor Windows can play goes without the small picture that is seen before it is loaded.
 
 ## [1.0.0] - 2026-12-27
