@@ -6,7 +6,7 @@
  *   TEKA_PACKED_DEMO=1 pnpm build
  * Fails when a step does not come, so it is a check of the real app on every system too.
  */
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,6 +17,8 @@ import { buildZip, UTF8_FLAG } from '../src/testing/zip-builder.ts'
 
 const PORT = 9777
 const PATIENCE_MS = 60_000
+/** For one answer of the app: without an end the walk would stand still and say nothing. */
+const ANSWER_MS = 20_000
 const ROOT = resolve(import.meta.dirname, '..')
 const out = resolve(process.argv[2] ?? 'release/screens')
 const program = process.argv[3]
@@ -25,13 +27,33 @@ const base = await mkdtemp(join(tmpdir(), 'teka-walk-'))
 const data = join(base, 'data')
 const folder = join(base, 'Сімейний архів')
 
+const apps: ChildProcess[] = []
+let output = ''
+const start = performance.now()
+/** The last words before a failure tell where it was. */
+const tell = (what: string) =>
+  console.log(`${((performance.now() - start) / 1000).toFixed(1)} s: ${what}`)
+
+async function inTime<T>(what: string, answer: Promise<T>): Promise<T> {
+  const isLate = new AbortController()
+  const late = sleep(ANSWER_MS, null, { signal: isLate.signal }).then(() => {
+    throw new Error(`No answer: ${what}`)
+  })
+  try {
+    return await Promise.race([answer, late])
+  } finally {
+    late.catch(() => undefined)
+    isLate.abort()
+  }
+}
+
 interface Page {
   evaluate: <T>(code: string) => Promise<T>
   send: (method: string, params?: object) => Promise<Record<string, unknown>>
   close: () => Promise<void>
 }
 
-async function openApp(): Promise<{ page: Page; output: () => string }> {
+async function openApp(): Promise<Page> {
   const ownData = `--user-data-dir=${data}`
   const [command, args] = program
     ? [resolve(program), [`--remote-debugging-port=${PORT}`, ownData]]
@@ -42,9 +64,9 @@ async function openApp(): Promise<{ page: Page; output: () => string }> {
           ...['dev', '--remoteDebuggingPort', String(PORT), '--', ownData],
         ],
       ]
-  let output = ''
   const env = { ...process.env, TEKA_HIDDEN: '1' }
   const app = spawn(command, args, { cwd: ROOT, env })
+  apps.push(app)
   for (const stream of [app.stdout, app.stderr]) {
     stream.on('data', (chunk: Buffer) => (output += chunk.toString()))
   }
@@ -56,14 +78,15 @@ async function openApp(): Promise<{ page: Page; output: () => string }> {
       webSocketDebuggerUrl: string
     }[]
     return targets.find(({ type }) => type === 'page')
-  }).catch((error: unknown) => {
-    app.kill()
-    throw new Error(`The app has not opened:\n${output}`, { cause: error })
   })
+  tell('the app has opened')
   const socket = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((done) => socket.addEventListener('open', done, { once: true }))
+  await inTime(
+    'the port',
+    new Promise((done) => socket.addEventListener('open', done, { once: true })),
+  )
   let last = 0
-  const send: Page['send'] = (method, params = {}) =>
+  const ask: Page['send'] = (method, params = {}) =>
     new Promise((done, fail) => {
       const id = ++last
       const listen = ({ data: text }: MessageEvent) => {
@@ -80,6 +103,7 @@ async function openApp(): Promise<{ page: Page; output: () => string }> {
       socket.addEventListener('message', listen)
       socket.send(JSON.stringify({ id, method, params }))
     })
+  const send: Page['send'] = (method, params) => inTime(method, ask(method, params))
   const evaluate: Page['evaluate'] = async <T>(code: string) => {
     const answer = await send('Runtime.evaluate', {
       expression: code,
@@ -90,10 +114,11 @@ async function openApp(): Promise<{ page: Page; output: () => string }> {
     return (answer['result'] as { value: T }).value
   }
   const close = async () => {
-    send('Browser.close').catch(() => undefined)
-    await isOver
+    ask('Browser.close').catch(() => undefined)
+    await inTime('the end of the app', isOver)
+    tell('the app has closed')
   }
-  return { page: { evaluate, send, close }, output: () => output }
+  return { evaluate, send, close }
 }
 
 async function until<T>(
@@ -156,6 +181,7 @@ async function shoot(page: Page, name: string): Promise<void> {
     )
     const words = await page.evaluate<string>('document.body.innerText')
     seen.push({ name: `${name}-${language}`, title: await heading(page), words })
+    tell(`${name}-${language}`)
   }
 }
 
@@ -184,8 +210,7 @@ try {
   const settings = { lastFolder: folder, lastChatId: -1001, language: 'uk' }
   await writeFile(join(data, 'settings.json'), JSON.stringify(settings))
 
-  const first = await openApp()
-  const { page } = first
+  const page = await openApp()
   await has(page, 'form')
   await shoot(page, '1-key')
   const room = await roomOf(page)
@@ -212,7 +237,7 @@ try {
 
   const left = (await readdir(folder)).filter((name) => !name.startsWith('.'))
   const done = await readdir(join(folder, '_done'))
-  if (!first.output().includes('hidden: window')) throw new Error('The window was not hidden')
+  if (!output.includes('hidden: window')) throw new Error('The window was not hidden')
 
   const [, thumbnailSize = '0'] =
     /"thumbnailSize":(\d+)/.exec(await readFile(join(data, 'telegram.json'), 'utf8')) ?? []
@@ -226,11 +251,11 @@ try {
   }
   const second = await openApp()
   await until('the start without a sign-in', () =>
-    second.page.evaluate(`!!document.querySelector('.glass') && !document.querySelector('form')`),
+    second.evaluate(`!!document.querySelector('.glass') && !document.querySelector('form')`),
   )
   await sleep(500)
-  await shoot(second.page, '8-next-launch')
-  await second.page.close()
+  await shoot(second, '8-next-launch')
+  await second.close()
 
   const log = join(data, 'logs/teka.log')
   const story = existsSync(log) ? await readFile(log, 'utf8') : 'no log'
@@ -248,7 +273,12 @@ try {
       2,
     ),
   )
+} catch (error) {
+  const log = await readFile(join(data, 'logs/teka.log'), 'utf8').catch(() => 'no log')
+  console.log(`What the app has said:\n${output}\nIts log:\n${log}`)
+  throw error
 } finally {
+  for (const app of apps) app.kill()
   await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 process.exit(0)
