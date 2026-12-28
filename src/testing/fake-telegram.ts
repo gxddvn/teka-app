@@ -28,6 +28,8 @@ export interface FakeMessage {
   size?: number
   /** Hash of the bytes the server received, to compare with the file on disk. */
   sha256?: string
+  /** Only for a video: how big the picture is that is seen before it is loaded. */
+  thumbnailSize?: number
 }
 
 type Method = keyof Telegram
@@ -328,6 +330,7 @@ export class FakeTelegram implements Telegram {
               size: content.file.size,
               sha256: String(content.file.handle),
             }),
+        ...(content.kind === 'video' ? { thumbnailSize: content.thumbnail?.length ?? 0 } : {}),
       })
       this.options.onChange?.()
       return { messageId: id }

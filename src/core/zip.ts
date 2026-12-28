@@ -98,6 +98,7 @@ function isSymlink(entry: Entry): boolean {
 function toReason(error: unknown): WarningReason {
   const { code, message } = error as NodeJS.ErrnoException
   if (code === 'EACCES' || code === 'EPERM') return 'no-access'
+  if (code === 'EBUSY') return 'in-use'
   if (code !== undefined) return 'unreadable'
   return message.includes('encryption') ? 'zip-encrypted' : 'zip-damaged'
 }

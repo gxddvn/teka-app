@@ -1,6 +1,5 @@
 import {
   appendFile,
-  chmod,
   mkdir,
   readdir,
   readFile,
@@ -10,11 +9,13 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
+import { forbid, openElsewhere } from '../testing/access'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec } from '../testing/zip-builder'
 import { clearUnpacked, TempFolder } from './temp-folder'
 import { listArchive } from './zip'
@@ -99,6 +100,19 @@ describe('unpacking', () => {
     })
   })
 
+  test('names that not every system can take keep their content and their real names', async () => {
+    const names = ['10:30?.txt', '10_30_.txt', 'nul.txt', 'Дача./а*.txt', 'Дача /б|.txt', 'в...']
+    const { temp, unpack, tree } = await setup(names.map((name) => entry(name, `це ${name}`)))
+    const { archive, warnings } = await unpack()
+    expect(warnings).toEqual([])
+    expect(archive.files.map(({ path }) => path.join('/'))).toEqual(names)
+    const contents = archive.files.map(({ diskPath }) => readFile(diskPath, 'utf8'))
+    await expect(Promise.all(contents)).resolves.toEqual(names.map((name) => `це ${name}`))
+    await expect(tree()).resolves.toHaveLength(names.length)
+    await clearUnpacked(temp.record)
+    await expect(readdir(temp.path)).resolves.toEqual([])
+  })
+
   test('a folder that is already there is not touched', async () => {
     const { root, unpack, tree } = await setup([entry('а.txt', 'з архіву')])
     await writeTree(root, { '_temp/архів/а.txt': 'моє' })
@@ -112,7 +126,7 @@ describe('unpacking', () => {
     async (name) => {
       const { root, unpack } = await setup([entry('а.txt', 'а')], name)
       const { archive } = await unpack()
-      expect(archive.files[0]?.diskPath.startsWith(join(root, '_temp') + '/')).toBe(true)
+      expect(archive.files[0]?.diskPath.startsWith(join(root, '_temp') + sep)).toBe(true)
       const outside = (await listTree(root)).filter((path) => !path.startsWith('_temp/'))
       expect(outside).toEqual([name])
     },
@@ -203,10 +217,22 @@ describe('cleaning', () => {
   test('a file that cannot be removed is remembered for the next time', async () => {
     const { temp, record, unpack } = await setup(files)
     await unpack()
-    await chmod(join(temp.path, 'архів/Фото'), 0o500)
+    const allow = await forbid('changing', join(temp.path, 'архів/Фото'))
     await clearUnpacked(temp.record)
     expect(record.folders).toHaveLength(1)
-    await chmod(join(temp.path, 'архів/Фото'), 0o700)
+    await allow()
+    await clearUnpacked(temp.record)
+    await expect(readdir(temp.path)).resolves.toEqual([])
+    expect(record.folders).toEqual([])
+  })
+
+  test.runIf(isWindows)('a file that is open in another program goes the next time', async () => {
+    const { temp, record, unpack } = await setup(files)
+    await unpack()
+    const close = await openElsewhere(join(temp.path, 'архів/в.txt'))
+    await clearUnpacked(temp.record)
+    expect(record.folders).toHaveLength(1)
+    await close()
     await clearUnpacked(temp.record)
     await expect(readdir(temp.path)).resolves.toEqual([])
     expect(record.folders).toEqual([])

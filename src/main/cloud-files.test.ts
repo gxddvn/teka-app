@@ -1,6 +1,7 @@
 import { truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
+import { isWindows } from '../testing/windows'
 import { makeTempDir } from '../testing/temp-dir'
 import { macCloudFiles, type RunProgram } from './cloud-files'
 
@@ -65,11 +66,17 @@ describe('bringing a file', () => {
     )
   })
 
-  test('works with the real program and ends at once when it is cancelled', async () => {
-    const path = join(await makeTempDir(), 'a.txt')
-    await writeFile(path, 'x')
-    await expect(macCloudFiles().download(path, 1)).resolves.toBeUndefined()
-    await expect(macCloudFiles().download(`${path}?`, 1)).rejects.toThrow('has not given')
-    await expect(macCloudFiles().download(path, 1, AbortSignal.abort())).rejects.toThrow('aborted')
-  })
+  // Windows has programs of its own: TEKA-052.
+  test.skipIf(isWindows)(
+    'works with the real program and ends at once when it is cancelled',
+    async () => {
+      const path = join(await makeTempDir(), 'a.txt')
+      await writeFile(path, 'x')
+      await expect(macCloudFiles().download(path, 1)).resolves.toBeUndefined()
+      await expect(macCloudFiles().download(`${path}?`, 1)).rejects.toThrow('has not given')
+      await expect(macCloudFiles().download(path, 1, AbortSignal.abort())).rejects.toThrow(
+        'aborted',
+      )
+    },
+  )
 })

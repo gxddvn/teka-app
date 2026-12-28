@@ -1,3 +1,5 @@
+import type { Pixels } from '../main/bmp'
+
 const HEADER_SIZE = 54
 const COLOURS = { R: [255, 0, 0], G: [0, 255, 0], B: [0, 0, 255], W: [255, 255, 255] } as const
 type Colour = keyof typeof COLOURS
@@ -24,17 +26,11 @@ export function quartersBmp(width: number, height: number): Buffer {
   return bmp
 }
 
-/** The size of a BMP and the colours of its quarters, for example «200x400 BR/WG». */
-export function describeQuarters(bmp: Buffer): string {
-  const width = bmp.readInt32LE(18)
-  const signedHeight = bmp.readInt32LE(22)
-  const height = Math.abs(signedHeight)
-  const pixel = bmp.readUInt16LE(28) / 8
-  const row = Math.ceil((width * pixel) / 4) * 4
+/** The size of a picture and the colours of its quarters, for example «200x400 BR/WG». */
+export function describeQuarters({ width, height, channels, data }: Pixels): string {
   const colourAt = (x: number, y: number): Colour => {
-    const line = signedHeight > 0 ? height - 1 - y : y
-    const at = bmp.readUInt32LE(10) + line * row + x * pixel
-    const [blue = 0, green = 0, red = 0] = bmp.subarray(at, at + 3)
+    const at = (y * width + x) * channels
+    const [red = 0, green = 0, blue = 0] = data.subarray(at, at + 3)
     if (red > 128 && green > 128) return 'W'
     if (red > 128) return 'R'
     return green > blue ? 'G' : 'B'

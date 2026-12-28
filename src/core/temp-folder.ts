@@ -1,7 +1,9 @@
-import { lstat, mkdir, readdir, rename, rm, rmdir, stat, unlink, utimes } from 'node:fs/promises'
+import { lstat, mkdir, rename, rm, rmdir, stat, unlink, utimes } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { whenFree } from './held-files'
+import { listFolder } from './list-folder'
 import { isSystemJunk, TEMP_FOLDER } from './names'
-import { cleanTitle, shortenText } from './topic-title'
+import { cleanTitle } from './topic-title'
 import type {
   ArchivedFile,
   FileStamp,
@@ -10,7 +12,7 @@ import type {
   UnpackedArchive,
   WarningReason,
 } from './types'
-import { layOutFiles, PART_NAME } from './unpack-layout'
+import { folderName, layOutFiles, PART_NAME } from './unpack-layout'
 import { ArchiveReader } from './zip-extract'
 
 /** A folder that the app has made in `_temp`, with everything it was going to put there. */
@@ -43,7 +45,6 @@ export function isDiskFull(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOSPC'
 }
 
-const MAX_NAME_LENGTH = 200
 /** Some disks keep the time of a file only to two seconds. */
 const SAME_TIME_MS = 2000
 
@@ -128,7 +129,7 @@ export class TempFolder {
 
   /** Never uses a folder that is already there: it belongs to somebody else. */
   private async makeFolder(archiveName: string): Promise<string> {
-    const name = shortenText(cleanTitle(archiveName.replace(/\.zip$/i, '')), MAX_NAME_LENGTH)
+    const name = folderName(cleanTitle(archiveName.replace(/\.zip$/i, '')))
     for (let copy = 1; ; copy += 1) {
       const folder = join(this.path, copy === 1 ? name : `${name} (${copy})`)
       try {
@@ -163,10 +164,12 @@ async function removeRecorded(
 
 /** Gives the whole file its name and date. Never replaces anything. */
 async function putInPlace(part: string, target: string, file: ArchivedFile): Promise<ScannedFile> {
-  if (await exists(target)) throw new Error('The disk takes two different names for the same one')
   const time = new Date(file.modifiedAt)
   await utimes(part, time, time)
-  await rename(part, target)
+  await whenFree(async () => {
+    if (await exists(target)) throw new Error('The disk takes two different names for the same one')
+    await rename(part, target)
+  })
   const { size, mtimeMs } = await stat(target)
   const { path, crc32 } = file
   return { path, diskPath: target, size, modifiedAt: mtimeMs, crc32 }
@@ -187,10 +190,14 @@ async function removeUnpacked({ path: root, files }: UnpackedFolder): Promise<vo
     if (isOurs && (await isFolder(folder))) real.add(folder)
   }
 
-  if (real.has(root)) await rm(join(root, PART_NAME), { force: true })
+  if (real.has(root)) await whenFree(() => rm(join(root, PART_NAME), { force: true }))
   for (const file of files) {
     const target = join(root, file.path)
-    if (real.has(dirname(target)) && (await isUntouched(target, file))) await unlink(target)
+    if (!real.has(dirname(target))) continue
+    // Whoever holds it may be changing it, so every attempt looks at it again.
+    await whenFree(async () => {
+      if (await isUntouched(target, file)) await unlink(target)
+    })
   }
   // The deepest go first. A folder with anything foreign inside is not empty and stays.
   for (const folder of [...real].sort((a, b) => b.length - a.length)) await removeEmpty(folder)
@@ -199,11 +206,11 @@ async function removeUnpacked({ path: root, files }: UnpackedFolder): Promise<vo
 async function removeEmpty(folder: string): Promise<void> {
   // One folder may be listed twice when a ZIP writes its name now with «Ф» and now with «ф».
   if (!(await isFolder(folder))) return
-  const entries = await readdir(folder, { withFileTypes: true })
+  const entries = await listFolder(folder)
   // Finder leaves its notes in every folder that was looked at.
-  if (!entries.every((entry) => entry.isFile() && isSystemJunk(entry.name))) return
-  for (const { name } of entries) await unlink(join(folder, name))
-  await rmdir(folder)
+  if (!entries.every(({ name, kind }) => kind === 'file' && isSystemJunk(name))) return
+  for (const { name } of entries) await whenFree(() => unlink(join(folder, name)))
+  await whenFree(() => rmdir(folder))
 }
 
 const yes = () => true
@@ -235,6 +242,7 @@ function usableTime(time: number): number {
 function toReason(error: unknown): WarningReason {
   const { code } = error as NodeJS.ErrnoException
   if (code === 'EACCES' || code === 'EPERM') return 'no-access'
+  if (code === 'EBUSY') return 'in-use'
   // Without a system code it is the content of the archive that is wrong.
   return code === undefined || code.startsWith('Z_') ? 'zip-damaged' : 'unreadable'
 }

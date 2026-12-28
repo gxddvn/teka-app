@@ -15,7 +15,7 @@ import type {
   WarningReason,
   WorkProblem,
 } from '../../core/types'
-import { joinCommand } from '../../core/file-parts'
+import { joinCommand, joinCommandOnWindows } from '../../core/file-parts'
 import type { TopicTarget } from '../../core/topic-match'
 import { formatDuration, numberFormat } from '../format'
 import type { WorkResult } from '../work-result'
@@ -313,6 +313,7 @@ export const uk = {
     } satisfies Record<SkipReason, string>,
     warningReasons: {
       'no-access': 'Немає доступу, тому не потрапить у Telegram.',
+      'in-use': 'Відкрито в іншій програмі. Закрийте її й натисніть «Обробити» ще раз.',
       unreadable: 'Не вдалося прочитати.',
       'not-downloaded':
         'Лежить лише в iCloud, і завантажити не вдалося. Відкрийте у Finder, дочекайтеся завантаження й натисніть «Обробити» ще раз.',
@@ -391,6 +392,8 @@ export const uk = {
     stays: {
       'not-all-sent': 'лишається на місці: не все з нього в Telegram',
       changed: 'лишається на місці: після «Обробити» там щось змінилося',
+      'in-use':
+        'усе в Telegram, але щось із цього відкрите в іншій програмі. Закрийте її, і можна буде перенести в _done',
       'move-failed': 'усе в Telegram, але перенести в _done не вдалося',
     } satisfies Record<StayReason, string>,
     again: 'Надіслати ще раз те, що не пройшло',
@@ -417,6 +420,7 @@ export const uk = {
       changed: 'Файл змінився після того, як ви побачили план.',
       missing: 'Файла вже немає на місці.',
       'no-access': 'Немає доступу до файла.',
+      'in-use': 'Файл відкритий в іншій програмі, і вона не дає його прочитати. Закрийте її.',
       unreadable: 'Не вдалося прочитати файл.',
       'not-downloaded':
         'Файл лежить лише в iCloud, і iCloud його не віддав. Перевірте інтернет і місце на диску.',
@@ -435,6 +439,20 @@ export const uk = {
   /** Messages in the group. Everybody there reads them. */
   inTopic: {
     parts: ({ name, size, parts }: { name: string; size: number; parts: number }) =>
+      [
+        `🧩 ${name}`,
+        `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,
+        '',
+        'Як зібрати його: завантажте всі частини в одну папку.',
+        '',
+        'На Mac відкрийте «Термінал», напишіть «cd» і пробіл, перетягніть туди цю папку й натисніть Enter. Потім вставте цей рядок і ще раз натисніть Enter:',
+        joinCommand(name, parts),
+        '',
+        'На Windows відкрийте цю папку, напишіть «powershell» угорі, де адреса папки, і натисніть Enter. Потім вставте цей рядок і ще раз натисніть Enter:',
+        joinCommandOnWindows(name, parts),
+      ].join('\n'),
+    /** Is not sent any more and must stay as it is: Teka looks for it in the group. */
+    partsOfFirstVersion: ({ name, size, parts }: { name: string; size: number; parts: number }) =>
       [
         `🧩 ${name}`,
         `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram не приймає такий великий файл цілим.`,

@@ -1,5 +1,6 @@
 /**
- * Runs `electron-builder` for `pnpm app`, all arguments go to it. Signs with the Apple Development
+ * Runs `electron-builder` for `pnpm app`, all arguments go to it. Makes the app for the system it
+ * runs on: only there `pnpm install` has the libraries for it. On a Mac signs with the Apple Development
  * certificate from the Keychain when there is one: then every build is the same program for macOS,
  * and it does not ask again for the password of the Keychain. Otherwise the signature is local.
  * Reads only the list of certificates; the key stays in the Keychain, and `codesign` uses it.
@@ -33,20 +34,24 @@ function findCertificate(): string | null {
   return found[0]?.hash ?? null
 }
 
-const certificate = findCertificate()
-console.log(
-  certificate
-    ? 'Signing with the Apple Development certificate from the Keychain.'
-    : 'No Apple Development certificate in the Keychain: the signature is local.',
-)
+const isWindows = process.platform === 'win32'
+const certificate = isWindows ? null : findCertificate()
+if (!isWindows) {
+  console.log(
+    certificate
+      ? 'Signing with the Apple Development certificate from the Keychain.'
+      : 'No Apple Development certificate in the Keychain: the signature is local.',
+  )
+}
 const { status, error } = spawnSync(
   'electron-builder',
   [
-    ...['--mac', '--publish', 'never'],
+    ...[isWindows ? '--win' : '--mac', '--publish', 'never'],
     ...(certificate ? [`-c.mac.identity=${certificate}`] : []),
     ...process.argv.slice(2),
   ],
-  { stdio: 'inherit' },
+  // On Windows the command is a script, which only a shell can start.
+  { stdio: 'inherit', shell: isWindows },
 )
 if (error) throw error
 process.exitCode = status ?? 1

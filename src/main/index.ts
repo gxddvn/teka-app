@@ -21,13 +21,12 @@ import { DONE_FOLDER } from '../core/names'
 import { openStateDb } from '../core/state-db'
 import { UploadJournal } from '../core/upload-journal'
 import { uploadRules } from '../core/upload-rules'
-import { LANGUAGES } from '../shared/language'
-import { TEXTS, type StopQuestion } from '../shared/texts'
+import { systemOf } from '../shared/system'
+import { partsHint, TEXTS, type StopQuestion } from '../shared/texts'
 import { AccountService } from './account-service'
 import { AppKeyStore } from './app-key'
 import { ChatService } from './chat-service'
 import { CloseGuard } from './close-guard'
-import { macCloudFiles } from './cloud-files'
 import { FolderService } from './folder-service'
 import {
   noArgs,
@@ -43,22 +42,28 @@ import {
 import { LanguageService } from './language-service'
 import { LogFile } from './log-file'
 import { menuTemplate } from './menu'
-import { makePhotoPreview } from './photo-preview'
 import { SecretFile, type Cipher } from './secret-file'
 import { denyPermissions, isAppPage, lockNavigation } from './security'
 import { SettingsStore } from './settings'
 import { StateLog } from './state-log'
+import { loadSystemParts } from './system'
 import type { Connect } from './telegram/connection'
 import { connectToTelegram } from './telegram/mtcute-connection'
 import { UnpackRecordFile } from './unpack-record'
-import { makeVideoThumbnail } from './video-thumbnail'
 import { createMainWindow } from './window'
 import { WorkService } from './work-service'
 import { WorkWatch, type OwnerMessage } from './work-watch'
 
 /** The same in every language. */
-const { appName } = TEXTS.en
+const { appName } = TEXTS.mac.en
 app.setName(appName)
+const system = systemOf(process.platform)
+const systemVersion = `${system === 'windows' ? 'Windows' : 'macOS'} ${process.getSystemVersion()}`
+
+// Windows shows notifications only for an app that it knows by this name. The installer gives the
+// same one, `appId` in electron-builder.yml, to the shortcut.
+if (system === 'windows') app.setAppUserModelId('io.github.gxddvn.teka')
+
 // The window is always light, so the system dialogs over it are light too.
 nativeTheme.themeSource = 'light'
 
@@ -96,7 +101,7 @@ const log = new LogFile(dataFile('logs'), {
   ...(app.isPackaged ? {} : { echo: (line) => console.info(line) }),
 })
 const stateLog = new StateLog(log)
-log.note(`Teka ${app.getVersion()} has started, macOS ${process.getSystemVersion()}`)
+log.note(`Teka ${app.getVersion()} has started, ${systemVersion}`)
 process.on('uncaughtExceptionMonitor', (error) => log.problem('Nobody caught an error', error))
 process.on('unhandledRejection', (error) => log.problem('Nobody waited for an error', error))
 app.on('render-process-gone', (_event, _contents, { reason }) =>
@@ -117,11 +122,12 @@ const keyFile = dataFile('telegram-key.bin')
 const settings = new SettingsStore(settingsFile)
 
 const language = new LanguageService({
+  system,
   settings,
   isSetUp: () => existsSync(settingsFile) || existsSync(keyFile),
   systemLanguages: () => app.getPreferredSystemLanguages(),
   onChange: (texts) =>
-    Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(texts, !app.isPackaged))),
+    Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(texts, !app.isPackaged, system))),
   log,
 })
 
@@ -130,7 +136,9 @@ const folders = new FolderService({ settings, pickFolder })
 const connect: Connect = (key, savedSession) =>
   connectToTelegram(key, savedSession, {
     appVersion: app.getVersion(),
-    systemVersion: `macOS ${process.getSystemVersion()}`,
+    // Telegram shows these in the list of devices.
+    deviceModel: system === 'windows' ? 'PC' : 'Mac',
+    systemVersion,
   })
 
 const account = new AccountService({
@@ -159,7 +167,7 @@ let journal: UploadJournal | null = null
 
 const watch = new WorkWatch({
   keepAwake: () => {
-    // The screen may go dark: only the Mac itself has to stay awake.
+    // The screen may go dark: only the computer itself has to stay awake.
     const id = powerSaveBlocker.start('prevent-app-suspension')
     return () => void powerSaveBlocker.stop(id)
   },
@@ -183,16 +191,11 @@ const work = new WorkService({
     const free = bavail * bsize
     return demo?.freeSpace(free) ?? free
   },
-  cloud: macCloudFiles(),
+  ...(await loadSystemParts(tempRoot)),
   record: new UnpackRecordFile(dataFile('unpacked.json')),
   journal: () => (journal ??= new UploadJournal(openStateDb(dataFile('state.db')))),
-  makePreview: (path, signal) => makePhotoPreview(path, tempRoot, signal),
-  makeThumbnail: makeVideoThumbnail,
-  // The owner may have changed the language after an attempt that got through without an answer.
-  describeParts: (file) => ({
-    text: language.texts().inTopic.parts(file),
-    variants: LANGUAGES.map((name) => TEXTS[name].inTopic.parts(file)),
-  }),
+  // The note is in the language that is chosen by then.
+  describeParts: (file) => partsHint(language.name(), file),
   messageGap: MESSAGE_GAP_MS,
   onChange: (state) => {
     stateLog.work(state)
@@ -268,8 +271,8 @@ void app.whenReady().then(async () => {
     return app.exit()
   }
   denyPermissions(session.defaultSession)
-  powerMonitor.on('suspend', () => log.note('The Mac falls asleep'))
-  powerMonitor.on('resume', () => log.note('The Mac has woken up'))
+  powerMonitor.on('suspend', () => log.note('The computer falls asleep'))
+  powerMonitor.on('resume', () => log.note('The computer has woken up'))
   void language.start()
   work.start()
   // The Keychain answers only after the app is ready.
@@ -290,7 +293,7 @@ function showNotification(message: OwnerMessage): void {
   notification?.close()
   notification = new Notification(message)
   notification.on('click', showWindow)
-  notification.on('failed', () => log.note('macOS has not shown the notification'))
+  notification.on('failed', () => log.note('The system has not shown the notification'))
   notification.show()
 }
 

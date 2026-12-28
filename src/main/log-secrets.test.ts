@@ -1,9 +1,10 @@
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, test, vi } from 'vitest'
+import { expect, test } from 'vitest'
 import { checkRootFolder } from '../core/root-folder'
 import { ConnectionLostError, FloodWaitError, TelegramRefusal } from '../core/telegram'
 import { uploadRules } from '../core/upload-rules'
+import { eventually } from '../testing/eventually'
 import { FakeAccount } from '../testing/fake-account'
 import { fakeCipher } from '../testing/fake-cipher'
 import { memoryRecord } from '../testing/memory-record'
@@ -82,7 +83,7 @@ async function setup() {
 test('the log of a sign-in and a whole upload with all kinds of trouble has no secrets', async () => {
   const { root, server, chat, account, chats, work, readLog } = await setup()
   const { telegram } = server
-  const until = (act: () => void) => vi.waitFor(act, { interval: 5 })
+  const until = (act: () => void) => eventually(act)
   const session = () => [...server.devices].at(-1) ?? 'no session'
   /** The worst that a library may write into its error. */
   const talkative = () =>

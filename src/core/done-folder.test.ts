@@ -1,8 +1,10 @@
-import { appendFile, chmod, readdir, readFile, rm, symlink } from 'node:fs/promises'
+import { appendFile, readdir, readFile, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { forbid, openElsewhere } from '../testing/access'
 import { memoryRecord } from '../testing/memory-record'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { DoneFolder } from './done-folder'
 import { filesOf } from './plan'
@@ -97,9 +99,9 @@ describe('a folder', () => {
   test('a part that cannot be read holds it, a link does not', async () => {
     const { root, take } = await setup(tree)
     await symlink('/tmp', join(root, 'Дача/посилання'))
-    await chmod(join(root, 'Дача/2020'), 0o000)
+    const allow = await forbid('reading', join(root, 'Дача/2020'))
     await expect(take('Дача')).resolves.toEqual(stays('changed'))
-    await chmod(join(root, 'Дача/2020'), 0o700)
+    await allow()
     await expect(take('Дача')).resolves.toEqual(MOVED)
   })
 
@@ -123,6 +125,24 @@ describe('a folder', () => {
     const { root, take } = await setup(tree)
     await rm(join(root, 'Дача'), { recursive: true })
     await expect(take('Дача')).resolves.toEqual(stays('move-failed'))
+  })
+
+  test.runIf(isWindows)('waits for the program that has a file of it open', async () => {
+    const { root, take, inDone } = await setup(tree)
+    const close = await openElsewhere(join(root, 'Дача/2020/б.jpg'))
+    await expect(take('Дача')).resolves.toEqual(stays('in-use'))
+    await expect(listTree(join(root, 'Дача'))).resolves.toHaveLength(3)
+    await close()
+    await expect(take('Дача')).resolves.toEqual(MOVED)
+    await expect(inDone()).resolves.toHaveLength(3)
+  })
+
+  test.runIf(isWindows)('does not notice a program that only looks in', async () => {
+    const { root, take } = await setup(tree)
+    const close = await openElsewhere(join(root, 'Дача/а.jpg'))
+    const result = take('Дача')
+    setTimeout(() => void close(), 200)
+    await expect(result).resolves.toEqual(MOVED)
   })
 })
 

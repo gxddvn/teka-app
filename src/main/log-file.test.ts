@@ -2,6 +2,7 @@ import { chmod, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { TelegramRefusal } from '../core/telegram'
+import { PRIVATE_FILE, PRIVATE_FOLDER } from '../testing/access'
 import { makeTempDir } from '../testing/temp-dir'
 import { LogFile } from './log-file'
 
@@ -30,8 +31,8 @@ test('a problem comes with its place in the code', async () => {
 test('only this user can read it', async () => {
   const { folder, log } = await setup()
   log.note('x')
-  expect((await stat(join(folder, 'teka.log'))).mode & 0o777).toBe(0o600)
-  expect((await stat(folder)).mode & 0o777).toBe(0o700)
+  expect((await stat(join(folder, 'teka.log'))).mode & 0o777).toBe(PRIVATE_FILE)
+  expect((await stat(folder)).mode & 0o777).toBe(PRIVATE_FOLDER)
 })
 
 test('never grows over the limit: the older half goes away', async () => {

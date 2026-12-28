@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { buildSources, type KnownTitles } from './sources'
 import type { ScannedFile, Source, UnpackedArchive } from './types'
@@ -124,7 +125,7 @@ test('a source and its files remember where they lie', () => {
   const [archive, kyiv, loose] = build([`${folder}/2020/a.jpg`, 'b.txt'], [zip('x.zip', 'c.txt')])
   expect(archive).toMatchObject({ kind: 'archive', diskPath: '/root/x.zip', modifiedAt: 5 })
   expect(archive?.topics[0]?.files[0]?.diskPath).toBe('/root/_temp/x.zip/c.txt')
-  expect(kyiv).toMatchObject({ kind: 'folder', name: 'Київ', diskPath: `/root/${folder}` })
+  expect(kyiv).toMatchObject({ kind: 'folder', name: 'Київ', diskPath: join('/root', folder) })
   expect(loose).toMatchObject({ kind: 'loose', name: 'Корінь', diskPath: '/root' })
 })
 

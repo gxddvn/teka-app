@@ -1,3 +1,5 @@
+# Windows has no `NAME=value command`; this shell of pnpm knows it on every system.
+shellEmulator: true
 allowBuilds:
   # The app keeps the Telegram session itself, encrypted, so the SQLite storage of mtcute is not used.
   better-sqlite3: false

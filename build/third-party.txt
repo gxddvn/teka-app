@@ -1,0 +1,16 @@
+Teka for Windows includes these libraries under the GNU Lesser General Public License, version 3:
+
+  libheif and libde265, which read HEIC photos, as built in libheif-js
+    https://github.com/catdad-experiments/libheif-js
+    https://github.com/strukturag/libheif
+    https://github.com/strukturag/libde265
+
+  libvips and the libraries in it, which make small pictures, as built for sharp
+    https://github.com/lovell/sharp-libvips
+    https://github.com/libvips/libvips
+
+You may replace them with versions of your own. The source of Teka, with the exact version of each
+library in package.json and the commands that build the app, is at https://github.com/gxddvn/teka-app
+The text of the license is at https://www.gnu.org/licenses/lgpl-3.0.html
+
+Electron and Chromium: LICENSE.electron.txt and LICENSES.chromium.html in the folder of Teka.

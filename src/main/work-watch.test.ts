@@ -165,7 +165,7 @@ describe('a notification', () => {
     let language: Texts = texts
     const { follow, notify } = setup(false, () => language)
     follow(moving())
-    language = TEXTS.en
+    language = TEXTS.mac.en
     follow(finished())
     expect(notify).toHaveBeenCalledExactlyOnceWith({
       title: 'Everything is in Telegram',

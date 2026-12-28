@@ -5,6 +5,7 @@ function setup() {
   const invoke = vi.fn().mockResolvedValue('result')
   const subscribe = vi.fn<ApiDeps<unknown>['subscribe']>(() => vi.fn())
   const api = createApi({
+    system: 'mac',
     invoke,
     subscribe,
     getPathForFile: (file: { path: string }) => file.path,
@@ -44,6 +45,7 @@ test('exposes only the listed actions, never a generic invoke', () => {
     'showWorkFolder',
     'signIn',
     'signOut',
+    'system',
     'topicFiles',
     'unfinishedUpload',
     'workState',

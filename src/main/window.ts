@@ -1,7 +1,9 @@
 import { join } from 'node:path'
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, screen } from 'electron'
+import { systemOf } from '../shared/system'
 import type { CloseGuard } from './close-guard'
 import { SECURE_WEB_PREFERENCES } from './security'
+import { windowLook } from './window-look'
 
 export async function createMainWindow(
   title: string,
@@ -10,11 +12,7 @@ export async function createMainWindow(
 ): Promise<BrowserWindow> {
   const window = new BrowserWindow({
     title,
-    width: 1080,
-    height: 740,
-    minWidth: 800,
-    minHeight: 560,
-    titleBarStyle: 'hiddenInset',
+    ...windowLook(systemOf(process.platform), screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: '#a9ddf0',
     show: false,
     webPreferences: {

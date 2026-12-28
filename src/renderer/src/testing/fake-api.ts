@@ -53,6 +53,7 @@ export function installFakeApi(api: Partial<TekaApi<File>> = {}): FakeMain {
   // Not in jsdom.
   Element.prototype.scrollIntoView = () => undefined
   window.teka = {
+    system: 'mac',
     appInfo: () => Promise.resolve({ version: '1.0.0' }),
     showLog: unexpected,
     language: () => Promise.resolve('uk'),

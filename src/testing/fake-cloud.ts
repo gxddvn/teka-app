@@ -1,5 +1,6 @@
 import { readFile, truncate, utimes, writeFile } from 'node:fs/promises'
 import type { CloudFiles } from '../core/cloud-files'
+import { allowHoles } from './windows'
 
 /** A file that has left for the cloud keeps its size and date, as with iCloud. */
 const DATE = new Date('2020-05-17T10:00:00Z')
@@ -17,6 +18,7 @@ export class FakeCloud implements CloudFiles {
       const content = await readFile(path)
       this.contents.set(path, content)
       await truncate(path, 0)
+      await allowHoles(path)
       await truncate(path, content.length)
       await utimes(path, DATE, DATE)
     }

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { ConnectionLostError, SignedOutError } from '../core/telegram'
 import type { AccountState } from '../core/types'
+import { eventually } from '../testing/eventually'
 import { FakeAccount } from '../testing/fake-account'
 import { fakeCipher } from '../testing/fake-cipher'
 import { memoryLog } from '../testing/memory-log'
@@ -36,7 +37,7 @@ async function setup(cipher = fakeCipher()) {
   }
   const account = await launch()
   const until = (step: AccountState['step'], from = account) =>
-    vi.waitFor(() => expect(from.state().step).toBe(step))
+    eventually(() => expect(from.state().step).toBe(step))
   /** Everything the disk holds, to look for secrets in it. */
   const disk = async () => {
     const files = await readdir(dir)
@@ -146,7 +147,7 @@ describe('the sign-in', () => {
     })
     account.sendPassword('wrong-horse')
     expect(account.state()).toMatchObject({ checking: true })
-    await vi.waitFor(() => expect(account.state()).toMatchObject({ wrong: true, checking: false }))
+    await eventually(() => expect(account.state()).toMatchObject({ wrong: true, checking: false }))
     account.sendPassword('correct-horse')
     await until('signed-in')
     expect(JSON.stringify(states) + (await disk())).not.toContain('horse')
@@ -161,7 +162,7 @@ describe('the sign-in', () => {
     await until(step)
     account.cancelSignIn()
     expect(account.state()).toEqual({ step: 'signed-out', problem: null })
-    await vi.waitFor(() => expect(telegram.openConnections).toBe(0))
+    await eventually(() => expect(telegram.openConnections).toBe(0))
     expect(telegram.devices.size).toBe(0)
     // And started again.
     void account.signIn()
@@ -187,7 +188,7 @@ describe('the sign-in', () => {
     vi.spyOn(cipher, 'isAvailable').mockResolvedValue(false)
     telegram.scanCode()
     await until('signed-out')
-    await vi.waitFor(() => expect(telegram.openConnections).toBe(0))
+    await eventually(() => expect(telegram.openConnections).toBe(0))
     expect(telegram.devices.size).toBe(0)
   })
 })
