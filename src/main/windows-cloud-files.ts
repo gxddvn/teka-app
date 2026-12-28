@@ -7,16 +7,17 @@ import { runPowerShell, type RunPowerShell } from './powershell'
  * name and the size, and somebody else has the bytes. OneDrive and iCloud mark their files so.
  */
 const NOT_HERE = 0x40_0000 | 0x4_0000 | 0x1000
-/** One line of the input is one list, and PowerShell does not read a very long one. */
-const PATHS_IN_LINE = 200
 
+/**
+ * One big exchange and nothing but .NET inside: OneDrive may hold tens of thousands of such files,
+ * and with lines, lists and the commands of PowerShell itself they took half a minute.
+ */
 const ASK_ATTRIBUTES = `
-$input | ForEach-Object {
-  foreach ($path in (ConvertFrom-Json $_)) {
-    # Many times quicker than Get-Item, and a folder may have a hundred thousand files.
-    try { [int][IO.File]::GetAttributes($path) } catch { 0 }
-  }
-}`
+$bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())
+$marks = foreach ($path in [Text.Encoding]::Unicode.GetString($bytes).Split([char]0)) {
+  try { [int][IO.File]::GetAttributes($path) } catch { 0 }
+}
+[Console]::Out.Write([string]::Join(' ', $marks))`
 
 /**
  * Reads the whole file: Windows brings only the part that somebody asks for. Without `Get-FileHash`:
@@ -31,12 +32,11 @@ try { $file.CopyTo([IO.Stream]::Null) } finally { $file.Dispose() }`
 export function windowsCloudFiles(run: RunPowerShell = runPowerShell): CloudFiles {
   return {
     find: async (diskPaths) => {
-      const lines: string[] = []
-      for (let from = 0; from < diskPaths.length; from += PATHS_IN_LINE) {
-        lines.push(toAscii(JSON.stringify(diskPaths.slice(from, from + PATHS_IN_LINE))))
-      }
+      // No name can have a zero in it. PowerShell reads its input in the code page of the system,
+      // and only the letters of base64 are the same in all of them.
+      const input = Buffer.from(diskPaths.join('\0'), 'utf16le').toString('base64')
       // Without an answer such a file still goes: Windows brings it as soon as the app reads it.
-      const output = await run(ASK_ATTRIBUTES, { input: `${lines.join('\n')}\n` }).catch(() => '')
+      const output = await run(ASK_ATTRIBUTES, { input }).catch(() => '')
       const attributes = output.trim().split(/\s+/).map(Number)
       if (attributes.length !== diskPaths.length) return new Set()
       return new Set(diskPaths.filter((_, index) => ((attributes[index] ?? 0) & NOT_HERE) !== 0))
@@ -55,11 +55,4 @@ export function windowsCloudFiles(run: RunPowerShell = runPowerShell): CloudFile
       }
     },
   }
-}
-
-/** PowerShell takes its input in the code page of the system, and only ASCII is the same in all. */
-function toAscii(json: string): string {
-  return json.replace(/[^\0-\x7f]/g, (letter) => {
-    return `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`
-  })
 }

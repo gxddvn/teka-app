@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 export interface PowerShellOptions {
   /** Variables for the script. Text gets in only this way, so nothing in it can become a command. */
   env?: Record<string, string>
-  /** What the script reads as `$input`. */
+  /** What the script reads from `[Console]::In`. */
   input?: string
   signal?: AbortSignal | undefined
   timeout?: number

@@ -24,20 +24,14 @@ const ONLINE_ONLY = 0x50_1620
 describe('files that are only in the cloud', () => {
   test('are told from all others, whatever letters are in the name', async () => {
     const run = vi.fn<RunPowerShell>(() => {
-      return Promise.resolve([ONLINE_ONLY, ARCHIVE, PINNED, 0].join('\r\n'))
+      return Promise.resolve([ONLINE_ONLY, ARCHIVE, PINNED, 0].join(' '))
     })
     const paths = ['C:\\Фото\\й.jpg', 'C:\\б.jpg', 'C:\\в.jpg', 'C:\\зник.jpg']
     await expect(windowsCloudFiles(run).find(paths)).resolves.toEqual(new Set([paths[0]]))
     const input = run.mock.calls[0]?.[1]?.input ?? ''
     expect(input).toMatch(/^[\0-\x7f]+$/)
-    expect(JSON.parse(input)).toEqual(paths)
-  })
-
-  test('are asked about once, in short lines', async () => {
-    const run = vi.fn<RunPowerShell>(() => Promise.resolve(''))
-    await windowsCloudFiles(run).find(Array.from({ length: 450 }, (_, index) => `C:\\${index}`))
+    expect(Buffer.from(input, 'base64').toString('utf16le').split('\0')).toEqual(paths)
     expect(run).toHaveBeenCalledOnce()
-    expect(run.mock.calls[0]?.[1]?.input?.trim().split('\n')).toHaveLength(3)
   })
 
   test('are ordinary ones when there is no answer', async () => {
