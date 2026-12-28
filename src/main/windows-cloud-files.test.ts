@@ -48,7 +48,7 @@ describe('files that are only in the cloud', () => {
 })
 
 test('a file that does not come has no name in the error: it goes to the log', async () => {
-  const run = () => Promise.reject(new Error('Get-FileHash : C:\\Users\\me\\secret.jpg'))
+  const run = () => Promise.reject(new Error('Could not find file C:\\Users\\me\\secret.jpg'))
   await expect(windowsCloudFiles(run).download('C:\\Users\\me\\secret.jpg', 1)).rejects.toThrow(
     'The cloud has not given the file',
   )

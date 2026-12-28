@@ -18,8 +18,14 @@ $input | ForEach-Object {
   }
 }`
 
-/** Reads the whole file: Windows brings only the part that somebody asks for. */
-const READ_ALL = `$null = Get-FileHash -LiteralPath $env:TEKA_FILE -ErrorAction Stop`
+/**
+ * Reads the whole file: Windows brings only the part that somebody asks for. Without `Get-FileHash`:
+ * it lies in a module, which this PowerShell cannot load when a newer one has started the app.
+ */
+const READ_ALL = `
+$ErrorActionPreference = 'Stop'
+$file = [IO.File]::Open($env:TEKA_FILE, 'Open', 'Read', 'ReadWrite, Delete')
+try { $file.CopyTo([IO.Stream]::Null) } finally { $file.Dispose() }`
 
 /** Node does not show the attributes of a file, so PowerShell is asked, once for all files. */
 export function windowsCloudFiles(run: RunPowerShell = runPowerShell): CloudFiles {
