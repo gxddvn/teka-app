@@ -94,9 +94,10 @@ jobs:
       - run: pnpm exec node scripts/package-app.ts --dir 2>&1 | Tee-Object -FilePath $env:RUNNER_TEMP/output.txt
       - run: node scripts/walk-screens.ts $env:RUNNER_TEMP/screens release/win-unpacked/Teka.exe 2>&1 | Tee-Object -Append -FilePath $env:RUNNER_TEMP/output.txt
         timeout-minutes: 5
-      - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 0
-      - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 1
-      - run: node scripts/ci-pictures.ts $env:RUNNER_TEMP/screens 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
       - run: Remove-Item -Recurse release
       - run: pnpm run app 2>&1 | Tee-Object -Append -FilePath $env:RUNNER_TEMP/output.txt
       - run: node scripts/try-installer.ts (Get-Item release/Teka-*.exe).FullName 2>&1 | Tee-Object -Append -FilePath $env:RUNNER_TEMP/output.txt
