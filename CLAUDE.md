@@ -33,6 +33,8 @@
 4. Щось блокує — картка в «Blocked», причина в ноті, далі задачі, які від неї не залежать.
 5. Батч закрито: пушимо гілку й відкриваємо PR у `dev`. Зливає власник. `gh` на цьому Mac немає, тож даємо посилання `https://github.com/gxddvn/teka-app/compare/dev...TEKA-BATCH-NN?expand=1` з готовими назвою та описом.
 
+Релізів два: `vX.Y.Z` для Mac і `vX.Y.Z-windows` для Windows. У README посилання для Mac ведуть на `releases/latest`, а чотири посилання для Windows — на точний тег, тож у коміті з новим номером версії міняємо й їх.
+
 Формат коміту: `<type>(TEKA-NNN): <past-tense description>`, англійською, в один рядок; `type`: feat | fix | ref | chore | docs | test. Без `Co-Authored-By` і без згадок Claude в комітах і PR.
 
 ## Rules
