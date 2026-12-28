@@ -9,6 +9,7 @@ import type {
   WorkState,
 } from '../core/types'
 import type { Language } from './language'
+import type { System } from './system'
 
 /**
  * The only list of actions the window may ask the system for.
@@ -87,6 +88,8 @@ export interface AppInfo {
 
 /** What the window sees as `window.teka`. `TFile` is the DOM `File`, unknown outside the window. */
 export interface TekaApi<TFile = unknown> {
+  /** Known from the start: the first screen already speaks about it. */
+  readonly system: System
   appInfo(): Promise<AppInfo>
   showLog(): Promise<void>
   language(): Promise<Language>

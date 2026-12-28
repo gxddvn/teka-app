@@ -9,9 +9,11 @@ interface LanguageChoice {
 
 const LanguageContext = createContext<LanguageChoice>({ language: 'uk', change: () => undefined })
 
+const textsIn = (language: Language) => TEXTS[window.teka.system][language]
+
 /** Every text of the window, in the language that is chosen now. */
 export function useTexts(): Texts {
-  return TEXTS[useContext(LanguageContext).language]
+  return textsIn(useContext(LanguageContext).language)
 }
 
 /** Shows nothing until main has told the language, or the window would begin in a wrong one. */
@@ -41,7 +43,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 export function LanguageSwitch() {
   const { language, change } = useContext(LanguageContext)
   return (
-    <div className="language" role="group" aria-label={TEXTS[language].language}>
+    <div className="language" role="group" aria-label={textsIn(language).language}>
       {LANGUAGES.map((name) => (
         <button
           key={name}
@@ -50,7 +52,7 @@ export function LanguageSwitch() {
           aria-pressed={name === language}
           onClick={() => change(name)}
         >
-          {TEXTS[name].languageName}
+          {textsIn(name).languageName}
         </button>
       ))}
     </div>

@@ -1,5 +1,6 @@
 import { lstat, mkdir, open, rename } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import { isHeld, whenFree } from './held-files'
 import { isSameStamp, readStamp } from './local-files'
 import { DONE_FOLDER } from './names'
 import { filesOf } from './plan'
@@ -56,8 +57,8 @@ export class DoneFolder {
         case 'loose':
           return await this.takeLoose(source, files, sent)
       }
-    } catch {
-      return stays('move-failed')
+    } catch (error) {
+      return stays(whyNotMoved(error))
     }
   }
 
@@ -67,42 +68,48 @@ export class DoneFolder {
     sent: ReadonlySet<TopicFile>,
   ): Promise<SourceOutcome> {
     if (source.hasGaps || !files.every((file) => sent.has(file))) return stays('not-all-sent')
-    if (!(await isUnchanged(source))) return stays('changed')
-    await this.move(source.diskPath)
-    return { moved: true }
+    return this.move(source.diskPath, async () =>
+      (await isUnchanged(source)) ? null : stays('changed'),
+    )
   }
 
-  /** The owner may have put something into the folder since the plan was made. */
-  private async takeFolder(
-    { diskPath, name, hasGaps }: PlannedSource,
+  private takeFolder(
+    source: PlannedSource,
     files: TopicFile[],
     sent: ReadonlySet<TopicFile>,
     skipped: readonly TopicFile[],
   ): Promise<TakeResult> {
+    return this.move(source.diskPath, () => this.whyFolderStays(source, files, sent, skipped))
+  }
+
+  /** The owner may have put something into the folder since the plan was made. */
+  private async whyFolderStays(
+    { diskPath, name, hasGaps }: PlannedSource,
+    files: TopicFile[],
+    sent: ReadonlySet<TopicFile>,
+    skipped: readonly TopicFile[],
+  ): Promise<TakeResult | null> {
     const now = await scanSubfolder(diskPath, name)
     const planned = new Map(files.map((file) => [file.diskPath, file]))
     const left = now.files.filter((file) => {
       const known = planned.get(file.diskPath)
       return file.size > 0 && !(known && sent.has(known) && isSameStamp(known, file))
     })
-    if (left.length > 0 || now.warnings.some(({ reason }) => isGap(reason))) {
-      const isExpected = hasGaps || left.some((file) => planned.has(file.diskPath))
-      const known = new Map(skipped.map((file) => [file.diskPath, file]))
-      const changed = left.filter((file) => {
-        const before = planned.get(file.diskPath)
-        // One that was not sent is in the report anyway.
-        if (before) return sent.has(before)
-        // An empty one may have got its bytes since then.
-        const passedOver = known.get(file.diskPath)
-        return !passedOver || !isSameStamp(passedOver, file)
-      })
-      return stays(
-        isExpected ? 'not-all-sent' : 'changed',
-        changed.map(({ path }) => path),
-      )
-    }
-    await this.move(diskPath)
-    return { moved: true }
+    if (left.length === 0 && !now.warnings.some(({ reason }) => isGap(reason))) return null
+    const isExpected = hasGaps || left.some((file) => planned.has(file.diskPath))
+    const known = new Map(skipped.map((file) => [file.diskPath, file]))
+    const changed = left.filter((file) => {
+      const before = planned.get(file.diskPath)
+      // One that was not sent is in the report anyway.
+      if (before) return sent.has(before)
+      // An empty one may have got its bytes since then.
+      const passedOver = known.get(file.diskPath)
+      return !passedOver || !isSameStamp(passedOver, file)
+    })
+    return stays(
+      isExpected ? 'not-all-sent' : 'changed',
+      changed.map(({ path }) => path),
+    )
   }
 
   /** Every file leaves the root on its own. */
@@ -120,27 +127,43 @@ export class DoneFolder {
         continue
       }
       try {
-        if (await isUnchanged(file)) {
-          await this.move(file.diskPath)
+        const result = await this.move(file.diskPath, async () =>
+          (await isUnchanged(file)) ? null : stays('changed'),
+        )
+        if (result.moved) {
           this.gone.add(file)
         } else {
-          outcome = stays('changed')
+          outcome = result
           changed.push([file.name])
         }
-      } catch {
-        outcome = stays('move-failed')
+      } catch (error) {
+        outcome = stays(whyNotMoved(error))
       }
     }
     return outcome.moved ? outcome : stays(outcome.reason, changed)
   }
 
-  private async move(from: string): Promise<void> {
+  private async move(
+    from: string,
+    whyStays: () => Promise<TakeResult | null>,
+  ): Promise<TakeResult> {
+    const reason = await whyStays()
+    if (reason) return reason
     await mkdir(this.path, { recursive: true })
-    await rename(from, await this.freePlace(from))
+    let attempts = 0
+    const change = await whenFree(async () => {
+      attempts += 1
+      // Whoever held it a moment ago may have changed it, or have taken the place in `_done`.
+      const newReason = attempts > 1 ? await whyStays() : null
+      if (!newReason) await rename(from, await this.freePlace(from))
+      return newReason
+    })
+    if (change) return change
     // The journal forgets the source right after this. If the power went off and took the move
     // back, everything would be sent again.
     await flushFolder(this.path)
     await flushFolder(dirname(from))
+    return { moved: true }
   }
 
   private async freePlace(from: string): Promise<string> {
@@ -159,6 +182,10 @@ export class DoneFolder {
 
 function stays(reason: StayReason, changed: string[][] = []): TakeResult {
   return { moved: false, reason, ...(changed.length > 0 ? { changed } : {}) }
+}
+
+function whyNotMoved(error: unknown): StayReason {
+  return isHeld(error) ? 'in-use' : 'move-failed'
 }
 
 /** Not every disk can do that, and the move itself has succeeded. */

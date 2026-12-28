@@ -1,6 +1,7 @@
-import { chmod, rename, symlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { rename, symlink } from 'node:fs/promises'
+import { join, parse } from 'node:path'
 import { expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
 import { checkRootFolder, readFolderStamp } from './root-folder'
 
@@ -34,6 +35,12 @@ test('counts what waits in the folder, without the own folders of the app', asyn
   })
 })
 
+test('a whole disk is called by its letter or stays a slash', async () => {
+  const { root } = parse(process.cwd())
+  const name = root.replace(/(?<=.)[\\/]$/, '')
+  await expect(checkRootFolder(root)).resolves.toMatchObject({ ok: true, name })
+})
+
 test('a file instead of a folder', async () => {
   const root = await makeTempDir()
   await writeTree(root, { 'photo.jpg': 'x' })
@@ -57,7 +64,7 @@ test('a folder without access', async () => {
   const root = await makeTempDir()
   await writeTree(root, { 'closed/': '' })
   const path = join(root, 'closed')
-  await chmod(path, 0o000)
+  await forbid('reading', path)
   await expect(checkRootFolder(path)).resolves.toEqual({ ok: false, path, problem: 'no-access' })
 })
 

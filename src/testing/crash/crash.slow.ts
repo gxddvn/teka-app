@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { LANGUAGES } from '../../shared/language'
-import { TEXTS } from '../../shared/texts'
+import { partsHint } from '../../shared/texts'
 import { listTree, writeTree } from '../temp-dir'
 import { openTelegramOnDisk } from '../telegram-on-disk'
 import { buildZip, UTF8_FLAG } from '../zip-builder'
@@ -37,8 +37,8 @@ const FILES = {
 }
 
 /** The note over the pieces is the only message that depends on the language of the app. */
-const NOTES = LANGUAGES.map((language) =>
-  TEXTS[language].inTopic.parts({ name: 'велике.bin', size: 110, parts: 3 }),
+const NOTES = LANGUAGES.map(
+  (language) => partsHint(language, { name: 'велике.bin', size: 110, parts: 3 }).text,
 )
 
 type Server = Pick<LaunchOptions, 'forgetsNumbers' | 'hidesHistory'>

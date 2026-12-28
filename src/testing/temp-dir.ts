@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { onTestFinished } from 'vitest'
 
 /** A fresh folder that is removed after the test. Tests never touch any other place. */
@@ -29,12 +29,17 @@ export async function writeTree(
   }
 }
 
-/** Paths of all files under the folder, sorted. */
+/** The path inside the folder, with `/` on every system. */
+export function pathIn(root: string, path: string): string {
+  return relative(root, path).split(sep).join('/')
+}
+
+/** Paths of all files under the folder, sorted, with `/` on every system. */
 export async function listTree(root: string): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true, recursive: true })
   return entries
     .filter((entry) => entry.isFile())
-    .map((entry) => relative(root, join(entry.parentPath, entry.name)).normalize('NFC'))
+    .map((entry) => pathIn(root, join(entry.parentPath, entry.name)).normalize('NFC'))
     .sort()
 }
 

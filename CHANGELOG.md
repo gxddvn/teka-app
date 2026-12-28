@@ -2,6 +2,23 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - not released yet
+
+### Added
+
+- Teka for Windows 10 and 11 (x64), with everything the Mac has, in both languages. The installer needs no rights of an administrator.
+- Finds files that are only in OneDrive and downloads them when their turn comes.
+- Says when a file is open in another app and offers to try again.
+
+### Changed
+
+- The note above the parts of a big file explains how to join them both on a Mac and on Windows.
+
+### Known limits
+
+- Teka for Windows has no paid certificate: Windows warns before the first opening, and with Smart App Control turned on it does not open at all.
+- A video that neither the video card nor Windows can play goes without the small picture that is seen before it is loaded.
+
 ## [1.0.0] - 2026-12-27
 
 The first version.

@@ -1,9 +1,11 @@
 import { isLanguage, type Language } from '../shared/language'
+import type { System } from '../shared/system'
 import { TEXTS, type Texts } from '../shared/texts'
 import type { Log } from './log-file'
 import type { SettingsStore } from './settings'
 
 export interface LanguageServiceDeps {
+  system: System
   settings: Pick<SettingsStore, 'read' | 'update'>
   /** Somebody has already used Teka on this Mac. */
   isSetUp: () => boolean
@@ -27,7 +29,11 @@ export class LanguageService {
   }
 
   texts(): Texts {
-    return TEXTS[this.language]
+    return TEXTS[this.deps.system][this.language]
+  }
+
+  name(): Language {
+    return this.language
   }
 
   async current(): Promise<Language> {

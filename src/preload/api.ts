@@ -1,6 +1,8 @@
 import type { IpcArgs, IpcChannel, IpcEvent, IpcEvents, IpcResult, TekaApi } from '../shared/ipc'
+import type { System } from '../shared/system'
 
 export interface ApiDeps<TFile> {
+  system: System
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
   /** Returns the function that ends the subscription. */
   subscribe: (channel: string, listener: (payload: unknown) => void) => () => void
@@ -10,6 +12,7 @@ export interface ApiDeps<TFile> {
 
 /** One function per allowed action. The raw `invoke` never reaches the window. */
 export function createApi<TFile>({
+  system,
   invoke,
   subscribe,
   getPathForFile,
@@ -20,6 +23,7 @@ export function createApi<TFile>({
     subscribe(channel, (payload) => listener(payload as IpcEvents[E]))
 
   return {
+    system,
     appInfo: () => call('app:info'),
     showLog: () => call('app:show-log'),
     language: () => call('app:language'),

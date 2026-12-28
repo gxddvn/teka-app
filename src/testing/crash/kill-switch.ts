@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
+import { isAbsolute } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { FakeTelegram } from '../fake-telegram'
 
@@ -65,7 +66,7 @@ export function installKillSwitch(
 
 /** Tells moving to `_done` from the work in `_temp`. */
 function describe(name: string, args: unknown[]): string {
-  const path = args.findLast((arg) => typeof arg === 'string' && arg.startsWith('/'))
-  const place = /\/(_done|_temp)(\/|$)/.exec(typeof path === 'string' ? path : '')?.[1]
+  const path = args.findLast((arg) => typeof arg === 'string' && isAbsolute(arg))
+  const place = /[\\/](_done|_temp)([\\/]|$)/.exec(typeof path === 'string' ? path : '')?.[1]
   return place ? `${name} in ${place}` : name
 }

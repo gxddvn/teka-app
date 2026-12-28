@@ -100,6 +100,12 @@ a {
   font-size: 14px;
 }
 
+/* Windows shows the bars all the time, wide and grey. */
+[data-system='windows'] * {
+  scrollbar-width: thin;
+  scrollbar-color: #0c2c4540 transparent;
+}
+
 /* ---------- Controls ---------- */
 
 button {
@@ -299,7 +305,8 @@ form {
 .language {
   position: fixed;
   top: 10px;
-  right: 24px;
+  /* The buttons of a window stand on the right on Windows and tell where the free room ends. */
+  right: calc(24px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
   display: flex;
   gap: 2px;
   -webkit-app-region: no-drag;

@@ -1,4 +1,4 @@
-import { chmod, readdir, rename, rm } from 'node:fs/promises'
+import { readdir, rename, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { checkRootFolder } from '../core/root-folder'
@@ -12,11 +12,14 @@ import {
 } from '../core/telegram'
 import type { WorkState } from '../core/types'
 import { uploadRules } from '../core/upload-rules'
+import { eventually } from '../testing/eventually'
 import { FakeTelegram, type FakeMessage } from '../testing/fake-telegram'
 import { memoryLog } from '../testing/memory-log'
 import { memoryRecord } from '../testing/memory-record'
 import { memoryJournal } from '../testing/state'
+import { forbid, openElsewhere } from '../testing/access'
 import { listTree, makeTempDir, writeTree } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { buildZip, UTF8_FLAG } from '../testing/zip-builder'
 import { WorkService, type WorkServiceDeps } from './work-service'
 
@@ -69,7 +72,7 @@ async function setup(deps: Partial<WorkServiceDeps> = {}, world?: World) {
     ...deps,
   })
   const reaches = (step: WorkState['step']) =>
-    vi.waitFor(() => expect(work.state().step).toBe(step), { interval: 5 })
+    eventually(() => expect(work.state().step).toBe(step))
   const prepare = async () => {
     work.prepare(chat.id)
     await reaches('plan')
@@ -151,7 +154,7 @@ describe('preparation', () => {
     const freeSpace = vi.fn(() => waiting.promise)
     const { work, chat, inTemp, telegram } = await setup({ freeSpace })
     work.prepare(chat.id)
-    await vi.waitFor(() => expect(freeSpace).toHaveBeenCalled())
+    await eventually(() => expect(freeSpace).toHaveBeenCalled())
     const cancelling = work.cancel()
     waiting.resolve(1e12)
     await cancelling
@@ -165,19 +168,19 @@ describe('preparation', () => {
     await first.prepare()
     const next = await setup({ record: first.record })
     next.work.start()
-    await vi.waitFor(() => expect(first.record.folders).toEqual([]))
+    await eventually(() => expect(first.record.folders).toEqual([]))
     await expect(first.inTemp()).resolves.toEqual([])
   })
 
   test('says what is wrong with the folder', async () => {
     const { work, chat, root } = await setup()
-    await chmod(root, 0o500)
+    const allow = await forbid('changing', root)
     work.prepare(chat.id)
-    await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'read-only' }))
-    await chmod(root, 0o700)
+    await eventually(() => expect(work.state()).toEqual({ step: 'idle', problem: 'read-only' }))
+    await allow()
     await rm(root, { recursive: true })
     work.prepare(chat.id)
-    await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'missing' }))
+    await eventually(() => expect(work.state()).toEqual({ step: 'idle', problem: 'missing' }))
   })
 
   test('without the journal nothing starts: files could go twice', async () => {
@@ -186,7 +189,7 @@ describe('preparation', () => {
     }
     const { work, chat, inTemp } = await setup({ journal })
     work.prepare(chat.id)
-    await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'no-journal' }))
+    await eventually(() => expect(work.state()).toEqual({ step: 'idle', problem: 'no-journal' }))
     await expect(inTemp()).rejects.toThrow('ENOENT')
   })
 
@@ -194,7 +197,7 @@ describe('preparation', () => {
     const freeSpace = () => Promise.reject(new Error('boom'))
     const { work, chat, log } = await setup({ freeSpace })
     work.prepare(chat.id)
-    await vi.waitFor(() => expect(work.state()).toEqual({ step: 'idle', problem: 'failed' }))
+    await eventually(() => expect(work.state()).toEqual({ step: 'idle', problem: 'failed' }))
     expect(log.problems).toHaveLength(1)
   })
 })
@@ -223,6 +226,66 @@ describe('sending', () => {
     await reaches('finished')
     expect(telegram.messagesIn(chat.id, 'Море')).toHaveLength(1)
   })
+
+  test('names that the disk cannot take reach Telegram as they are, and only once', async () => {
+    const names = [
+      'Гра: літо/10:30?.txt',
+      'Гра: літо/10_30_.txt',
+      'Гра: літо/nul.txt',
+      'Дім./*.txt',
+    ]
+    const makeRoot = async () => {
+      const root = await makeTempDir()
+      const zip = buildZip(names.map((name) => utf8({ name, data: `це ${name}` })))
+      await writeTree(root, { 'Архів.zip': zip })
+      return root
+    }
+    const world = { ...(await makeWorld()), root: await makeRoot() }
+    const { work, prepare, telegram, chat, reaches } = await setup({}, world)
+    await prepare()
+    work.begin(chat.id)
+    await reaches('finished')
+    expect(work.state()).toMatchObject({ report: { sentFiles: 4, failed: [] } })
+    const inTelegram = () =>
+      telegram.topicsOf(chat.id).flatMap(({ title }) =>
+        telegram
+          .messagesIn(chat.id, title)
+          .map(({ name = '' }) => `${title}/${name}`)
+          .sort(),
+      )
+    expect(inTelegram().sort()).toEqual([...names].sort())
+    await expect(listTree(world.root)).resolves.toEqual(['_done/Архів.zip'])
+
+    const copy = await setup({}, { ...world, root: await makeRoot() })
+    await copy.prepare()
+    expect(copy.work.state()).toMatchObject({ plan: { fileCount: 4, sentFiles: 4 } })
+  })
+
+  test.runIf(isWindows)(
+    'a folder with an open file is moved later and never sent again',
+    async () => {
+      const world = await makeWorld()
+      const first = await setup({}, world)
+      await first.prepare()
+      const close = await openElsewhere(join(world.root, 'Дача/3.txt'))
+      first.work.begin(world.chat.id)
+      await first.reaches('finished')
+      expect(first.work.state()).toMatchObject({
+        progress: {
+          sources: [{ moved: true }, { moved: false, reason: 'in-use' }, { moved: true }],
+        },
+        report: { sentFiles: 4, failed: [] },
+      })
+      await first.work.stop()
+      await close()
+      const next = await setup({}, world)
+      await next.prepare()
+      next.work.begin(world.chat.id)
+      await next.reaches('finished')
+      await expect(listTree(world.root)).resolves.toContain('_done/Дача/3.txt')
+      expect(world.telegram.messagesIn(world.chat.id, 'Дача')).toHaveLength(1)
+    },
+  )
 
   test('every message gets its own random number', async () => {
     const { work, prepare, telegram, chat, reaches } = await setup()
@@ -266,7 +329,7 @@ describe('sending', () => {
     await prepare()
     telegram.failNext('send', new FloodWaitError(30))
     work.begin(chat.id)
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(states.at(-1)).toMatchObject({ progress: { wait: { reason: 'flood' } } }),
     )
     waiting.resolve(undefined)
@@ -280,7 +343,7 @@ describe('sending', () => {
     work.begin(chat.id)
     if (paused) work.pause()
     else {
-      await vi.waitFor(() =>
+      await eventually(() =>
         expect(work.state()).toMatchObject({ progress: { wait: { reason: 'flood' } } }),
       )
     }
@@ -319,7 +382,7 @@ describe('a cancelled sending', () => {
       return send(...args)
     }
     work.begin(chat.id)
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(work.state()).toMatchObject({ progress: { wait: { reason: 'flood' } } }),
     )
     await work.abandon(yes)
@@ -379,9 +442,9 @@ describe('at any request to Telegram', { timeout: 60_000 }, () => {
       }
     }
     work.begin(chat.id)
-    await vi.waitFor(() => expect(work.isMoving()).toBe(false), { interval: 5 })
+    await eventually(() => expect(work.isMoving()).toBe(false))
     if (work.state().step === 'idle') {
-      await vi.waitFor(() => expect(work.isIdle()).toBe(true))
+      await eventually(() => expect(work.isIdle()).toBe(true))
       if (await work.unfinished()) work.goOn()
       else work.prepare(chat.id)
       await reaches('finished')
@@ -808,7 +871,7 @@ describe('a folder that is in Telegram already', () => {
     work.prepare(chat.id)
     await reaches('idle')
     expect(work.state()).toEqual({ step: 'idle', problem: 'not-compared' })
-    await vi.waitFor(async () => expect(await inTemp()).toEqual([]))
+    await eventually(async () => expect(await inTemp()).toEqual([]))
     // One failure is no reason to give up, and neither is a request to wait.
     telegram.failNext('listTopics', new ConnectionLostError())
     telegram.failNext('messagesById', new FloodWaitError(5))
@@ -839,7 +902,7 @@ describe('a folder that is in Telegram already', () => {
     )
     // The second attempt does not take the word of the plan once more.
     work.retry()
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(work.state()).toMatchObject({ step: 'finished', report: { stoppedBy: null } }),
     )
     expect(work.state()).toMatchObject({ report: { sentFiles: 5, recalledFiles: 3, failed: [] } })
@@ -1018,7 +1081,7 @@ describe('after a sudden end', () => {
     const { work, reaches, chat, prepare } = await setup()
     await expect(work.unfinished()).resolves.toBeNull()
     work.goOn()
-    await vi.waitFor(() => expect(work.isIdle()).toBe(true))
+    await eventually(() => expect(work.isIdle()).toBe(true))
     expect(work.state()).toEqual({ step: 'idle', problem: null })
     await prepare()
     work.begin(chat.id)
@@ -1097,14 +1160,13 @@ describe('after a sudden end', () => {
 
   test('between the last message and the move only the move is left', async () => {
     const world = await makeWorld()
-    await chmod(world.root, 0o700)
     const first = await setup({}, world)
     await first.prepare()
     // The folder cannot be changed, as if the app was gone before the first move.
-    await chmod(world.root, 0o500)
+    const allow = await forbid('changing', world.root)
     first.work.begin(world.chat.id)
     await first.reaches('finished')
-    await chmod(world.root, 0o700)
+    await allow()
     const { work, reaches, telegram } = await setup({}, world)
     await expect(work.unfinished()).resolves.toBeNull()
     const sent = telegram.calls.filter((method) => method === 'send').length
@@ -1270,7 +1332,7 @@ test('going on that is cancelled while the plan is made never begins to send', a
       })
     const { work, states } = await setup({ journal: () => journal, pause: forever }, world)
     work.goOn()
-    await vi.waitFor(() => expect(stopped).not.toBeNull(), { interval: 1 })
+    await eventually(() => expect(stopped).not.toBeNull(), { interval: 1 })
     await stopped
     return { wasMoving, steps: states.map(({ step }) => step) }
   }

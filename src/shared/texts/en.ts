@@ -1,4 +1,4 @@
-import { joinCommand } from '../../core/file-parts'
+import { joinCommand, joinCommandOnWindows } from '../../core/file-parts'
 import type { ChatObstacle, FolderProblem } from '../../core/types'
 import { formatDuration, numberFormat } from '../format'
 import type { Texts } from './types'
@@ -282,6 +282,7 @@ export const en: Texts = {
     skipReasons: { empty: 'The file is empty, Telegram does not accept such files.' },
     warningReasons: {
       'no-access': 'No access, so it will not get to Telegram.',
+      'in-use': 'Open in another app. Close that app and press “Prepare” again.',
       unreadable: 'Could not be read.',
       'not-downloaded':
         'It is only in iCloud and could not be downloaded. Open it in Finder, wait for the download and press “Prepare” again.',
@@ -359,6 +360,8 @@ export const en: Texts = {
     stays: {
       'not-all-sent': 'stays in its place: not all of it is in Telegram',
       changed: 'stays in its place: something in it changed after “Prepare”',
+      'in-use':
+        'all of it is in Telegram, but something in it is open in another app. Close that app, and it can be moved to _done',
       'move-failed': 'all of it is in Telegram, but it could not be moved to _done',
     },
     again: 'Send Again What Did Not Go',
@@ -385,6 +388,7 @@ export const en: Texts = {
       changed: 'The file changed after you had seen the plan.',
       missing: 'The file is not there any more.',
       'no-access': 'No access to the file.',
+      'in-use': 'The file is open in another app, which lets nobody read it. Close that app.',
       unreadable: 'The file could not be read.',
       'not-downloaded':
         'The file is only in iCloud, and iCloud did not hand it over. Check the internet connection and the disk space.',
@@ -402,6 +406,20 @@ export const en: Texts = {
   },
   inTopic: {
     parts: ({ name, size, parts }) =>
+      [
+        `🧩 ${name}`,
+        `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram does not accept such a big file as a whole.`,
+        '',
+        'How to put it together: download all the parts into one folder.',
+        '',
+        'On a Mac, open Terminal, type “cd” and a space, drag that folder there and press Enter. Then paste this line and press Enter again:',
+        joinCommand(name, parts),
+        '',
+        'On Windows, open that folder, type “powershell” at the top, where the address of the folder is, and press Enter. Then paste this line and press Enter again:',
+        joinCommandOnWindows(name, parts),
+      ].join('\n'),
+    /** Is not sent any more and must stay as it is: Teka looks for it in the group. */
+    partsOfFirstVersion: ({ name, size, parts }) =>
       [
         `🧩 ${name}`,
         `${format.size(size)}, ${formatCount(parts, PARTS)}. Telegram does not accept such a big file as a whole.`,

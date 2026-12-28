@@ -88,6 +88,7 @@ const PROBLEMS: Partial<Record<string, FileProblem>> = {
   ENOTDIR: 'missing',
   EACCES: 'no-access',
   EPERM: 'no-access',
+  EBUSY: 'in-use',
   // Some clouds give a file bit by bit, so it may also stop in the middle.
   ETIMEDOUT: 'not-downloaded',
   EDEADLK: 'not-downloaded',

@@ -11,6 +11,13 @@ const PATIENCE_MS = 5 * 60_000
 /** Slower than this a big file would take days. */
 const SLOWEST_BYTES_PER_MS = 50
 
+/** The original error names the file, and it may get to the log. */
+export const NO_FILE_FROM_CLOUD = 'The cloud has not given the file'
+
+export function downloadTimeout(size: number): number {
+  return PATIENCE_MS + Math.round(size / SLOWEST_BYTES_PER_MS)
+}
+
 export type RunProgram = (
   program: string,
   args: string[],
@@ -47,13 +54,12 @@ export function macCloudFiles(run: RunProgram = runProgram): CloudFiles {
      * for minutes and can only be ended together with the one who waits for it.
      */
     download: async (diskPath, size, signal) => {
-      const timeout = PATIENCE_MS + Math.round(size / SLOWEST_BYTES_PER_MS)
+      const timeout = downloadTimeout(size)
       try {
         await run('/usr/bin/head', ['-c', '1', diskPath], { signal, timeout })
       } catch {
         signal?.throwIfAborted()
-        // The original error names the file, and it may get to the log.
-        throw new Error('The cloud has not given the file')
+        throw new Error(NO_FILE_FROM_CLOUD)
       }
     },
   }

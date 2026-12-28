@@ -93,6 +93,8 @@ export type FileProblem =
   | 'changed'
   | 'missing'
   | 'no-access'
+  /** Another program has it open and lets nobody else read it. Only Windows does that. */
+  | 'in-use'
   | 'unreadable'
   /** It is only in iCloud, and iCloud has not given it. */
   | 'not-downloaded'
@@ -136,6 +138,8 @@ export type StayReason =
   | 'not-all-sent'
   /** It is not the same as it was when the plan was made. */
   | 'changed'
+  /** All of it is in Telegram, but another program has something of it open. */
+  | 'in-use'
   /** The disk did not let move it. */
   | 'move-failed'
 
@@ -176,6 +180,8 @@ export interface UploadReport {
 export type WarningReason =
   /** No permission to read. */
   | 'no-access'
+  /** Another program has it open and lets nobody else read it. */
+  | 'in-use'
   /** Could not be read for another reason, for example it disappeared during the scan. */
   | 'unreadable'
   /** It is only in iCloud, and the app cannot bring it here. */

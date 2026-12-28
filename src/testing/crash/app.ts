@@ -7,8 +7,7 @@ import { UploadJournal } from '../../core/upload-journal'
 import { uploadRules } from '../../core/upload-rules'
 import { UnpackRecordFile } from '../../main/unpack-record'
 import { WorkService } from '../../main/work-service'
-import { LANGUAGES } from '../../shared/language'
-import { TEXTS } from '../../shared/texts'
+import { partsHint } from '../../shared/texts'
 import { openTelegramOnDisk } from '../telegram-on-disk'
 import { installKillSwitch } from './kill-switch'
 import { skipFlushing } from './skip-flushing'
@@ -24,7 +23,7 @@ const root = join(world, 'root')
 const { telegram } = openTelegramOnDisk(join(world, 'telegram.json'), server)
 for (let count = 0; count < lostAnswers; count += 1) telegram.loseNextAnswer('send')
 
-await skipFlushing(world)
+await skipFlushing()
 const steps = join(world, 'steps.txt')
 let step = 0
 let cancel = () => undefined
@@ -46,10 +45,7 @@ const work = new WorkService({
   journal: () => journal,
   makePreview: () => Promise.resolve(new Uint8Array([1, 2, 3])),
   makeThumbnail: () => Promise.resolve(null),
-  describeParts: (file) => ({
-    text: TEXTS[language].inTopic.parts(file),
-    variants: LANGUAGES.map((name) => TEXTS[name].inTopic.parts(file)),
-  }),
+  describeParts: (file) => partsHint(language, file),
   pause: () => Promise.resolve(),
   onChange: (state) => onState(state),
   log: { note: () => undefined, problem: () => undefined },

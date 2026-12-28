@@ -38,10 +38,14 @@ function isUnpackedFolder(value: unknown): value is UnpackedFolder {
   )
 }
 
+/** In Windows these lead to another folder, another disk or into the depth of a file. */
+const FOREIGN = process.platform === 'win32' ? /[\\:]/ : /^$/
+
 function isUnpackedFile(value: unknown): boolean {
   const { path, size, modifiedAt } = (value ?? {}) as Record<string, unknown>
   return (
     typeof path === 'string' &&
+    !FOREIGN.test(path) &&
     path.split('/').every((name) => name !== '' && name !== '.' && name !== '..') &&
     typeof size === 'number' &&
     typeof modifiedAt === 'number'

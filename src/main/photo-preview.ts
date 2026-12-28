@@ -3,16 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { stripJpeg } from './jpeg'
+import { MAX_RATIO, MAX_SIDE, QUALITY } from './picture-limits'
 
 const run = promisify(execFile)
 
 const SIPS = '/usr/bin/sips'
 const SRGB_PROFILE = '/System/Library/ColorSync/Profiles/sRGB Profile.icc'
-/** Telegram shows a compressed photo at this size. */
-const MAX_SIDE = 1280
-/** Telegram refuses a photo that is longer than 20 of its widths. */
-const MAX_RATIO = 20
-const QUALITY = 85
 const TIMEOUT_MS = 60_000
 
 /** How to turn a picture for every EXIF orientation. `sips` does the last action first. */

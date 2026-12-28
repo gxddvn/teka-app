@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, symlink } from 'node:fs/promises'
+import { symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { expect, test } from 'vitest'
+import { forbid } from '../testing/access'
 import { FakeCloud } from '../testing/fake-cloud'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
+import { isWindows } from '../testing/windows'
 import { scanFolder } from './scan'
 
 const paths = (items: { path: string[] }[]) => items.map((item) => item.path.join('/'))
@@ -86,20 +88,27 @@ test('does not follow links, even a loop', async () => {
   ])
 })
 
-test('an item without access gives a warning and the walk goes on', async () => {
+test('a folder without access gives a warning and the walk goes on', async () => {
   const root = await makeTempDir()
-  await writeTree(root, { 'А/a.jpg': 'x', 'Б/closed.jpg': 'x', 'Б/open.jpg': 'x', 'В/c.jpg': 'x' })
-  await chmod(join(root, 'А'), 0o000)
-  await chmod(join(root, 'Б', 'closed.jpg'), 0o000)
+  await writeTree(root, { 'А/a.jpg': 'x', 'Б/open.jpg': 'x', 'В/c.jpg': 'x' })
+  await forbid('reading', join(root, 'А'))
   const { files, warnings } = await scanFolder(root)
   expect(paths(files)).toEqual(['Б/open.jpg', 'В/c.jpg'])
-  expect(warnings).toEqual([
-    { path: ['А'], reason: 'no-access' },
-    { path: ['Б', 'closed.jpg'], reason: 'no-access' },
-  ])
+  expect(warnings).toEqual([{ path: ['А'], reason: 'no-access' }])
 })
 
-test('a pipe is reported, not read', async () => {
+// Windows tells it only to the one who opens the file. There the report names it, not the plan.
+test.skipIf(isWindows)('a closed file gives a warning too', async () => {
+  const root = await makeTempDir()
+  await writeTree(root, { 'Б/closed.jpg': 'x', 'Б/open.jpg': 'x' })
+  await forbid('reading', join(root, 'Б/closed.jpg'))
+  const { files, warnings } = await scanFolder(root)
+  expect(paths(files)).toEqual(['Б/open.jpg'])
+  expect(warnings).toEqual([{ path: ['Б', 'closed.jpg'], reason: 'no-access' }])
+})
+
+// Windows keeps no pipes in folders.
+test.skipIf(isWindows)('a pipe is reported, not read', async () => {
   const root = await makeTempDir()
   execFileSync('mkfifo', [join(root, 'pipe')])
   const { files, warnings } = await scanFolder(root)
@@ -136,7 +145,8 @@ test('10 000 files are scanned without blocking the process', { timeout: 60_000 
 test('marks files whose bytes are only in the cloud, and asks about nothing else', async () => {
   const root = await makeTempDir()
   await writeTree(root, {
-    'А/тут.jpg': 'x',
+    // Smaller ones lie in the list of files itself on a Windows disk, and take no place there too.
+    'А/тут.jpg': 'x'.repeat(5000),
     'А/там.jpg': 'xyz',
     'А/порожній.txt': '',
     'Б.zip': 'zip',
@@ -152,7 +162,7 @@ test('marks files whose bytes are only in the cloud, and asks about nothing else
   expect(files.map(({ path, size, isInCloud }) => [path.at(-1), size, isInCloud])).toEqual([
     ['порожній.txt', 0, undefined],
     ['там.jpg', 3, true],
-    ['тут.jpg', 1, undefined],
+    ['тут.jpg', 5000, undefined],
   ])
   expect(archives).toMatchObject([{ isInCloud: true }])
   expect(cloud.asked).toEqual([])

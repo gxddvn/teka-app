@@ -1,7 +1,9 @@
-import { chmod, open } from 'node:fs/promises'
+import { open, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
+import { forbid, openElsewhere } from '../testing/access'
 import { makeTempDir, writeTree } from '../testing/temp-dir'
+import { allowHoles, isWindows } from '../testing/windows'
 import { buildZip, UTF8_FLAG, type ZipEntrySpec, type ZipOptions } from '../testing/zip-builder'
 import { listArchive } from './zip'
 
@@ -127,7 +129,9 @@ test('a Mac archive that hides entries past 65 535 is not trusted', async () => 
 
 test('a Mac archive past 4 GB without ZIP64 is not trusted', async () => {
   const path = join(await makeTempDir(), 'big.zip')
-  const file = await open(path, 'w')
+  await writeFile(path, '')
+  await allowHoles(path)
+  const file = await open(path, 'r+')
   // A hole of 4 GB in front: the file takes no real space, but the 32-bit offset wraps around.
   await file.write(buildZip([{ name: 'a.txt' }]), 0, null, 2 ** 32)
   await file.close()
@@ -139,11 +143,17 @@ test('a Mac archive past 4 GB without ZIP64 is not trusted', async () => {
 
 test('an archive that cannot be opened', async () => {
   const path = await writeZip(buildZip([{ name: 'a.txt' }]))
-  await chmod(path, 0o000)
+  await forbid('reading', path)
   await expect(listArchive(path)).resolves.toMatchObject({ warnings: [{ reason: 'no-access' }] })
   await expect(listArchive(`${path}.gone`)).resolves.toMatchObject({
     warnings: [{ reason: 'unreadable' }],
   })
+})
+
+test.runIf(isWindows)('an archive that another program keeps to itself', async () => {
+  const path = await writeZip(buildZip([{ name: 'a.txt' }]))
+  await openElsewhere(path, true)
+  await expect(listArchive(path)).resolves.toMatchObject({ warnings: [{ reason: 'in-use' }] })
 })
 
 test('stops when cancelled', async () => {
