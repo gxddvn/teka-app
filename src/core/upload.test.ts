@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, test, vi } from 'vitest'
 import { type Language } from '../shared/language'
 import { partsHint, TEXTS } from '../shared/texts'
+import { eventually } from '../testing/eventually'
 import { FakeCloud } from '../testing/fake-cloud'
 import { FakeTelegram } from '../testing/fake-telegram'
 import { buildMovie } from '../testing/movie'
@@ -531,7 +532,7 @@ test('a pause holds the next message and the next part of a file', async () => {
       return passes === 4 ? waiting.promise : Promise.resolve()
     },
   })
-  await vi.waitFor(() => expect(passes).toBe(4))
+  await eventually(() => expect(passes).toBe(4))
   expect(topic('А')).toEqual([])
   expect(progress.at(-1)?.done).toEqual({ files: 0, bytes: 1_048_576 })
   expect(telegram.calls).not.toContain('send')
@@ -569,7 +570,7 @@ describe('the next file', () => {
     }
     const release = async (count: number) => {
       for (let done = 0; done < count; done += 1) {
-        await vi.waitFor(() => expect(held).not.toEqual([]))
+        await eventually(() => expect(held).not.toEqual([]))
         held.shift()?.()
       }
     }
@@ -580,11 +581,11 @@ describe('the next file', () => {
     const { upload, telegram, topic } = await setup(tree)
     const { loaded, held, release, mostAtOnce } = holdMessages(telegram)
     const result = upload()
-    await vi.waitFor(() => expect(loaded).toEqual(['1.txt', '2.txt']))
-    await vi.waitFor(() => expect(held).toHaveLength(1))
+    await eventually(() => expect(loaded).toEqual(['1.txt', '2.txt']))
+    await eventually(() => expect(held).toHaveLength(1))
     expect(topic('А')).toEqual([])
     await release(1)
-    await vi.waitFor(() => expect(loaded).toEqual(['1.txt', '2.txt', '3.txt']))
+    await eventually(() => expect(loaded).toEqual(['1.txt', '2.txt', '3.txt']))
     expect(topic('А')).toEqual(['1.txt'])
     await release(3)
     await expect(result).resolves.toMatchObject({ sentFiles: 4 })
@@ -599,7 +600,7 @@ describe('the next file', () => {
     await rm(join(root, 'А/2.txt'))
     const result = upload()
     await release(1)
-    await vi.waitFor(() => expect(loaded).toContain('3.txt'))
+    await eventually(() => expect(loaded).toContain('3.txt'))
     expect(topic('А')).toEqual(['1.txt'])
     await release(2)
     await expect(result).resolves.toMatchObject({
@@ -637,8 +638,8 @@ describe('the next file', () => {
     const { loaded, held } = holdMessages(telegram)
     const controller = new AbortController()
     const result = upload({}, controller.signal)
-    await vi.waitFor(() => expect(loaded).toEqual(['1.txt', '2.txt']))
-    await vi.waitFor(() => expect(held).toHaveLength(1))
+    await eventually(() => expect(loaded).toEqual(['1.txt', '2.txt']))
+    await eventually(() => expect(held).toHaveLength(1))
     controller.abort()
     await expect(result).rejects.toThrow('aborted')
     expect(loaded).toEqual(['1.txt', '2.txt'])
@@ -983,7 +984,7 @@ describe('files that are only in iCloud', () => {
         }),
     )
     const work = upload({ cloud: { download } }, controller.signal)
-    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    await eventually(() => expect(download).toHaveBeenCalledOnce())
     controller.abort()
     await expect(work).rejects.toThrow('aborted')
     expect(topic('А')).toEqual([])
